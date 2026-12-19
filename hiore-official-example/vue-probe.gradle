@@ -1,0 +1,115 @@
+import java.time.Duration
+import java.security.MessageDigest
+
+def optimize = providers.gradleProperty('hioreVueOptimize').getOrElse('false').toBoolean()
+configurations {
+    probeCompiler { canBeConsumed = false }
+    embeddedJs {
+        canBeConsumed = false
+    }
+}
+
+dependencies {
+    embeddedJs 'org.graalvm.js:js-language:25.0.2'
+    if (optimize) {
+        embeddedJs 'org.graalvm.truffle:truffle-runtime:25.0.2'
+        def cached = rootProject.file('.gradle/vue-probe/compiler-25.0.2.jar')
+        if (cached.isFile()) {
+            if (MessageDigest.getInstance('SHA-256').digest(cached.bytes).encodeHex().toString()
+                    != '475eae6a53f30e358e1849384e305281f3e1d0e13f69182bc7621c70839c1b7f') {
+                throw new GradleException('Invalid cached Graal compiler 25.0.2')
+            }
+            probeCompiler files(cached)
+            probeCompiler 'org.graalvm.sdk:collections:25.0.2'
+            probeCompiler 'org.graalvm.sdk:word:25.0.2'
+            probeCompiler 'org.graalvm.truffle:truffle-compiler:25.0.2'
+        } else {
+            probeCompiler 'org.graalvm.compiler:compiler:25.0.2'
+        }
+    }
+}
+
+def compiled = tasks.register('compileVueProbe', JavaCompile) {
+    source fileTree('src/vueProbe/java') { include '**/*.java' }
+    classpath = sourceSets.client.compileClasspath + configurations.embeddedJs
+    destinationDirectory = layout.buildDirectory.dir('vueProbe/classes')
+}
+
+def modules = [
+        'shared': '30a71eb4cf6da880a2528b496f260f21ae5718c785d0ec659ae9ee8e8f5ff758',
+        'reactivity': '4b5fc11a4fd54370d2d260e312b1d19f096a4094a5bfd2d1489930d99efcc71a',
+        'runtime-core': '42c26273b8fa5b0178741612b9ef5df23a9c64bd785f84e6128a1d8e6df3f162'
+]
+def scripts = modules.collect { name, digest ->
+    file("${providers.environmentVariable('NODE_PATH').getOrElse(rootProject.file('.gradle/vue-probe/node_modules').absolutePath)}/@vue/${name}/dist/${name}.cjs.prod.js")
+}
+def sfc = providers.gradleProperty('hioreVueSfc').getOrElse('false').toBoolean()
+def preset = layout.buildDirectory.file('vueProbe/generated/preset.js')
+def compileSfc = tasks.register('compileVueSfc', Exec) {
+    inputs.files('src/vueProbe/Preset.vue', 'src/vueProbe/compile-sfc.cjs')
+    outputs.file(preset)
+    environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
+    commandLine 'node', 'src/vueProbe/compile-sfc.cjs', preset.get().asFile.absolutePath
+}
+def verifySfc = tasks.register('verifyVueSfc', Exec) {
+    environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
+    commandLine 'node', 'src/vueProbe/compile-sfc.cjs', '--test'
+}
+if (sfc) tasks.named('check') { dependsOn verifySfc }
+
+def bundle = tasks.register('vueProbeJar', Jar) {
+    if (sfc) {
+        dependsOn compileSfc
+        from(preset) { into 'hiore-probe' }
+    }
+    archiveFileName = 'hiore-vue-probe.jar'
+    destinationDirectory = layout.buildDirectory.dir('vueProbe')
+    from compiled
+    from 'src/vueProbe/resources'
+    from(rootProject.file('hiore-components/src/test/vue/pairs.cjs')) { into 'hiore-probe' }
+    scripts.each { script -> from(script) { into 'hiore-probe'; rename { script.name } } }
+    inputs.property('digests', modules)
+    doFirst {
+        scripts.eachWithIndex { script, i ->
+            if (MessageDigest.getInstance('SHA-256').digest(script.bytes).encodeHex().toString()
+                    != modules.values().toList()[i]) {
+                throw new GradleException("Expected Vue 3.5.22 production module: ${script.name}")
+            }
+        }
+    }
+}
+
+tasks.named('runClient', JavaExec) {
+    dependsOn bundle
+    if (!optimize) classpath configurations.embeddedJs
+    systemProperty 'hiore.vueProbe', 'true'
+    systemProperty 'hiore.vueSfc', sfc
+    if (sfc && providers.gradleProperty('hioreVueLive').getOrElse('false').toBoolean()) {
+        environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
+        systemProperty 'hiore.vueCompiler', file('src/vueProbe/compile-sfc.cjs').absolutePath
+        systemProperty 'hiore.vueSource', file('src/vueProbe/Preset.vue').absolutePath
+    }
+    systemProperty 'fabric.addMods', bundle.get().archiveFile.get().asFile.absolutePath
+    // GraalJS falls back to the interpreter when JVMCI is disabled. Keep this
+    // opt-in probe flag explicit so normal client runs are unchanged.
+    jvmArgs '-XX:+UnlockExperimentalVMOptions', '-XX:+EnableJVMCI'
+    if (optimize) {
+        // Keep the compiler SPI out of Knot's class loader.
+        def runtimeModules = configurations.embeddedJs - configurations.probeCompiler
+        systemProperty 'fabric.systemLibraries', (runtimeModules + configurations.probeCompiler).asPath
+        jvmArgs '--upgrade-module-path', configurations.probeCompiler.asPath,
+                '--module-path', runtimeModules.asPath, '--add-modules=ALL-MODULE-PATH,jdk.graal.compiler'
+        systemProperty 'polyglot.engine.TraceCompilation', 'true'
+    }
+    if (sfc || providers.gradleProperty('hioreVueManual').getOrElse('false').toBoolean()) {
+        systemProperty 'hiore.vueManual', 'true'
+    } else {
+        timeout = Duration.ofMinutes(4)
+    }
+}
+
+tasks.register('resolveEmbeddedJs') {
+    doLast {
+        (configurations.embeddedJs.files + configurations.probeCompiler.files).each { println "${it.name} ${it.length()}" }
+    }
+}

@@ -2,6 +2,8 @@
 
 Bedrock OreUI-style UI library for **Minecraft Java Edition 26.2** on Fabric. Client-only. Full documentation: [GitHub Wiki](https://github.com/McooServers/HiOre/wiki).
 
+**Development preview.** The [Vue form example](hiore-official-example/src/vueProbe/Preset.vue) renders native HiOre controls and supports live editing. The released library uses the Java API described below. See the [FAQ](https://github.com/McooServers/HiOre/wiki/FAQ) for preview capabilities and limitations.
+
 ## Features
 
 - 32 controls covering atoms, forms, navigation, overlays, scrolling and game objects.

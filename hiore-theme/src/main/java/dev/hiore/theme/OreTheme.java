@@ -4,6 +4,10 @@ import java.util.EnumMap;
 import java.util.Map;
 
 public final class OreTheme {
+    private final FormAppearance formAppearance;
+    private final boolean reducedMotion;
+    private final ToggleAppearance toggleAppearance;
+    private final ButtonAppearance buttonAppearance;
     private final EnumMap<ColorRole, Integer> colors;
     private final EnumMap<Space, Integer> spaces;
     private final EnumMap<SizeToken, Integer> sizes;
@@ -16,6 +20,10 @@ public final class OreTheme {
     private final EnumMap<ButtonVariant, EnumMap<ControlState, StateStyle>> states;
 
     private OreTheme(Builder builder) {
+        formAppearance = builder.formAppearance;
+        reducedMotion = builder.reducedMotion;
+        toggleAppearance = builder.toggleAppearance;
+        buttonAppearance = builder.buttonAppearance;
         colors = new EnumMap<>(builder.colors);
         spaces = new EnumMap<>(builder.spaces);
         sizes = new EnumMap<>(builder.sizes);
@@ -71,6 +79,27 @@ public final class OreTheme {
         return require(sounds, role);
     }
 
+    public FormAppearance formAppearance() {
+        return formAppearance;
+    }
+
+    public boolean reducedMotion() {
+        return reducedMotion;
+    }
+
+    public boolean compatibleMetrics(OreTheme other) {
+        return spaces.equals(other.spaces) && sizes.equals(other.sizes) && types.equals(other.types)
+                && borders.equals(other.borders) && assets.equals(other.assets) && sounds.equals(other.sounds);
+    }
+
+    public ToggleAppearance toggleAppearance() {
+        return toggleAppearance;
+    }
+
+    public ButtonAppearance buttonAppearance() {
+        return buttonAppearance;
+    }
+
     public StateStyle state(ButtonVariant variant, ControlState state) {
         EnumMap<ControlState, StateStyle> byState = states.get(variant);
         if (byState == null) {
@@ -92,6 +121,10 @@ public final class OreTheme {
     }
 
     public static final class Builder {
+        private FormAppearance formAppearance = FormAppearance.ORE;
+        private boolean reducedMotion;
+        private ToggleAppearance toggleAppearance = ToggleAppearance.ORE;
+        private ButtonAppearance buttonAppearance = ButtonAppearance.ORE;
         private final EnumMap<ColorRole, Integer> colors = new EnumMap<>(ColorRole.class);
         private final EnumMap<Space, Integer> spaces = new EnumMap<>(Space.class);
         private final EnumMap<SizeToken, Integer> sizes = new EnumMap<>(SizeToken.class);
@@ -109,6 +142,10 @@ public final class OreTheme {
         }
 
         private Builder(OreTheme source) {
+            formAppearance = source.formAppearance;
+            reducedMotion = source.reducedMotion;
+            toggleAppearance = source.toggleAppearance;
+            buttonAppearance = source.buttonAppearance;
             colors.putAll(source.colors);
             spaces.putAll(source.spaces);
             sizes.putAll(source.sizes);
@@ -192,6 +229,26 @@ public final class OreTheme {
                 throw new NullPointerException("sound role/value");
             }
             sounds.put(role, value);
+            return this;
+        }
+
+        public Builder formAppearance(FormAppearance value) {
+            formAppearance = java.util.Objects.requireNonNull(value, "appearance");
+            return this;
+        }
+
+        public Builder reducedMotion(boolean value) {
+            reducedMotion = value;
+            return this;
+        }
+
+        public Builder toggleAppearance(ToggleAppearance appearance) {
+            toggleAppearance = java.util.Objects.requireNonNull(appearance, "appearance");
+            return this;
+        }
+
+        public Builder buttonAppearance(ButtonAppearance appearance) {
+            buttonAppearance = java.util.Objects.requireNonNull(appearance, "appearance");
             return this;
         }
 

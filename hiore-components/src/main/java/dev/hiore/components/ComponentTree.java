@@ -21,6 +21,14 @@ public final class ComponentTree {
     private OreWidget focused;
     private boolean autoFocus = true;
     private OreWidget captured;
+    private final java.util.IdentityHashMap<OreWidget, OreVirtualList<?>> virtualRows =
+            new java.util.IdentityHashMap<>();
+    private boolean hasVirtualLists;
+
+    void virtualWindowChanged(OreVirtualList<?> list) {
+        if (focused != null && virtualRows.get(focused) == list && !list.visible(focused)) clearFocus();
+        if (captured == list && !list.hasPointerCapture()) captured = null;
+    }
 
     /** Embedded scenes can yield keyboard focus until clicked or tabbed into. */
     public void clearFocus() {
@@ -153,6 +161,16 @@ public final class ComponentTree {
         if (event == null) {
             return false;
         }
+        // A reactive update may remove a target between down and up, before the next layout.
+        if (captured != null && !attached(captured)) {
+            captured = null;
+        }
+        if (hovered != null && !attached(hovered)) {
+            updateHover(null);
+        }
+        if (focused != null && !attached(focused)) {
+            setFocused(null);
+        }
         if (overlayManager.dispatch(event)) {
             return true;
         }
@@ -167,15 +185,23 @@ public final class ComponentTree {
                     return false;
                 }
                 updateHover(target);
+                OreWidget focusTarget = target;
+                if (target instanceof OreVirtualList<?> list) {
+                    collectFocusables(root);
+                    var row = list.focusRow(event.x(), toLocalY(target, event.y()));
+                    if (row != null) {
+                        focusTarget = row;
+                    }
+                }
                 boolean focusable;
                 try {
-                    focusable = target.isFocusable();
+                    focusable = focusTarget.isFocusable();
                 } catch (Throwable throwable) {
-                    target.quarantine("isFocusable", throwable);
+                    focusTarget.quarantine("isFocusable", throwable);
                     return false;
                 }
                 if (focusable) {
-                    setFocused(target);
+                    setFocused(focusTarget);
                 } else {
                     OreWidget parent = target.parent();
                     while (parent != null && !(parent instanceof OreScrollPane pane && pane.scrollable())) {
@@ -282,7 +308,25 @@ public final class ComponentTree {
         return local;
     }
 
+    private boolean attached(OreWidget node) {
+        var owner = virtualRows.get(node);
+        if (owner != null) {
+            if (!owner.visible(node)) return false;
+            node = owner;
+        }
+        for (OreWidget current = node; current != null; current = current.parent()) {
+            if (current == root) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean dispatchKey(IInputEvent event) {
+        if (hasVirtualLists && (event.code() == KeyCodes.TAB || isDirection(event.code()))) {
+            collectFocusables(root);
+            if (advanceWindow(event)) return true;
+        }
         if (event.code() == KeyCodes.TAB) {
             return focusNext((event.modifiers() & SHIFT_MODIFIER) != 0);
         }
@@ -293,6 +337,37 @@ public final class ComponentTree {
             return focusDirectional(focusables, event.code());
         }
         return dispatchFocusedKey(event);
+    }
+
+    private boolean advanceWindow(IInputEvent event) {
+        var owner = virtualRows.get(focused);
+        boolean tab = event.code() == KeyCodes.TAB;
+        if (owner == null || (!tab && event.code() != KeyCodes.UP && event.code() != KeyCodes.DOWN)) {
+            return false;
+        }
+        int direction = event.code() == KeyCodes.UP || (tab && (event.modifiers() & SHIFT_MODIFIER) != 0) ? -1 : 1;
+        float x = focused.bounds().x();
+        for (int i = focusables.indexOf(focused) + direction; i >= 0 && i < focusables.size(); i += direction) {
+            OreWidget candidate = focusables.get(i);
+            if (virtualRows.get(candidate) != owner) break;
+            if (tab || (candidate.bounds().y() - focused.bounds().y()) * direction > DIRECTION_EPSILON) return false;
+        }
+        if (!owner.revealAdjacent(focused, direction)) return false;
+        collectFocusables(root);
+        if (focused != null) return false;
+        // A single-row viewport can evict the old focus before spatial navigation runs.
+        OreWidget best = null;
+        for (int i = direction > 0 ? 0 : focusables.size() - 1; i >= 0 && i < focusables.size(); i += direction) {
+            OreWidget candidate = focusables.get(i);
+            if (virtualRows.get(candidate) != owner) continue;
+            if (best == null || Math.abs(candidate.bounds().x() - x) < Math.abs(best.bounds().x() - x)) {
+                best = candidate;
+            }
+            if (tab) break;
+        }
+        if (best == null) return false;
+        setFocused(best);
+        return true;
     }
 
     private boolean dispatchFocusedKey(IInputEvent event) {
@@ -434,25 +509,32 @@ public final class ComponentTree {
 
     private void collectFocusables(OreWidget widget) {
         focusables.clear();
-        collect(widget);
+        virtualRows.clear();
+        hasVirtualLists = false;
+        collect(widget, null);
     }
 
-    private void collect(OreWidget widget) {
+    void collect(OreWidget widget, OreVirtualList<?> owner) {
         if (widget.isQuarantined()) {
             return;
         }
         try {
-            if (widget.isFocusable()) {
+            if (widget.isFocusable() && (owner == null || owner.visible(widget))) {
                 focusables.add(widget);
+                if (owner != null) virtualRows.put(widget, owner);
             }
         } catch (Throwable throwable) {
             widget.quarantine("isFocusable", throwable);
             return;
         }
         try {
+            if (widget instanceof OreVirtualList<?> list) {
+                hasVirtualLists = true;
+                list.collectVisibleRows(this);
+            }
             List<OreWidget> children = widget.children();
             for (int i = 0; i < children.size(); i++) {
-                collect(children.get(i));
+                collect(children.get(i), owner);
             }
         } catch (Throwable throwable) {
             widget.quarantine("children", throwable);

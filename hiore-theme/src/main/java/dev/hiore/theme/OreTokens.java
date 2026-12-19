@@ -3,6 +3,37 @@ package dev.hiore.theme;
 public final class OreTokens {
     public static final OreTheme DARK = buildDark();
 
+    public static final OreTheme MODERN = DARK.derive()
+            .formAppearance(FormAppearance.FLAT)
+            .buttonAppearance(ButtonAppearance.FLAT)
+            .toggleAppearance(ToggleAppearance.FLAT)
+            .override(ColorRole.SURFACE_BASE, 0xFF151D29)
+            .override(ColorRole.SURFACE_CARD, 0xFF202C3C)
+            .override(ColorRole.SURFACE_SUNKEN, 0xFF0C131F)
+            .override(ColorRole.SURFACE_RAISED_DEFAULT, 0xFF304158)
+            .override(ColorRole.ACCENT_DEFAULT, 0xFF1461BE)
+            .override(ColorRole.ACCENT_HOVER, 0xFF1B71D0)
+            .override(ColorRole.ACCENT_PRESSED, 0xFF114B96)
+            .override(ColorRole.FOCUS_RING, 0xFF83D5FF)
+            .override(ColorRole.SLIDER_TRACK, 0xFF536880)
+            .override(ColorRole.SWITCH_TRACK, 0xFF536880)
+            .build();
+    public static final OreTheme SOFT = DARK.derive()
+            .formAppearance(FormAppearance.ROUNDED)
+            .buttonAppearance(ButtonAppearance.ROUNDED)
+            .toggleAppearance(ToggleAppearance.ROUNDED)
+            .override(ColorRole.SURFACE_BASE, 0xFF211E32)
+            .override(ColorRole.SURFACE_CARD, 0xFF312C46)
+            .override(ColorRole.SURFACE_SUNKEN, 0xFF181528)
+            .override(ColorRole.SURFACE_RAISED_DEFAULT, 0xFF463E61)
+            .override(ColorRole.ACCENT_DEFAULT, 0xFF7051B5)
+            .override(ColorRole.ACCENT_HOVER, 0xFF8260C7)
+            .override(ColorRole.ACCENT_PRESSED, 0xFF593C99)
+            .override(ColorRole.FOCUS_RING, 0xFFF1C3FF)
+            .override(ColorRole.SLIDER_TRACK, 0xFF665D81)
+            .override(ColorRole.SWITCH_TRACK, 0xFF665D81)
+            .build();
+
     private OreTokens() {
     }
 

@@ -64,6 +64,9 @@ public abstract class OreInteractive extends OreWidget {
                 transitionEasing = Easings.ORE_STANDARD;
             }
         }
+        if (context.theme().reducedMotion()) {
+            transitionDuration = 0f;
+        }
         if (transitionDuration > 0f) {
             transitionElapsed = Math.min(transitionDuration, transitionElapsed + deltaSeconds);
         }
@@ -104,6 +107,10 @@ public abstract class OreInteractive extends OreWidget {
             transitionDuration = 0f;
             transitionElapsed = 0f;
         }
+    }
+
+    void cancelPress() {
+        pressed = false;
     }
 
     @Override

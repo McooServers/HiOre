@@ -1,0 +1,18 @@
+create 1
+set 1 false
+insert 1 0
+create 2
+set 2 false
+insert 2 0
+create 3
+set 3 false
+insert 3 0
+check initial
+set 3 true
+insert 3 1
+check pinned
+remove 1
+remove 2
+check filtered
+remove 3
+check empty

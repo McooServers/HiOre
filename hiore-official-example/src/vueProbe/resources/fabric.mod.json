@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "hiore-vue-probe",
+  "version": "0.0.0",
+  "name": "HiOre Vue Probe",
+  "environment": "client"
+}

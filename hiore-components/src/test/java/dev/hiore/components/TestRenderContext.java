@@ -6,7 +6,7 @@ import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 
-final class TestRenderContext implements IRenderContext {
+class TestRenderContext implements IRenderContext {
     private int rectCount;
     private int textCount;
 

@@ -14,7 +14,7 @@ import dev.hiore.theme.OreTheme;
 import java.util.function.IntFunction;
 
 public final class ComponentContext {
-    private final OreTheme theme;
+    private OreTheme theme;
     private final ITextSource textSource;
     private final ITextMeasurer textMeasurer;
     private final IClipboard clipboard;
@@ -50,6 +50,14 @@ public final class ComponentContext {
         this.keybind = keybind;
         this.time = time;
         this.gameObjectRenderer = gameObjectRenderer;
+    }
+
+    /** Swap visual tokens between frames, retaining layout, resources and input state. */
+    public void setTheme(OreTheme next) {
+        if (!theme.compatibleMetrics(java.util.Objects.requireNonNull(next, "theme"))) {
+            throw new IllegalArgumentException("Theme changes layout, font or resources. Remount the scene.");
+        }
+        theme = next;
     }
 
     public OreTheme theme() {

@@ -1,6 +1,7 @@
 package dev.hiore.components.platform;
 
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.components.SvgDocument;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 
@@ -14,6 +15,9 @@ public interface IRenderContext {
     void submitSdfRect(Rect2f rect, int argb, float radius, float border);
 
     void submitText(IText text, float x, float y, TypeRole role, ColorRole color);
+
+    default void submitSvg(SvgDocument svg, Rect2f rect, int currentColor) {
+    }
 
     /**
      * Submits text with an explicit ARGB colour (E4). Used for dynamic semantic colours (e.g. a

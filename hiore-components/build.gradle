@@ -1,7 +1,18 @@
+import java.time.Duration
+
 dependencies {
     api project(':hiore-core')
     api project(':hiore-layout')
     api project(':hiore-theme')
     testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.14.4"
+}
+tasks.register('verifyVueHost', JavaExec) {
+    group = 'verification'
+    description = 'Exercise live Vue toggle events with the native tree using a local Node runtime.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.hiore.components.VueHostProbe'
+    workingDir = projectDir
+    timeout = Duration.ofSeconds(60)
 }

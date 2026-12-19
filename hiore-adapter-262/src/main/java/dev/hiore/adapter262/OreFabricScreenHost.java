@@ -131,6 +131,10 @@ public final class OreFabricScreenHost implements IScreenHost {
         extract(extractor, layer, tickDelta);
     }
 
+    void setTheme(OreTheme next) {
+        context.setTheme(next);
+    }
+
     void renderHud(GuiGraphicsExtractor extractor, float delta) {
         extract(extractor, RenderLayer.FOREGROUND, delta);
     }

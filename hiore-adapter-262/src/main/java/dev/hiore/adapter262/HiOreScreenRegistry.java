@@ -102,6 +102,11 @@ public final class HiOreScreenRegistry {
         }
     }
 
+    static void logLauncherFailure(String id, RuntimeException exception) {
+        org.slf4j.LoggerFactory.getLogger("hiore-adapter")
+                .warn("[hiore] catalogue launcher failed for {}", id, exception);
+    }
+
     /** Opens the last-opened entry when available, otherwise the first available entry. */
     public static boolean openLastOrDefault() {
         String last = lastOpenedId;

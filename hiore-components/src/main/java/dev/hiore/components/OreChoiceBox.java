@@ -2,6 +2,8 @@ package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.theme.Border;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.ControlState;
 import dev.hiore.theme.SizeToken;
@@ -38,7 +40,22 @@ public final class OreChoiceBox extends OreInteractive {
 
     @Override
     public void renderBackground(IRenderContext ctx) {
-        if (mode == ChoiceMode.RADIO_SINGLE) {
+        FormAppearance form = context.theme().formAppearance();
+        if (form != FormAppearance.ORE) {
+            float size = SizeToken.CHOICE_INNER.value();
+            float x = bounds().x() + (bounds().width() - size) * 0.5f;
+            float y = bounds().y() + (bounds().height() - size) * 0.5f;
+            Radius radius = mode == ChoiceMode.RADIO_SINGLE ? Radius.PILL
+                    : form == FormAppearance.ROUNDED ? Radius.SM : Radius.NONE;
+            ColorRole role = !isEnabled() ? ColorRole.SURFACE_RAISED_DISABLED
+                    : selected ? ColorRole.ACCENT_DEFAULT : ColorRole.SWITCH_TRACK;
+            fillForm(ctx, role, x, y, size, size, radius);
+            if (selected) {
+                float inset = Border.THICK.value() + Border.HAIRLINE.value();
+                float mark = size - inset * 2;
+                fillForm(ctx, ColorRole.TEXT_ON_ACCENT, x + inset, y + inset, mark, mark, radius);
+            }
+        } else if (mode == ChoiceMode.RADIO_SINGLE) {
             renderRadio(ctx);
         } else {
             renderCheckbox(ctx);

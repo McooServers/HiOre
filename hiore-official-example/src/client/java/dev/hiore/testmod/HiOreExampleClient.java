@@ -2,6 +2,8 @@ package dev.hiore.testmod;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.hiore.adapter262.Fabric26Pipelines;
+import dev.hiore.adapter262.HiOreModCatalog;
+import dev.hiore.adapter262.HiOreModHubScreen;
 import dev.hiore.adapter262.OreGuiScale;
 import dev.hiore.api.HiOre;
 import net.fabricmc.api.ClientModInitializer;
@@ -31,6 +33,8 @@ public final class HiOreExampleClient implements ClientModInitializer {
     private static final boolean PAGES = Boolean.parseBoolean(System.getProperty("hiore.pages", "false"));
     private static final boolean DUAL_HOST = Boolean.parseBoolean(System.getProperty("hiore.dualHost", "false"));
     private static final boolean ACCEPTANCE = Boolean.parseBoolean(System.getProperty("hiore.acceptance", "false"));
+    private static final boolean VUE_PROBE = Boolean.parseBoolean(System.getProperty("hiore.vueProbe", "false"));
+    private static final boolean HUB = Boolean.parseBoolean(System.getProperty("hiore.hub", "false"));
 
     private int ticks;
     private int stopAt = -1;
@@ -53,12 +57,26 @@ public final class HiOreExampleClient implements ClientModInitializer {
             OreGuiScale.setOverride(guiScale);
         }
         Fabric26Pipelines.initialize();
+        HiOreModCatalog.registerLauncher("hiore-official-example",
+                () -> {
+                    Minecraft client = Minecraft.getInstance();
+                    client.gui.setScreen(new HiOreComponentShowcaseScreen(client.gui.screen()));
+                });
         LOG.info("[hiore] testmod initialized ({}:{})", HiOre.MOD_ID, HiOre.VERSION);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ticks++;
             if (!titleSeen && client.gui.screen() instanceof TitleScreen && client.gui.overlay() == null) {
                 titleSeen = true;
-                if (WORLD) {
+                if (VUE_PROBE) {
+                    try {
+                        client.gui.setScreen((net.minecraft.client.gui.screens.Screen) Class.forName("dev.hiore.testmod.VueProbeScreen").getConstructor().newInstance());
+                    } catch (ReflectiveOperationException error) {
+                        throw new IllegalStateException("Vue probe classes are not on the normal classpath", error);
+                    }
+                } else if (HUB) {
+                    client.gui.setScreen(new HiOreModHubScreen(client.gui.screen()));
+                    LOG.info("[hiore] Mod hub opened for manual testing");
+                } else if (WORLD) {
                     openSmokeWorld(client, client.gui.screen());
                     LOG.info("[hiore] smoke world requested");
                 } else if (ACCEPTANCE) {
@@ -81,6 +99,11 @@ public final class HiOreExampleClient implements ClientModInitializer {
                     client.gui.setScreen(SCENE ? new HiOreSceneDemoScreen() : new HiOreComponentShowcaseScreen());
                     LOG.info("[hiore] {} screen opened at title", SCENE ? "scene demo" : "showcase");
                 }
+            }
+            if (HUB && !captured && client.gui.screen() instanceof HiOreModHubScreen && ticks > 100
+                    && System.getProperty("hiore.shot") != null) {
+                captured = true;
+                grab(client, SHOT_NAME);
             }
             if (client.level != null && !galleryOpened) {
                 galleryOpened = true;
@@ -197,7 +220,7 @@ public final class HiOreExampleClient implements ClientModInitializer {
             }
             boolean showcaseKey = InputConstants.isKeyDown(client.getWindow(), InputConstants.KEY_F8);
             if (showcaseKey && !showcaseKeyDown && client.gui.screen() instanceof TitleScreen) {
-                client.gui.setScreen(ACCEPTANCE ? new HiOreAcceptanceScreen()
+                client.gui.setScreen(HUB ? new HiOreModHubScreen(client.gui.screen()) : ACCEPTANCE ? new HiOreAcceptanceScreen()
                         : RESIZE_TEST ? new HiOreSceneDemoScreen() : new HiOreComponentShowcaseScreen());
                 LOG.info("[hiore] example screen reopened");
             }

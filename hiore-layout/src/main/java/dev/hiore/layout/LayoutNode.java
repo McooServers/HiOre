@@ -34,17 +34,34 @@ public class LayoutNode {
     }
 
     public LayoutNode addChild(LayoutNode child) {
-        if (child == this) {
-            throw new IllegalArgumentException("node cannot be its own child");
+        return child.parent == this ? this : insertBefore(child, null);
+    }
+
+    /** Insert or move an existing child. A null anchor means the end of the list. */
+    public LayoutNode insertBefore(LayoutNode child, LayoutNode anchor) {
+        if (anchor != null && anchor.parent != this) {
+            throw new IllegalArgumentException("anchor must be a direct child");
         }
-        if (child.parent == this) {
+        for (LayoutNode ancestor = this; ancestor != null; ancestor = ancestor.parent) {
+            if (ancestor == child) {
+                throw new IllegalArgumentException("cannot insert an ancestor");
+            }
+        }
+        int index = anchor == null ? children.size() : children.indexOf(anchor);
+        int from = child.parent == this ? children.indexOf(child) : -1;
+        if (from >= 0 && from < index) {
+            index--;
+        }
+        if (from == index) {
             return this;
         }
-        if (child.parent != null) {
+        if (from >= 0) {
+            children.remove(from);
+        } else if (child.parent != null) {
             child.parent.removeChild(child);
         }
         child.parent = this;
-        children.add(child);
+        children.add(index, child);
         markStructure();
         markDirty();
         return this;

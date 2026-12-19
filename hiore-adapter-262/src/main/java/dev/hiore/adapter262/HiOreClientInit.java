@@ -12,7 +12,7 @@ import net.minecraft.resources.Identifier;
 
 /**
  * Client initialisation for HiOre (E6). Registers a single global, unbound-by-default key mapping
- * that opens the mod switcher. 26.2 identifies key categories by {@link Identifier}; the display
+ * that opens the aggregate Mod hub. 26.2 identifies key categories by {@link Identifier}; the display
  * name resolves from {@code key.category.hiore.hiore}.
  */
 public final class HiOreClientInit implements ClientModInitializer {
@@ -26,9 +26,10 @@ public final class HiOreClientInit implements ClientModInitializer {
         KeyMapping.Category category = new KeyMapping.Category(Identifier.tryParse("hiore:hiore"));
         KeyMapping openMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 OPEN_MENU_KEY, InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
+        ClientTickEvents.END_CLIENT_TICK.register(SvgTextureCache::prepare);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (openMenu.consumeClick() && Minecraft.getInstance().gui.screen() == null) {
-                HiOreScreenRegistry.openLastOrDefault();
+                HiOreModHubScreen.open(null);
             }
         });
     }

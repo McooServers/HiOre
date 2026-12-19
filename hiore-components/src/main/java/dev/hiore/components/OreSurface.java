@@ -6,6 +6,8 @@ import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.AssetKey;
 import dev.hiore.theme.Border;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.Space;
 
@@ -63,6 +65,27 @@ public final class OreSurface extends OreWidget {
         float y = bounds().y();
         float w = bounds().width();
         float h = bounds().height();
+        FormAppearance form = context.theme().formAppearance();
+        if (form != FormAppearance.ORE) {
+            ColorRole role = switch (variant) {
+                case PANEL -> ColorRole.SURFACE_BASE;
+                case CARD -> ColorRole.SURFACE_CARD;
+                case TOOLBAR -> ColorRole.SURFACE_RAISED_DEFAULT;
+                case WELL -> ColorRole.SURFACE_SUNKEN;
+            };
+            fillForm(ctx, role, x, y, w, h, form == FormAppearance.ROUNDED ? Radius.LG : Radius.NONE);
+        } else {
+            drawOre(ctx, x, y, w, h);
+        }
+        if (backgroundAsset != null && context.resourceProvider() != null
+                && context.resourceProvider().isMissing(backgroundAsset)) {
+            fill(ctx, ColorRole.DANGER_DEFAULT, x, y, w, h);
+            outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, BORDER);
+        }
+        super.renderBackground(ctx);
+    }
+
+    private void drawOre(IRenderContext ctx, float x, float y, float w, float h) {
         switch (variant) {
             case PANEL, CARD, TOOLBAR -> {
                 fill(ctx, variant == SurfaceVariant.PANEL ? ColorRole.SURFACE_BASE : ColorRole.SURFACE_CARD,
@@ -80,12 +103,6 @@ public final class OreSurface extends OreWidget {
                 outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, BORDER);
             }
         }
-        if (backgroundAsset != null && context.resourceProvider() != null
-                && context.resourceProvider().isMissing(backgroundAsset)) {
-            fill(ctx, ColorRole.DANGER_DEFAULT, x, y, w, h);
-            outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, BORDER);
-        }
-        super.renderBackground(ctx);
     }
 
     @Override

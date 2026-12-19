@@ -66,6 +66,9 @@ loom {
             if (project.hasProperty('hiorePopups')) {
                 vmArg "-Dhiore.popups=${project.property('hiorePopups')}"
             }
+            if (project.hasProperty('hioreHub')) {
+                vmArg "-Dhiore.hub=${project.property('hioreHub')}"
+            }
             if (System.getProperty('hiore.smoke') != null) {
                 vmArg "-Dhiore.smoke=${System.getProperty('hiore.smoke')}"
             }
@@ -115,3 +118,8 @@ tasks.withType(Jar).configureEach {
 
 
 check.dependsOn checkstyleClient
+
+// Opt in explicitly. Neither the probe nor its runtime is on a publishable classpath.
+if (providers.gradleProperty('hioreVueProbe').isPresent()) {
+    apply from: 'vue-probe.gradle'
+}

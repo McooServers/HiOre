@@ -82,19 +82,26 @@ public abstract class OreWidget {
     }
 
     public OreWidget addChild(OreWidget child) {
-        if (child == this) {
-            throw new IllegalArgumentException("widget cannot be its own child");
+        return child.parent == this ? this : insertBefore(child, null);
+    }
+
+    /** Insert or move an existing child. A null anchor means the end of the list. */
+    OreWidget insertBefore(OreWidget child, OreWidget anchor) {
+        if (anchor != null && anchor.parent != this) {
+            throw new IllegalArgumentException("anchor must be a direct child");
         }
-        if (child.parent == this) {
+        long stamp = layout.structureStamp();
+        layout.insertBefore(child.layout, anchor == null ? null : anchor.layout);
+        if (stamp == layout.structureStamp()) {
             return this;
         }
         if (child.parent != null) {
-            child.parent.removeChild(child);
+            child.parent.children.remove(child);
         }
         child.parent = this;
-        children.add(child);
-        layout.addChild(child.layout);
-        if (overlayManager != null) {
+        int index = anchor == null ? children.size() : children.indexOf(anchor);
+        children.add(index, child);
+        if (child.overlayManager != overlayManager) {
             child.setOverlayManager(overlayManager);
         }
         return this;
@@ -291,6 +298,16 @@ public abstract class OreWidget {
         ctx.submitPixelRect(scratch, color(role));
     }
 
+    protected final void fillForm(IRenderContext ctx, ColorRole role, float x, float y,
+                                  float width, float height, Radius radius) {
+        float r = Math.min(context.theme().radius(radius), Math.min(width, height) * 0.5f);
+        if (r >= Radius.SM.value()) {
+            fillRounded(ctx, role, x, y, width, height, r);
+        } else {
+            fill(ctx, role, x, y, width, height);
+        }
+    }
+
     protected void fillRounded(IRenderContext ctx, ColorRole role, float x, float y,
                                float width, float height, float radius) {
         if (width <= 0f || height <= 0f) {
@@ -310,6 +327,12 @@ public abstract class OreWidget {
 
     protected void icon(IRenderContext ctx, IconKey key, float x, float y, int size, ColorRole role) {
         if (key == null || size <= 0) {
+            return;
+        }
+        SvgDocument svg = IconRegistry.getSvg(key);
+        if (svg != null) {
+            scratch.set(x, y, size, size);
+            ctx.submitSvg(svg, scratch, color(role));
             return;
         }
         IconSpec spec = IconRegistry.require(key);

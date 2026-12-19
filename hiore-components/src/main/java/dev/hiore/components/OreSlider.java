@@ -3,6 +3,8 @@ package dev.hiore.components;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.Border;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.SizeToken;
 
@@ -69,6 +71,12 @@ public final class OreSlider extends OreInteractive {
     }
 
     @Override
+    void cancelPress() {
+        super.cancelPress();
+        dragging = false;
+    }
+
+    @Override
     public boolean pointerUp(float x, float y) {
         if (!dragging) {
             return false;
@@ -108,6 +116,19 @@ public final class OreSlider extends OreInteractive {
         float knobW = SizeToken.SLIDER_KNOB_W.value();
         float knobH = SizeToken.SLIDER_KNOB_H.value();
         float trackY = y + (bounds().height() - track) * 0.5f;
+        FormAppearance form = context.theme().formAppearance();
+        if (form != FormAppearance.ORE) {
+            Radius radius = form == FormAppearance.ROUNDED ? Radius.PILL : Radius.NONE;
+            float thumbX = x + (w - knobW) * value;
+            float thumbY = y + (bounds().height() - knobH) * 0.5f;
+            fillForm(ctx, ColorRole.SLIDER_TRACK, x, trackY, w, track, radius);
+            fillForm(ctx, isEnabled() ? ColorRole.ACCENT_DEFAULT : ColorRole.ACCENT_DISABLED,
+                    x, trackY, thumbX - x + knobW * 0.5f, track, radius);
+            fillForm(ctx, isEnabled() ? ColorRole.SLIDER_KNOB : ColorRole.TEXT_DISABLED,
+                    thumbX, thumbY, knobW, knobH, radius);
+            drawFocus(ctx);
+            return;
+        }
         float fillWidth = Math.max(0f, (w - Border.THICK.value()) * value);
 
         fill(ctx, ColorRole.BORDER_OUTER, x, trackY, w, track);

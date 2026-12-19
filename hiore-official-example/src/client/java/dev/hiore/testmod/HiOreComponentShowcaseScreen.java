@@ -164,8 +164,24 @@ public final class HiOreComponentShowcaseScreen extends Screen {
 
 
 
+    private final Screen parent;
+
     public HiOreComponentShowcaseScreen() {
+        this(null);
+    }
+
+    HiOreComponentShowcaseScreen(Screen parent) {
         super(Component.literal("HiOre Component Showcase"));
+        this.parent = parent;
+    }
+
+    @Override
+    public void onClose() {
+        if (parent == null) {
+            super.onClose();
+        } else {
+            Minecraft.getInstance().gui.setScreen(parent);
+        }
     }
 
     @Override
@@ -1129,13 +1145,13 @@ public final class HiOreComponentShowcaseScreen extends Screen {
     }
 
     private void registerDemoScreens() {
-        HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry("hiore:showcase",
+        HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry("hiore-official-example:showcase",
                 new LiteralText("组件总览 Showcase"), OreIcons.DOT, null, 0, null,
                 () -> Minecraft.getInstance().gui.setScreen(new HiOreComponentShowcaseScreen())));
-        HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry("hiore:fit",
+        HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry("hiore-official-example:fit",
                 new LiteralText("等比适配演示"), OreIcons.DOT, null, 1, null,
                 () -> Minecraft.getInstance().gui.setScreen(new HiOreFitDemoScreen())));
-        HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry("hiore:scene",
+        HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry("hiore-official-example:scene",
                 new LiteralText("Scene DSL 演示"), OreIcons.DOT, null, 2, null,
                 () -> Minecraft.getInstance().gui.setScreen(new HiOreSceneDemoScreen())));
     }
@@ -1144,7 +1160,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         if (tree == null) {
             return;
         }
-        String current = "hiore:showcase";
+        String current = "hiore-official-example:showcase";
         List<OreModSwitcherDrawer.Item> items = new ArrayList<>();
         for (HiOreScreenRegistry.Entry entry : HiOreScreenRegistry.availableEntries()) {
             items.add(new OreModSwitcherDrawer.Item(entry.id(), entry.title(), entry.icon(),

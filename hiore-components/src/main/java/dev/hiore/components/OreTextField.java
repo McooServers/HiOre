@@ -6,6 +6,8 @@ import dev.hiore.components.platform.ITextInputHost;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Border;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.Motion;
@@ -255,6 +257,17 @@ public final class OreTextField extends OreInteractive {
     public void renderBackground(IRenderContext ctx) {
         float x = bounds().x();
         float y = bounds().y();
+        FormAppearance form = context.theme().formAppearance();
+        if (form != FormAppearance.ORE) {
+            float edge = Border.HAIRLINE.value();
+            float inset = form == FormAppearance.ROUNDED ? context.theme().radius(Radius.LG) : 0;
+            fillForm(ctx, ColorRole.SURFACE_SUNKEN, x, y, bounds().width(), bounds().height(),
+                    form == FormAppearance.ROUNDED ? Radius.LG : Radius.NONE);
+            fill(ctx, isFocused() ? ColorRole.FOCUS_RING : ColorRole.SWITCH_TRACK, x + inset,
+                    y + bounds().height() - edge, bounds().width() - inset * 2, edge);
+            drawFocus(ctx);
+            return;
+        }
         fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, bounds().width(), bounds().height());
         outline(ctx, ColorRole.BORDER_OUTER, x, y, bounds().width(), bounds().height(), Border.HAIRLINE.value());
         drawFocus(ctx);

@@ -28,7 +28,7 @@ public final class Fabric26RenderContext implements IRenderContext {
     private static final Set<String> WARNED_TEXTURES = ConcurrentHashMap.newKeySet();
 
     private GuiGraphicsExtractor extractor;
-    private final OreTheme theme;
+    private OreTheme theme;
     private final ITextSource textSource;
     private final RenderStack stack = new RenderStack();
     private final Fabric26GameObjectRenderer gameObjectRenderer;
@@ -41,6 +41,10 @@ public final class Fabric26RenderContext implements IRenderContext {
         this.theme = theme;
         this.textSource = textSource;
         this.gameObjectRenderer = gameObjectRenderer;
+    }
+
+    void setTheme(OreTheme next) {
+        theme = next;
     }
 
     void bind(GuiGraphicsExtractor extractor, float partialTick) {
@@ -136,6 +140,22 @@ public final class Fabric26RenderContext implements IRenderContext {
             extractor.text(font, resolved, Math.round(x), Math.round(y), applyOpacity(argb), false);
         } catch (IllegalStateException exception) {
             // Font providers are being reloaded; skip this frame instead of crashing.
+        }
+    }
+
+    @Override
+    public void submitSvg(dev.hiore.components.SvgDocument svg, Rect2f rect, int tintArgb) {
+        requireBegun();
+        var pose = extractor.pose();
+        int scale = OreGuiScale.minecraftScale();
+        int width = Math.clamp(Math.round(rect.width() * scale * Math.hypot(pose.m00(), pose.m01())), 1, 4096);
+        int height = Math.clamp(Math.round(rect.height() * scale * Math.hypot(pose.m10(), pose.m11())), 1, 4096);
+        Identifier id = SvgTextureCache.request(svg, width, height, svg.usesCurrentColor() ? tintArgb : -1);
+        if (id != null) {
+            int w = Math.max(1, Math.round(rect.width()));
+            int h = Math.max(1, Math.round(rect.height()));
+            extractor.blit(RenderPipelines.GUI_TEXTURED, id, Math.round(rect.x()), Math.round(rect.y()),
+                    0f, 0f, w, h, w, h, applyOpacity(-1));
         }
     }
 

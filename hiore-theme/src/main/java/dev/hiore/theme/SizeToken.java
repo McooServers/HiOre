@@ -11,6 +11,9 @@ public enum SizeToken {
     ICON_SM(8),
     ICON_MD(12),
     ICON_LG(16),
+    LOGO_SM(32),
+    LOGO_MD(64),
+    LOGO_LG(128),
 
     SLIDER_TRACK(6),
     SLIDER_WIDTH(180),
@@ -49,7 +52,13 @@ public enum SizeToken {
     VERTICAL_STRIP_HEIGHT(110),
     TABVIEW_DEFAULT_WIDTH(360),
     ENTITY_PREVIEW(40),
-    MODEL_PREVIEW(160);
+    MODEL_PREVIEW(160),
+    HUB_WIDTH(512),
+    HUB_HEIGHT(288),
+    TOOL_WIDTH(232),
+    TOOL_HEIGHT(60),
+    TOOL_TITLE(140),
+    TOOL_STAR(28);
 
     private final int value;
 

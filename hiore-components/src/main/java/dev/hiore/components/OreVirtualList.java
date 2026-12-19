@@ -32,6 +32,7 @@ public final class OreVirtualList<T> extends OreWidget {
     private final Map<Integer, WidgetFailure> rowFailures = new HashMap<>();
     private final List<OreWidget> rows = new ArrayList<>();
     private final LayoutEngine rowEngine = new LayoutEngine();
+    private final LayoutEngine childEngine = new LayoutEngine();
     private float[] heights = new float[0];
     private float[] offsets = new float[1];
     private float scroll;
@@ -39,6 +40,61 @@ public final class OreVirtualList<T> extends OreWidget {
     private final Rect2f thumb = new Rect2f();
     private boolean draggingThumb;
     private float dragOffset;
+    private OreInteractive pressedRow;
+    private ComponentTree inputTree;
+
+    boolean hasPointerCapture() {
+        return draggingThumb || pressedRow != null;
+    }
+
+    private OreWidget rowRoot(OreWidget target) {
+        while (target.parent() != null) target = target.parent();
+        return target;
+    }
+
+    boolean visible(OreWidget target) {
+        OreWidget row = rowRoot(target);
+        return !target.isQuarantined() && !row.isQuarantined() && rows.contains(row)
+                && target.bounds().bottom() > bounds().y() && target.bounds().y() < bounds().bottom();
+    }
+
+    boolean revealAdjacent(OreWidget target, int direction) {
+        int slot = rows.indexOf(rowRoot(target));
+        if (slot < 0) return false;
+        int index = firstIndex + slot + direction;
+        while (index >= 0 && index < items.size() && rowFailures.containsKey(index)) index += direction;
+        if (index < 0 || index >= items.size()) return false;
+        float next = direction < 0 ? offsets[index] : offsets[index + 1] - bounds().height();
+        if ((next - scroll) * direction <= 0) return false;
+        if (direction > 0) next = Math.min(next, offsets[index]);
+        else next = Math.max(next, offsets[index + 1] - bounds().height());
+        setScroll(next);
+        return true;
+    }
+
+    OreWidget focusRow(float x, float y) {
+        if (!contains(x, y) || (scrollable() && overScrollbar(x))) return null;
+        int slot = findIndex(y - bounds().y() + scroll) - firstIndex;
+        if (slot < 0 || slot >= rows.size()) return null;
+        OreWidget row = rows.get(slot);
+        if (row == null || row.isQuarantined()) return null;
+        try {
+            return row.hitTest(x, y);
+        } catch (Throwable error) {
+            failRow(firstIndex + slot, row, "hitTest", error);
+            return null;
+        }
+    }
+
+    void collectVisibleRows(ComponentTree tree) {
+        inputTree = tree;
+        for (int i = 0; i < rows.size(); i++) {
+            OreWidget row = rows.get(i);
+            if (row == null || row.isQuarantined() || row.bounds().bottom() <= bounds().y()
+                    || row.bounds().y() >= bounds().bottom()) continue;
+            tree.collect(row, this);
+        }
+    }
 
     public OreVirtualList(ComponentContext context, RowHeightPolicy policy, float rowHeight,
                           List<T> items, VirtualRowFactory<T> factory) {
@@ -81,11 +137,14 @@ public final class OreVirtualList<T> extends OreWidget {
     }
 
     public void setItems(List<T> next) {
+        cancelRowPress();
+        draggingThumb = false;
         rowFailures.clear();
         items.clear();
         items.addAll(next);
         cache.clear();
         rows.clear();
+        if (inputTree != null) inputTree.virtualWindowChanged(this);
         rebuildHeights();
         scroll = clampScroll(scroll);
         rebuild();
@@ -93,7 +152,9 @@ public final class OreVirtualList<T> extends OreWidget {
     }
 
     public void setScroll(float offset) {
-        scroll = clampScroll(offset);
+        float next = clampScroll(offset);
+        if (next != scroll) cancelRowPress();
+        scroll = next;
         rebuild();
         if (!bounds().isEmpty()) {
             syncFrames();
@@ -114,20 +175,7 @@ public final class OreVirtualList<T> extends OreWidget {
         rebuild();
         float width = Math.max(Border.HAIRLINE.value(), bounds().width() - BORDER * Border.THICK.value());
         if (policy == RowHeightPolicy.ESTIMATED) {
-            for (int i = 0; i < rows.size(); i++) {
-                OreWidget row = rows.get(i);
-                if (row == null || row.isQuarantined()) {
-                    continue;
-                }
-                try {
-                    if (row.layoutNode().style().width() != width) {
-                        row.layoutNode().style().width(width);
-                    }
-                    measureRow(firstIndex + i, rowEngine.measureHeight(width));
-                } catch (Throwable throwable) {
-                    failRow(firstIndex + i, row, "measure", throwable);
-                }
-            }
+            measureWindow(width);
         }
         for (int i = 0; i < rows.size(); i++) {
             int index = firstIndex + i;
@@ -138,10 +186,46 @@ public final class OreVirtualList<T> extends OreWidget {
             try {
                 float top = bounds().y() + offsets[index] - scroll;
                 row.layoutNode().frame().set(bounds().x() + BORDER, top, width, rowHeightAt(index));
+                if (!row.children().isEmpty()) {
+                    childEngine.setRoot(row.layoutNode());
+                    childEngine.compute(row.layoutNode().frame());
+                }
                 row.syncFrames();
             } catch (Throwable throwable) {
-                failRow(firstIndex + i, row, "layout", throwable);
+                failRow(index, row, "layout", throwable);
             }
+        }
+        if (pressedRow != null && !visible(pressedRow)) cancelRowPress();
+        if (inputTree != null) inputTree.virtualWindowChanged(this);
+    }
+
+    private void measureWindow(float width) {
+        int from = 0;
+        while (from < rows.size()) {
+            for (int i = from; i < rows.size(); i++) {
+                OreWidget row = rows.get(i);
+                if (row == null || row.isQuarantined()) {
+                    continue;
+                }
+                try {
+                    if (row.layoutNode().style().width() != width) {
+                        row.layoutNode().style().width(width);
+                    }
+                    float height = row.style().height();
+                    if (Float.isNaN(height)) {
+                        rowEngine.setRoot(row.layoutNode());
+                        height = rowEngine.measureHeight(width);
+                    }
+                    measureRow(firstIndex + i, height);
+                } catch (Throwable throwable) {
+                    failRow(firstIndex + i, row, "measure", throwable);
+                }
+            }
+            int previous = firstIndex;
+            from = rows.size();
+            scroll = clampScroll(scroll);
+            rebuild();
+            if (firstIndex != previous) from = 0;
         }
     }
 
@@ -333,9 +417,15 @@ public final class OreVirtualList<T> extends OreWidget {
             return;
         }
         float height = bounds().height() > 0f ? bounds().height() : estimatedRowHeight;
-        int visible = Math.max(1, (int) Math.ceil(height / Math.max(Border.HAIRLINE.value(), estimatedRowHeight)));
         int first = Math.max(0, findIndex(scroll) - 1);
-        int last = Math.min(items.size() - 1, first + visible + 1);
+        int last;
+        if (policy == RowHeightPolicy.FIXED) {
+            int visible = Math.max(1, (int) Math.ceil(height / Math.max(Border.HAIRLINE.value(), estimatedRowHeight)));
+            last = Math.min(items.size() - 1, first + visible + 1);
+        } else {
+            last = findIndex(scroll + height);
+            if (offsets[last] < scroll + height && last + 1 < items.size()) last++;
+        }
         if (firstIndex == first && rows.size() == last - first + 1) {
             return;
         }
@@ -375,21 +465,50 @@ public final class OreVirtualList<T> extends OreWidget {
         DOWN, UP, MOVE
     }
 
+    private void cancelRowPress() {
+        if (pressedRow != null) pressedRow.cancelPress();
+        pressedRow = null;
+    }
+
     private boolean dispatchRow(float x, float y, Pointer action) {
         int index = findIndex(y - bounds().y() + scroll);
         int offset = index - firstIndex;
         OreWidget row = offset >= 0 && offset < rows.size() ? rows.get(offset) : null;
+        if (action == Pointer.DOWN) cancelRowPress();
+        if (pressedRow != null) {
+            row = pressedRow;
+            index = firstIndex + rows.indexOf(rowRoot(row));
+        } else if (row != null && !row.isQuarantined()) {
+            if (!contains(x, y)) return false;
+            row = focusRow(x, y);
+        }
+        if (action == Pointer.UP) pressedRow = null;
         if (row == null || row.isQuarantined()) {
             return false;
         }
+        for (OreWidget current = row; current != null; current = current.parent()) {
+            y += current.inputOffsetY();
+        }
         try {
             return switch (action) {
-                case DOWN -> row.pointerDown(x, y);
-                case UP -> row.pointerUp(x, y);
+                case DOWN -> {
+                    boolean captured = row.pointerDown(x, y);
+                    if (captured && row instanceof OreInteractive interactive) pressedRow = interactive;
+                    yield captured;
+                }
+                case UP -> {
+                    if (!bounds().contains(x, y) && row instanceof OreInteractive interactive) {
+                        interactive.cancelPress();
+                        yield false;
+                    }
+                    yield row.pointerUp(x, y);
+                }
                 case MOVE -> row.pointerMove(x, y);
             };
         } catch (Throwable throwable) {
-            failRow(index, row, action.name(), throwable);
+            if (row.parent() == null) failRow(index, row, action.name(), throwable);
+            else row.quarantine(action.name(), throwable);
+            cancelRowPress();
             return false;
         }
     }
@@ -421,13 +540,14 @@ public final class OreVirtualList<T> extends OreWidget {
     }
 
     private void measureRow(int index, float measured) {
-        if (policy != RowHeightPolicy.ESTIMATED || index < 0 || index >= heights.length) {
+        if (policy != RowHeightPolicy.ESTIMATED || index < 0 || index >= heights.length || !Float.isFinite(measured)) {
             return;
         }
         if (measured <= 0f || Math.abs(measured - heights[index]) < HEIGHT_EPSILON) {
             return;
         }
         float delta = measured - heights[index];
+        if (offsets[index + 1] <= scroll) scroll += delta;
         heights[index] = measured;
         for (int i = index + 1; i < offsets.length; i++) {
             offsets[i] += delta;

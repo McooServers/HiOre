@@ -8,6 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class OreThemeTest {
     @Test
+    void buttonAppearanceIsScopedAndInherited() {
+        var builder = OreTokens.DARK.derive();
+        var flat = builder.buttonAppearance(ButtonAppearance.FLAT).build();
+        builder.buttonAppearance(ButtonAppearance.ROUNDED);
+        assertEquals(ButtonAppearance.ORE, OreTokens.DARK.buttonAppearance());
+        assertEquals(ButtonAppearance.FLAT, flat.derive().build().buttonAppearance());
+        assertEquals(ButtonAppearance.ROUNDED, builder.build().buttonAppearance());
+        assertThrows(NullPointerException.class, () -> builder.buttonAppearance(null));
+    }
+
+    @Test
     void deriveOverridesWithoutMutatingSource() {
         int originalColor = OreTokens.DARK.color(ColorRole.ACCENT_DEFAULT);
         int originalSpace = OreTokens.DARK.space(Space.SM);

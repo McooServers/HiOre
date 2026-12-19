@@ -222,6 +222,11 @@ public final class HiOreHost {
         return lifecycle.isMounted();
     }
 
+    public void setTheme(OreTheme theme) {
+        context.setTheme(theme);
+        fabricHost.setTheme(theme);
+    }
+
     public void unmount() {
         if (!lifecycle.isMounted()) {
             return;
