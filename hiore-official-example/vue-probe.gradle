@@ -199,16 +199,38 @@ def compileVueAot = tasks.register('compileVueAot', Exec) {
             'PresetAotScene'
 }
 
+def hubAotJavaFile = layout.buildDirectory.file('vueProbe/generated-java/dev/hiore/testmod/generated/ModHubAotScene.java')
+def compileHubAot = tasks.register('compileHubAot', Exec) {
+    inputs.files('src/vueProbe/ModHub.vue', 'src/vueProbe/hiore-schema.json', 'src/vueProbe/compile-java.cjs')
+    outputs.file(hubAotJavaFile)
+    environment 'NODE_PATH', probeNodeModules
+    commandLine 'node', 'src/vueProbe/compile-java.cjs',
+            file('src/vueProbe/ModHub.vue').absolutePath,
+            hubAotJavaFile.get().asFile.absolutePath,
+            'dev.hiore.testmod.generated',
+            'ModHubAotScene'
+}
+
 def pureJavaClasspath = project(':hiore-components').sourceSets.main.runtimeClasspath +
         project(':hiore-components').sourceSets.main.output
 
 def compileAotJava = tasks.register('compileAotJava', JavaCompile) {
-    dependsOn compileVueAot, project(':hiore-components').tasks.named('classes')
+    dependsOn compileVueAot, compileHubAot, project(':hiore-components').tasks.named('classes')
     source aotJavaDir,
             'src/vueProbe/java/dev/hiore/testmod/VueLayoutInspector.java',
             'src/vueProbe/java/dev/hiore/testmod/VueAotVerify.java'
     classpath = pureJavaClasspath
     destinationDirectory = layout.buildDirectory.dir('vueProbe/aot-classes')
+}
+
+compiled.configure {
+    dependsOn compileAotJava
+    classpath = classpath + files(compileAotJava.get().destinationDirectory)
+}
+
+tasks.named('compareHub', JavaExec) {
+    dependsOn compileAotJava
+    classpath = classpath + files(compileAotJava.get().destinationDirectory)
 }
 
 def testCompileJavaCjs = tasks.register('testCompileJavaCjs', Exec) {

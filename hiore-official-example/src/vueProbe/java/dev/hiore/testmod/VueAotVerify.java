@@ -1,12 +1,15 @@
 package dev.hiore.testmod;
 
+import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ComponentTree;
 import dev.hiore.components.KeyCodes;
 import dev.hiore.components.OreButton;
 import dev.hiore.components.OreLabel;
+import dev.hiore.components.OreTabs;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreToggle;
+import dev.hiore.components.OreToolCard;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IClipboard;
 import dev.hiore.components.platform.IInputEvent;
@@ -18,6 +21,7 @@ import dev.hiore.components.platform.ITimeSource;
 import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.testmod.generated.ModHubAotScene;
 import dev.hiore.testmod.generated.PresetAotScene;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.OreTheme;
@@ -26,12 +30,15 @@ import dev.hiore.theme.TypeRole;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-/** Verifies AOT-generated PresetAotScene on a pure Java classpath with zero GraalJS and zero MC. */
+/** Verifies AOT-generated PresetAotScene and ModHubAotScene on a pure Java classpath with zero GraalJS and zero MC. */
 public final class VueAotVerify {
     private static final int WARMUP = 20;
     private static final int RUNS = 100;
@@ -50,6 +57,9 @@ public final class VueAotVerify {
         verifyBehavior();
         verifyDiagnostics();
         reportBenchmarks();
+        verifyHubBehavior();
+        verifyHubDiagnostics();
+        reportHubBenchmarks();
     }
 
     private static void assertNoGraalJs() {
@@ -238,6 +248,297 @@ public final class VueAotVerify {
             if (expected.equals(aot.rawTexts().get(label))) return true;
         }
         return false;
+    }
+
+    private static boolean hasHubRawText(ModHubAotScene aot, String expected) {
+        for (OreLabel label : aot.labels()) {
+            String raw = aot.rawTexts().get(label);
+            if (raw != null && raw.contains(expected)) return true;
+        }
+        return false;
+    }
+
+    private record ModItem(String id, String name, boolean favorite, boolean canOpen) {
+    }
+
+    private static final class MemoryCatalog {
+        private final List<ModItem> items;
+        private final Set<String> favorites = new HashSet<>();
+
+        MemoryCatalog(int count) {
+            this.items = new ArrayList<>(count);
+            if (count == 4) {
+                items.add(new ModItem("alpha-toolkit", "Alpha Toolkit", false, true));
+                items.add(new ModItem("beta-workbench", "Beta Workbench", false, true));
+                items.add(new ModItem("hiore-official-example", "HiOre Example", false, true));
+                items.add(new ModItem("zeta-no-entry", "Zeta No Entry", false, false));
+            } else {
+                for (int i = 0; i < count; i++) {
+                    String idx = String.format(Locale.ROOT, "%02d", i);
+                    items.add(new ModItem("mod-" + idx, "Mod " + idx, false, i % 4 != 3));
+                }
+            }
+        }
+
+        List<ModItem> entries() {
+            List<ModItem> list = new ArrayList<>(items.size());
+            for (ModItem item : items) {
+                list.add(new ModItem(item.id(), item.name(), favorites.contains(item.id()), item.canOpen()));
+            }
+            list.sort(Comparator.comparing(ModItem::favorite).reversed()
+                    .thenComparing(ModItem::name, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(ModItem::id));
+            return list;
+        }
+
+        void toggleFavorite(String id) {
+            if (!favorites.remove(id)) favorites.add(id);
+        }
+
+        boolean open(String id) {
+            for (ModItem item : items) {
+                if (item.id().equals(id)) return item.canOpen();
+            }
+            return false;
+        }
+
+        String toJson() {
+            List<ModItem> list = entries();
+            StringBuilder sb = new StringBuilder(256).append('[');
+            for (int i = 0; i < list.size(); i++) {
+                if (i > 0) sb.append(',');
+                ModItem item = list.get(i);
+                String detail = item.canOpen() ? "打开界面  >" : "未提供入口";
+                sb.append("{\"id\":").append(VueLayoutInspector.json(item.id()))
+                        .append(",\"name\":").append(VueLayoutInspector.json(item.name()))
+                        .append(",\"detail\":").append(VueLayoutInspector.json(detail))
+                        .append(",\"favorite\":").append(item.favorite())
+                        .append(",\"canOpen\":").append(item.canOpen())
+                        .append('}');
+            }
+            return sb.append(']').toString();
+        }
+    }
+
+    private static ModHubAotScene.HubHost hostFor(MemoryCatalog catalog, boolean[] closedFlag) {
+        return new ModHubAotScene.HubHost() {
+            @Override
+            public String toggleFavorite(String id) {
+                catalog.toggleFavorite(id);
+                return catalog.toJson();
+            }
+
+            @Override
+            public boolean openMod(String id) {
+                return catalog.open(id);
+            }
+
+            @Override
+            public void closeHub() {
+                if (closedFlag != null) closedFlag[0] = true;
+            }
+        };
+    }
+
+    private static void verifyHubBehavior() {
+        MemoryCatalog catalog = new MemoryCatalog(4);
+        boolean[] closed = {false};
+        ModHubAotScene aot = new ModHubAotScene(catalog.toJson(), hostFor(catalog, closed));
+        if (aot.theme() != OreTokens.DARK) {
+            throw new AssertionError("Expected OreTokens.DARK theme for ModHubAotScene");
+        }
+        ComponentContext ctx = offlineContext(aot.theme());
+        var model = aot.scene();
+        ComponentTree tree = model.instantiate(ctx).tree();
+        Rect2f viewport = new Rect2f(0f, 0f, 720f, 450f);
+        tree.layout(layoutViewport(model.fitPolicy(), model.width(), model.height(), viewport));
+        tree.update(0.016f);
+        aot.sync(tree);
+
+        if (aot.visibleCardCount() != 4 || aot.cardFor("zeta-no-entry") == null) {
+            throw new AssertionError("Expected 4 initial hub cards, got " + aot.visibleCardCount());
+        }
+
+        // Pin zeta-no-entry: must reuse same instance and move to top with 0 created cards
+        OreToolCard beforeCard = aot.cardFor("zeta-no-entry");
+        aot.resetCounters();
+        aot.toggleCard("zeta-no-entry");
+        tree.layout(layoutViewport(model.fitPolicy(), model.width(), model.height(), viewport));
+        if (!"zeta-no-entry".equals(aot.cardOrder().getFirst())
+                || aot.cardFor("zeta-no-entry") != beforeCard
+                || !beforeCard.isPinned()
+                || aot.toolCardsCreated() != 0) {
+            throw new AssertionError("Pin reuse failed: order=" + aot.cardOrder()
+                    + " created=" + aot.toolCardsCreated() + " pinned=" + beforeCard.isPinned());
+        }
+
+        // Tab filtering: 1 = favorites, 2 = canOpen, 0 = all
+        OreTabs tabs = aot.filterTabs();
+        tabs.select(1);
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 1 || aot.cardFor("zeta-no-entry") == null) {
+            throw new AssertionError("Favorites tab mismatch: " + aot.cardOrder());
+        }
+        tabs.select(2);
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 3 || aot.cardFor("zeta-no-entry") != null
+                || aot.cardFor("hiore-official-example") == null) {
+            throw new AssertionError("CanOpen tab mismatch: " + aot.cardOrder());
+        }
+        tabs.select(0);
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 4) {
+            throw new AssertionError("All tab mismatch: " + aot.cardOrder());
+        }
+
+        // Search filter + long query overflow + empty state + clear
+        OreTextField search = aot.searchInput();
+        search.setText("alpha");
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 1 || aot.cardFor("alpha-toolkit") == null) {
+            throw new AssertionError("Search 'alpha' mismatch: " + aot.cardOrder());
+        }
+        search.setText("不存在的模组-HiOreSearchOverflowCheck-0123456789");
+        tree.update(0.016f);
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 0 || search.scrollOffset() <= 0f || !hasHubRawText(aot, "没有匹配的模组")) {
+            throw new AssertionError("Empty search failed: cards=" + aot.visibleCardCount()
+                    + " scroll=" + search.scrollOffset() + " texts=" + aot.rawTexts().values());
+        }
+        search.setText("");
+        tree.update(0.016f);
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 4 || search.scrollOffset() != 0f) {
+            throw new AssertionError("Search restore failed: cards=" + aot.visibleCardCount()
+                    + " scroll=" + search.scrollOffset());
+        }
+
+        // Open card & close button
+        aot.openCard("hiore-official-example");
+        if (!hasHubRawText(aot, "已打开 hiore-official-example")) {
+            throw new AssertionError("Open card did not update status: " + aot.rawTexts().values());
+        }
+        if (!aot.button(false).keyPressed(KeyCodes.SPACE, 0) || !closed[0]) {
+            throw new AssertionError("Close button did not invoke closeHub");
+        }
+        if (!tree.failures().isEmpty()) {
+            throw new AssertionError("Hub widget failures: " + tree.failures());
+        }
+    }
+
+    private static void verifyHubDiagnostics() {
+        for (int t = 0; t < THEMES.size(); t++) {
+            for (int v = 0; v < VIEWPORTS.size(); v++) {
+                String scene = "hub-" + THEME_NAMES.get(t) + "@" + VIEWPORT_NAMES.get(v);
+                MemoryCatalog catalog = new MemoryCatalog(4);
+                ModHubAotScene aot = new ModHubAotScene(catalog.toJson(), hostFor(catalog, null));
+                ComponentContext ctx = offlineContext(THEMES.get(t));
+                var model = aot.scene();
+                ComponentTree tree = model.instantiate(ctx).tree();
+                tree.layout(layoutViewport(model.fitPolicy(), model.width(), model.height(), VIEWPORTS.get(v)));
+                tree.update(0.016f);
+                aot.sync(tree);
+                Map<OreWidget, VueLayoutInspector.SourceRef> refs = new IdentityHashMap<>();
+                for (var entry : aot.sourceLocations().entrySet()) {
+                    var m = entry.getValue();
+                    refs.put(entry.getKey(), new VueLayoutInspector.SourceRef(
+                            m.file(), m.line(), m.column(), m.tag(), m.id(), m.path()));
+                }
+                List<VueLayoutInspector.Issue> issues = VueLayoutInspector.inspect(
+                        tree, ctx, refs, aot.rawTexts(), aot.roles(), scene, true);
+                int errors = VueLayoutInspector.countSeverity(issues, "error");
+                int warnings = VueLayoutInspector.countSeverity(issues, "warning");
+                if (errors > 0 || warnings > 0) {
+                    throw new AssertionError("Unexpected diagnostics in " + scene + ": " + issues);
+                }
+            }
+        }
+    }
+
+    private static void reportHubBenchmarks() {
+        String n4 = benchHub(4);
+        String n32 = benchHub(32);
+        System.out.printf(Locale.ROOT,
+                "{\"protocol\":\"hiore.aot.hub/1\",\"ok\":true,\"graalJsPresent\":false,"
+                        + "\"n4\":%s,\"n32\":%s,\"scenesChecked\":6,\"errors\":0,\"warnings\":0}%n",
+                n4, n32);
+    }
+
+    private static String benchHub(int count) {
+        Rect2f viewport = new Rect2f(0f, 0f, 720f, 450f);
+        long[] mounts = new long[RUNS];
+        long[] pins = new long[RUNS];
+        long[] tabs = new long[RUNS];
+        int pinCreated = 0;
+        int pinReused = 0;
+
+        for (int i = -WARMUP; i < RUNS; i++) {
+            MemoryCatalog catalog = new MemoryCatalog(count);
+            ComponentContext ctx = offlineContext(OreTokens.DARK);
+            long t0 = System.nanoTime();
+            ModHubAotScene aot = new ModHubAotScene(catalog.toJson(), hostFor(catalog, null));
+            ComponentTree tree = aot.scene().instantiate(ctx).tree();
+            tree.layout(viewport);
+            long t1 = System.nanoTime();
+            if (i >= 0) mounts[i] = t1 - t0;
+        }
+
+        MemoryCatalog catalog = new MemoryCatalog(count);
+        ComponentContext ctx = offlineContext(OreTokens.DARK);
+        ModHubAotScene aot = new ModHubAotScene(catalog.toJson(), hostFor(catalog, null));
+        ComponentTree tree = aot.scene().instantiate(ctx).tree();
+        tree.layout(viewport);
+        String lastId = catalog.entries().getLast().id();
+
+        for (int i = -WARMUP; i < RUNS; i++) {
+            OreToolCard before = aot.cardFor(lastId);
+            aot.resetCounters();
+            long t0 = System.nanoTime();
+            aot.toggleCard(lastId);
+            aot.sync(tree);
+            tree.layout(viewport);
+            long t1 = System.nanoTime();
+            if (i == 0) {
+                pinCreated = aot.toolCardsCreated();
+                pinReused = aot.cardFor(lastId) == before ? aot.visibleCardCount() : 0;
+            }
+            if (i >= 0) pins[i] = t1 - t0;
+        }
+
+        OreTabs tabWidget = aot.filterTabs();
+        for (int i = -WARMUP; i < RUNS; i++) {
+            long t0 = System.nanoTime();
+            tabWidget.select(1);
+            aot.sync(tree);
+            tree.layout(viewport);
+            tabWidget.select(2);
+            aot.sync(tree);
+            tree.layout(viewport);
+            tabWidget.select(0);
+            aot.sync(tree);
+            tree.layout(viewport);
+            long t1 = System.nanoTime();
+            if (i >= 0) tabs[i] = t1 - t0;
+        }
+
+        for (int i = 0; i < 200; i++) tree.layout(viewport);
+        long s0 = System.nanoTime();
+        for (int i = 0; i < 1000; i++) tree.layout(viewport);
+        long steadyNs = (System.nanoTime() - s0) / 1000L;
+
+        Arrays.sort(mounts);
+        Arrays.sort(pins);
+        Arrays.sort(tabs);
+        return String.format(Locale.ROOT,
+                "{\"mountP50Ms\":%.3f,\"mountP95Ms\":%.3f,\"pinP50Ms\":%.3f,\"pinP95Ms\":%.3f,"
+                        + "\"tabP50Ms\":%.3f,\"tabP95Ms\":%.3f,\"steadyLayoutNs\":%d,"
+                        + "\"pinCreated\":%d,\"pinReused\":%d}",
+                mounts[49] / 1e6, mounts[94] / 1e6, pins[49] / 1e6, pins[94] / 1e6,
+                tabs[49] / 1e6, tabs[94] / 1e6, steadyNs, pinCreated, pinReused);
+    }
+
+    private static Rect2f layoutViewport(FitPolicy policy, float width, float height, Rect2f viewport) {
+        return policy == FitPolicy.CONTAIN ? new Rect2f(0f, 0f, width, height) : viewport;
     }
 
     private static ComponentContext offlineContext(OreTheme theme) {
