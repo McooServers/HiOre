@@ -35,6 +35,7 @@ public final class HiOreExampleClient implements ClientModInitializer {
     private static final boolean ACCEPTANCE = Boolean.parseBoolean(System.getProperty("hiore.acceptance", "false"));
     private static final boolean VUE_PROBE = Boolean.parseBoolean(System.getProperty("hiore.vueProbe", "false"));
     private static final boolean HUB = Boolean.parseBoolean(System.getProperty("hiore.hub", "false"));
+    private static final boolean TEMPLATES = Boolean.parseBoolean(System.getProperty("hiore.templates", "false"));
 
     private int ticks;
     private int stopAt = -1;
@@ -73,6 +74,9 @@ public final class HiOreExampleClient implements ClientModInitializer {
                     } catch (ReflectiveOperationException error) {
                         throw new IllegalStateException("Vue probe classes are not on the normal classpath", error);
                     }
+                } else if (TEMPLATES) {
+                    client.gui.setScreen(new HiOreTemplatePreviewScreen());
+                    LOG.info("[hiore] template preview opened");
                 } else if (HUB) {
                     client.gui.setScreen(new HiOreModHubScreen(client.gui.screen()));
                     LOG.info("[hiore] Mod hub opened for manual testing");
@@ -121,6 +125,9 @@ public final class HiOreExampleClient implements ClientModInitializer {
                     captureAt = ticks + 20;
                     stopAt = captureAt + 40;
                 }
+            }
+            if (TEMPLATES && client.gui.screen() instanceof HiOreTemplatePreviewScreen preview) {
+                preview.tickPreview(client);
             }
             if (client.gui.screen() instanceof HiOreGalleryScreen gallery) {
                 gallery.tickFrame();

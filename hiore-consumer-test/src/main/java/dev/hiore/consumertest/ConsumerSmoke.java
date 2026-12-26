@@ -6,9 +6,16 @@ import dev.hiore.api.HiOre;
 import dev.hiore.api.SceneSize;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreWidget;
+import dev.hiore.components.layout.BrowserPage;
+import dev.hiore.components.layout.BrowserSpec;
+import dev.hiore.components.layout.DialogPage;
+import dev.hiore.components.layout.DialogSize;
+import dev.hiore.components.layout.DialogSpec;
 import dev.hiore.components.layout.NavItem;
 import dev.hiore.components.layout.NavSpec;
 import dev.hiore.components.layout.PageLayout;
+import dev.hiore.components.layout.SettingsPage;
+import dev.hiore.components.layout.SettingsSpec;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
 
@@ -46,6 +53,18 @@ public final class ConsumerSmoke {
         return PageLayout.topNav(context,
                 NavSpec.of("consumer", java.util.List.of(NavItem.of("Home", () -> {
                 }))), content);
+    }
+
+    public static SettingsPage settingsTemplate(ComponentContext context) {
+        return PageLayout.settings(context, SettingsSpec.of("Settings", java.util.List.of()));
+    }
+
+    public static BrowserPage browserTemplate(ComponentContext context) {
+        return PageLayout.browser(context, BrowserSpec.of("Browser", java.util.List.of(), java.util.List.of()));
+    }
+
+    public static DialogPage dialogTemplate(ComponentContext context) {
+        return PageLayout.dialog(context, DialogSpec.of("Dialog", DialogSize.STANDARD, null, java.util.List.of()));
     }
 
     public static SceneModel declarativeScene() {

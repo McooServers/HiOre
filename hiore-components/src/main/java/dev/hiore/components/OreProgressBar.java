@@ -6,6 +6,8 @@ import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.Motion;
 import dev.hiore.theme.TypeRole;
@@ -40,11 +42,45 @@ public final class OreProgressBar extends OreWidget {
         super.update(deltaSeconds);
     }
 
+    private float trackWidth(float totalW, FormAppearance form) {
+        if (form != FormAppearance.ORE && text != null && progressStyle != ProgressStyle.CONTINUOUS) {
+            TextMetrics metrics = context.textMeasurer().measure(text, TypeRole.CAPTION, 0f);
+            return Math.max(Space.LG.value(), totalW - metrics.width() - Space.SM.value());
+        }
+        return totalW;
+    }
+
     @Override
     public void renderBackground(IRenderContext ctx) {
         float x = bounds().x();
         float y = bounds().y() + (Space.XS.value() + Border.LIP_PANEL.value());
         float w = bounds().width();
+        float trackH = SizeToken.SLIDER_TRACK.value();
+        FormAppearance form = context.theme().formAppearance();
+        if (form != FormAppearance.ORE) {
+            float barW = trackWidth(w, form);
+            Radius radius = form == FormAppearance.ROUNDED ? Radius.PILL : Radius.NONE;
+            fillForm(ctx, ColorRole.SLIDER_TRACK, x, y, barW, trackH, radius);
+            if (progressStyle == ProgressStyle.INDETERMINATE) {
+                float period = Motion.INDETERMINATE_PERIOD.millis() / 1000f;
+                float sweep = (elapsed % period) / period;
+                float segment = Space.XL.value();
+                float segmentX = x + Math.max(0f, barW - segment) * sweep;
+                fillForm(ctx, ColorRole.ACCENT_DEFAULT, segmentX, y, segment, trackH, radius);
+            } else {
+                float fillW = Math.max(0f, barW * value);
+                if (fillW > 0f) {
+                    fillForm(ctx, ColorRole.ACCENT_DEFAULT, x, y, fillW, trackH, radius);
+                }
+                if (progressStyle == ProgressStyle.SEGMENTED) {
+                    float step = Space.SM.value();
+                    for (float sx = x + step; sx <= x + barW - step; sx += step) {
+                        fill(ctx, ColorRole.SURFACE_SUNKEN, sx, y, Border.HAIRLINE.value(), trackH);
+                    }
+                }
+            }
+            return;
+        }
         float fillWidth = Math.max(0f, (w - Border.THICK.value()) * value);
 
         fill(ctx, ColorRole.BORDER_OUTER, x, y, w, Space.XS.value() + Space.XXS.value());
@@ -73,9 +109,12 @@ public final class OreProgressBar extends OreWidget {
         if (text == null || progressStyle == ProgressStyle.CONTINUOUS) {
             return;
         }
+        FormAppearance form = context.theme().formAppearance();
         TextMetrics metrics = context.textMeasurer().measure(text, TypeRole.CAPTION, 0f);
-        text(ctx, text, bounds().x() + (bounds().width() - metrics.width()) * 0.5f,
-                textCenterY(bounds().y(), bounds().height(), metrics),
+        float textX = form != FormAppearance.ORE
+                ? bounds().x() + bounds().width() - metrics.width()
+                : bounds().x() + (bounds().width() - metrics.width()) * 0.5f;
+        text(ctx, text, textX, textCenterY(bounds().y(), bounds().height(), metrics),
                 TypeRole.CAPTION, ColorRole.TEXT_PRIMARY);
     }
 }

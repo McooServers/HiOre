@@ -1,13 +1,24 @@
 package dev.hiore.components;
 
+import dev.hiore.components.layout.BrowserPage;
+import dev.hiore.components.layout.BrowserSpec;
 import dev.hiore.components.layout.ColumnSpec;
+import dev.hiore.components.layout.DialogPage;
+import dev.hiore.components.layout.DialogSize;
+import dev.hiore.components.layout.DialogSpec;
 import dev.hiore.components.layout.NavItem;
 import dev.hiore.components.layout.NavSpec;
 import dev.hiore.components.layout.PageLayout;
 import dev.hiore.components.layout.Section;
+import dev.hiore.components.layout.SettingsGroup;
+import dev.hiore.components.layout.SettingsPage;
+import dev.hiore.components.layout.SettingsRow;
+import dev.hiore.components.layout.SettingsSpec;
 import dev.hiore.components.layout.SidebarItem;
 import dev.hiore.components.layout.SidebarSpec;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.theme.ButtonVariant;
+import dev.hiore.theme.OreTokens;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
@@ -98,6 +109,91 @@ class PageLayoutTest {
 
         assertEquals(Space.MD.value(), view.content().style().padding().top(), 0.01f);
         assertEquals(Space.MD.value(), view.content().style().padding().left(), 0.01f);
+    }
+
+    @Test
+    void officialTemplatesSupportMinimalLongEmptyNarrowAndThreeThemes() {
+        ComponentContext ctx = TestFixtures.context();
+        List<Rect2f> viewports = List.of(new Rect2f(0f, 0f, 320f, 240f), new Rect2f(0f, 0f, 720f, 450f));
+        List<dev.hiore.theme.OreTheme> themes = List.of(OreTokens.DARK, OreTokens.MODERN, OreTokens.SOFT);
+
+        // SettingsPage: minimal + long Chinese + empty
+        OreToggle toggle = new OreToggle(ctx);
+        OreSlider slider = new OreSlider(ctx, SliderMode.DISCRETE_TICKS);
+        OreButton saveBtn = new OreButton(ctx, ButtonVariant.PRIMARY, ControlSize.MD, TestFixtures.text("保存"), () -> { });
+        SettingsPage settings = PageLayout.settings(ctx, new SettingsSpec(
+                TestFixtures.text("系统设置"),
+                TestFixtures.text("配置渲染、音频与辅助功能，所有修改实时生效"),
+                List.of(SettingsGroup.of("基础设置", "超长中文说明用于验证窄屏下的换行与截断行为，不应挤压右侧控件为零宽",
+                        List.of(
+                                SettingsRow.of("启用圆角外观", "在柔和主题下启用弹簧动效", toggle),
+                                SettingsRow.of("主音量", "调节整体音效输出强度", slider)))),
+                List.of(),
+                List.of(saveBtn),
+                TestFixtures.text("暂无设置项")));
+        SettingsPage emptySettings = PageLayout.settings(ctx, SettingsSpec.of("空设置", List.of()));
+
+        // BrowserPage: items + empty toggle
+        BrowserPage browser = PageLayout.browser(ctx, new BrowserSpec(
+                TestFixtures.text("资源包浏览器"),
+                TestFixtures.text("按类别筛选并实时搜索"),
+                List.of(TestFixtures.text("全部"), TestFixtures.text("已启用")),
+                List.of(label(ctx, "材质包 Alpha"), label(ctx, "超长名称材质包测试-0123456789ABCDEF")),
+                List.of(new OreButton(ctx, ButtonVariant.SECONDARY, ControlSize.MD, TestFixtures.text("返回"), () -> { })),
+                TestFixtures.text("没有匹配的条目"),
+                TestFixtures.text("共 2 项")));
+        BrowserPage emptyBrowser = PageLayout.browser(ctx, BrowserSpec.of("空目录",
+                List.of(TestFixtures.text("全部")), List.of()));
+
+        // DialogPage: compact + empty
+        DialogPage dialog = PageLayout.dialog(ctx, DialogSpec.of("确认应用",
+                DialogSize.STANDARD, label(ctx, "确定将更改应用到当前配置文件吗？"),
+                List.of(new OreButton(ctx, ButtonVariant.SECONDARY, ControlSize.MD, TestFixtures.text("取消"), () -> { }),
+                        new OreButton(ctx, ButtonVariant.PRIMARY, ControlSize.MD, TestFixtures.text("确认"), () -> { }))));
+        DialogPage emptyDialog = PageLayout.dialog(ctx, DialogSpec.of("提示", DialogSize.COMPACT, null, List.of()));
+
+        List<OreWidget> roots = List.of(settings.root(), emptySettings.root(),
+                browser.root(), emptyBrowser.root(), dialog.root(), emptyDialog.root());
+        for (dev.hiore.theme.OreTheme theme : themes) {
+            ctx.setTheme(theme);
+            for (Rect2f vp : viewports) {
+                for (OreWidget root : roots) {
+                    ComponentTree tree = new ComponentTree(root);
+                    tree.layout(vp);
+                    tree.update(0.016f);
+                    tree.layout(vp);
+                    assertTrue(root.bounds().width() > 0f && root.bounds().height() > 0f);
+                    assertTrue(tree.failures().isEmpty());
+                }
+            }
+        }
+        assertTrue(toggle.bounds().width() > 0f && slider.bounds().width() > 0f);
+        assertTrue(saveBtn.bounds().width() >= SizeToken.MODAL_OK_W.value(),
+                "footer button collapsed: " + saveBtn.bounds().width());
+        // Verify dynamic empty-state toggle on BrowserPage
+        browser.setItems(List.of());
+        browser.setStatus(TestFixtures.text("0 项"));
+        assertEquals(List.of("0 项"), browser.statusLabel().lines());
+        // Verify DialogPage token widths
+        assertEquals(SizeToken.MODAL_W_MD.value(), dialog.dialogCard().style().width(), 0.01f);
+        assertEquals(SizeToken.MODAL_W_SM.value(), emptyDialog.dialogCard().style().width(), 0.01f);
+
+        // Steady-state layout budget check (< 0.2ms per frame, AGENTS.md rule 8)
+        Rect2f budgetViewport = new Rect2f(0f, 0f, 720f, 450f);
+        for (OreWidget root : List.of(settings.root(), browser.root(), dialog.root())) {
+            ComponentTree tree = new ComponentTree(root);
+            tree.layout(budgetViewport);
+            for (int i = 0; i < 100; i++) {
+                tree.layout(budgetViewport);
+            }
+            long start = System.nanoTime();
+            for (int i = 0; i < 500; i++) {
+                tree.layout(budgetViewport);
+            }
+            double avgMs = (System.nanoTime() - start) / 1e6 / 500.0;
+            System.out.printf(java.util.Locale.ROOT, "template.steadyAvgMs=%.5f%n", avgMs);
+            assertTrue(avgMs < 0.2, "Template steady layout exceeded 0.2ms budget: " + avgMs);
+        }
     }
 
     private static OreLabel label(ComponentContext context, String text) {

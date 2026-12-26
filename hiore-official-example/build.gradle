@@ -69,6 +69,9 @@ loom {
             if (project.hasProperty('hioreHub')) {
                 vmArg "-Dhiore.hub=${project.property('hioreHub')}"
             }
+            if (project.hasProperty('hioreTemplates')) {
+                vmArg "-Dhiore.templates=${project.property('hioreTemplates')}"
+            }
             if (System.getProperty('hiore.smoke') != null) {
                 vmArg "-Dhiore.smoke=${System.getProperty('hiore.smoke')}"
             }

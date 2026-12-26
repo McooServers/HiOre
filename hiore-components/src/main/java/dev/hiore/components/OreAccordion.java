@@ -6,6 +6,8 @@ import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.TypeRole;
@@ -106,7 +108,34 @@ public final class OreAccordion extends OreWidget {
             return;
         }
         float t = Border.HAIRLINE.value();
+        FormAppearance form = context.theme().formAppearance();
         List<OreWidget> rows = children();
+
+        if (form == FormAppearance.ROUNDED) {
+            fillForm(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Radius.LG);
+            fillForm(ctx, ColorRole.SURFACE_CARD, x + t, y + t, w - t * 2f, h - t * 2f, Radius.LG);
+            for (Section section : sections) {
+                Header header = section.header;
+                if (header.parent() == this) {
+                    try {
+                        header.renderBackground(ctx);
+                    } catch (Throwable throwable) {
+                        header.quarantine("renderBackground", throwable);
+                    }
+                }
+                if (section.expanded) {
+                    renderInnerBackgrounds(section.content, ctx);
+                }
+            }
+            float inset = Space.XS.value();
+            for (int i = 1; i < rows.size(); i++) {
+                float sy = rows.get(i).bounds().y() - t;
+                if (sy > y + t && sy < y + h - t) {
+                    fill(ctx, ColorRole.BORDER_OUTER, x + inset, sy, Math.max(t, w - inset * 2f), t);
+                }
+            }
+            return;
+        }
 
         // Row backgrounds: inset left/right by t; leave a t gap at the bottom of every row (a
         // separator, or the outer bottom edge for the last row) and a t gap at the very top (outer
@@ -119,7 +148,7 @@ public final class OreAccordion extends OreWidget {
             if (bh > 0f) {
                 fill(ctx, ColorRole.SURFACE_CARD, x + t, top, w - t * 2f, bh);
             }
-            if (row instanceof Header) {
+            if (form == FormAppearance.ORE && row instanceof Header) {
                 // Top highlight must hug whatever borders it above: the outer top edge for the first
                 // row (its fill starts at +t) or the separator for later rows (fill starts at row
                 // top). Anchoring the bevel to the fill top removes the stray 1px gap (issue 15).

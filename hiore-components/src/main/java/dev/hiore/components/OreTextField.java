@@ -104,8 +104,14 @@ public final class OreTextField extends OreInteractive {
         return scrollX;
     }
 
+    private float insetX() {
+        return context.theme().formAppearance() == FormAppearance.ORE
+                ? Border.THICK.value() + Border.HAIRLINE.value()
+                : Space.XS.value() + Border.THICK.value();
+    }
+
     public float contentWidth() {
-        float insetX = Border.THICK.value() + Border.HAIRLINE.value();
+        float insetX = insetX();
         return Math.max(Border.HAIRLINE.value(), bounds().width() - insetX * 2f);
     }
 
@@ -409,10 +415,17 @@ public final class OreTextField extends OreInteractive {
         if (form != FormAppearance.ORE) {
             float edge = Border.HAIRLINE.value();
             float inset = form == FormAppearance.ROUNDED ? context.theme().radius(Radius.LG) : 0;
-            fillForm(ctx, ColorRole.SURFACE_SUNKEN, x, y, bounds().width(), bounds().height(),
-                    form == FormAppearance.ROUNDED ? Radius.LG : Radius.NONE);
-            fill(ctx, isFocused() ? ColorRole.FOCUS_RING : ColorRole.SWITCH_TRACK, x + inset,
-                    y + bounds().height() - edge, bounds().width() - inset * 2, edge);
+            if (form == FormAppearance.ROUNDED) {
+                fillForm(ctx, isFocused() ? ColorRole.FOCUS_RING : ColorRole.SWITCH_TRACK,
+                        x, y, bounds().width(), bounds().height(), Radius.LG);
+                fillForm(ctx, ColorRole.SURFACE_SUNKEN, x + edge, y + edge,
+                        bounds().width() - edge * 2f, bounds().height() - edge * 2f, Radius.LG);
+            } else {
+                fillForm(ctx, ColorRole.SURFACE_SUNKEN, x, y, bounds().width(), bounds().height(), Radius.NONE);
+            }
+            fill(ctx, isFocused() ? ColorRole.FOCUS_RING
+                    : form == FormAppearance.ROUNDED ? ColorRole.ACCENT_DEFAULT : ColorRole.SWITCH_TRACK,
+                    x + inset, y + bounds().height() - edge, bounds().width() - inset * 2, edge);
             drawFocus(ctx);
             return;
         }
@@ -425,7 +438,7 @@ public final class OreTextField extends OreInteractive {
         if (value.length() == 0) {
             return 0;
         }
-        float insetX = Border.THICK.value() + Border.HAIRLINE.value();
+        float insetX = insetX();
         float target = (x - (bounds().x() + insetX)) + scrollX;
         if (target <= 0f) {
             return 0;
@@ -509,7 +522,7 @@ public final class OreTextField extends OreInteractive {
         if (metrics == null) {
             return;
         }
-        float insetX = Border.THICK.value() + Border.HAIRLINE.value();
+        float insetX = insetX();
         float clipW = bounds().width() - insetX * 2f;
         float clipH = bounds().height() - Border.THICK.value();
         if (clipW <= 0f || clipH <= 0f) {

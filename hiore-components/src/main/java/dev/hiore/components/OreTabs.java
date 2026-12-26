@@ -3,11 +3,13 @@ package dev.hiore.components;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.TextMetrics;
+import dev.hiore.core.anim.Spring;
 import dev.hiore.core.text.TextGeometry;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Motion;
 import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
@@ -119,6 +121,9 @@ public final class OreTabs extends OreInteractive {
     private float scrollOffset;
     private int hoveredTab = -1;
     private boolean addHover;
+    private final Spring indicatorStart = new Spring();
+    private final Spring indicatorLength = new Spring();
+    private boolean indicatorReady;
     private IntConsumer onSelect;
     private IntConsumer onClose;
     private Runnable onAdd;
@@ -203,6 +208,61 @@ public final class OreTabs extends OreInteractive {
         markDirty();
     }
 
+    private boolean animatedIndicator() {
+        return context.theme().formAppearance() == FormAppearance.ROUNDED && !context.theme().reducedMotion();
+    }
+
+    private int selectedTargetStart() {
+        int count = tabs.size();
+        int start = 0;
+        for (int i = 0; i < count && i < selected; i++) {
+            start += tabLength(i, count);
+        }
+        return start - Math.round(scrollOffset);
+    }
+
+    private int selectedTargetLength() {
+        int count = tabs.size();
+        return selected >= 0 && selected < count ? tabLength(selected, count) : 0;
+    }
+
+    private void syncIndicatorTarget(boolean snap) {
+        if (bounds().isEmpty() || tabs.isEmpty()) {
+            return;
+        }
+        float start = selectedTargetStart();
+        float length = selectedTargetLength();
+        if (snap || !indicatorReady || !animatedIndicator()) {
+            indicatorStart.snap(start);
+            indicatorLength.snap(length);
+            indicatorReady = true;
+        } else {
+            indicatorStart.setTarget(start);
+            indicatorLength.setTarget(length);
+        }
+    }
+
+    @Override
+    public void update(float deltaSeconds) {
+        super.update(deltaSeconds);
+        if (bounds().isEmpty() || tabs.isEmpty()) {
+            return;
+        }
+        if (animatedIndicator()) {
+            if (!indicatorReady) {
+                syncIndicatorTarget(true);
+            } else {
+                indicatorStart.setTarget(selectedTargetStart());
+                indicatorLength.setTarget(selectedTargetLength());
+                int springMs = context.theme().motion(Motion.SPRING);
+                indicatorStart.advance(deltaSeconds, springMs);
+                indicatorLength.advance(deltaSeconds, springMs);
+            }
+        } else {
+            syncIndicatorTarget(true);
+        }
+    }
+
     public void select(int index) {
         if (index < 0 || index >= tabs.size() || index == selected) {
             return;
@@ -210,6 +270,7 @@ public final class OreTabs extends OreInteractive {
         selected = index;
         hoveredTab = -1;
         addHover = false;
+        syncIndicatorTarget(false);
         markDirty();
         if (onSelect != null) {
             onSelect.accept(index);
@@ -283,6 +344,7 @@ public final class OreTabs extends OreInteractive {
     public void syncFrames() {
         super.syncFrames();
         rebuild();
+        syncIndicatorTarget(!indicatorReady);
     }
 
     private int mainAxisLength() {
@@ -572,6 +634,28 @@ public final class OreTabs extends OreInteractive {
             if (addButtonVisible) {
                 fillAddHover(ctx);
             }
+            if (form == FormAppearance.ROUNDED && count > 0) {
+                float startPos = indicatorReady ? indicatorStart.value() : selectedTargetStart();
+                float lenPos = indicatorReady ? indicatorLength.value() : selectedTargetLength();
+                if (lenPos > 0f) {
+                    float thick = Border.THICK.value();
+                    float inset = Math.min(Space.SM.value(), Math.max(0f, (lenPos - thick) * 0.5f));
+                    float barLen = Math.max(thick, lenPos - inset * 2f);
+                    if (placement == TabPlacement.TOP) {
+                        fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + startPos + inset,
+                                bounds().y() + bounds().height() - thick, barLen, thick, Radius.SM);
+                    } else if (placement == TabPlacement.BOTTOM) {
+                        fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + startPos + inset,
+                                bounds().y(), barLen, thick, Radius.SM);
+                    } else if (placement == TabPlacement.LEFT) {
+                        fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(),
+                                bounds().y() + startPos + inset, thick, barLen, Radius.SM);
+                    } else {
+                        fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + bounds().width() - thick,
+                                bounds().y() + startPos + inset, thick, barLen, Radius.SM);
+                    }
+                }
+            }
         } finally {
             if (clipped) {
                 ctx.popClip();
@@ -641,21 +725,7 @@ public final class OreTabs extends OreInteractive {
             }
         }
         if (form == FormAppearance.ROUNDED) {
-            float inset = Math.min(Space.SM.value(), Math.max(0f, (length - thick) * 0.5f));
-            float barLen = Math.max(thick, length - inset * 2f);
-            if (placement == TabPlacement.TOP) {
-                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + start + inset,
-                        bounds().y() + bounds().height() - thick, barLen, thick, Radius.SM);
-            } else if (placement == TabPlacement.BOTTOM) {
-                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + start + inset,
-                        bounds().y(), barLen, thick, Radius.SM);
-            } else if (placement == TabPlacement.LEFT) {
-                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(),
-                        bounds().y() + start + inset, thick, barLen, Radius.SM);
-            } else {
-                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + bounds().width() - thick,
-                        bounds().y() + start + inset, thick, barLen, Radius.SM);
-            }
+            // Active indicator bar is drawn with Spring interpolation in renderBackground.
             return;
         }
         if (placement == TabPlacement.TOP) {

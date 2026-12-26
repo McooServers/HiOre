@@ -29,7 +29,7 @@ public final class OreTokens {
             .toggleAppearance(ToggleAppearance.ROUNDED)
             .override(ColorRole.SURFACE_BASE, 0xFF211E32)
             .override(ColorRole.SURFACE_CARD, 0xFF312C46)
-            .override(ColorRole.SURFACE_SUNKEN, 0xFF181528)
+            .override(ColorRole.SURFACE_SUNKEN, 0xFF131020)
             .override(ColorRole.SURFACE_RAISED_DEFAULT, 0xFF463E61)
             .override(ColorRole.SURFACE_RAISED_HOVER, 0xFF534973)
             .override(ColorRole.SURFACE_RAISED_PRESSED, 0xFF3A3452)

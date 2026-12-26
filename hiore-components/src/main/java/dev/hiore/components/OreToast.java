@@ -5,7 +5,9 @@ import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.Motion;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
@@ -73,13 +75,30 @@ public final class OreToast extends OreWidget {
         }
         ctx.pushOpacity(alpha);
         try {
-            fill(ctx, ColorRole.SURFACE_CARD, bounds().x(), bounds().y(), bounds().width(), bounds().height());
-            outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BEVEL_LIGHT, bounds().x() + (Space.XS.value() + Border.HAIRLINE.value()), bounds().y() + Border.HAIRLINE.value(),
-                    bounds().width() - (Space.XS.value() + Space.XXS.value()), Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BEVEL_DARK, bounds().x() + (Space.XS.value() + Border.HAIRLINE.value()), bounds().y() + bounds().height() - Border.THICK.value(),
-                    bounds().width() - (Space.XS.value() + Space.XXS.value()), Border.HAIRLINE.value());
-            fill(ctx, accent(), bounds().x() + Border.HAIRLINE.value(), bounds().y() + Border.HAIRLINE.value(), Space.XS.value(), bounds().height() - Border.THICK.value());
+            FormAppearance form = context.theme().formAppearance();
+            float x = bounds().x();
+            float y = bounds().y();
+            float w = bounds().width();
+            float h = bounds().height();
+            float edge = Border.HAIRLINE.value();
+            if (form == FormAppearance.ROUNDED) {
+                fillForm(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Radius.LG);
+                fillForm(ctx, ColorRole.SURFACE_CARD, x + edge, y + edge, w - edge * 2f, h - edge * 2f, Radius.LG);
+                fillForm(ctx, accent(), x + Space.XS.value(), y + Space.XS.value(),
+                        Space.XS.value(), Math.max(edge, h - Space.XS.value() * 2f), Radius.SM);
+            } else if (form == FormAppearance.FLAT) {
+                fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
+                outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, edge);
+                fill(ctx, accent(), x + edge, y + edge, Space.XS.value(), Math.max(edge, h - edge * 2f));
+            } else {
+                fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
+                outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, edge);
+                fill(ctx, ColorRole.BEVEL_LIGHT, x + (Space.XS.value() + edge), y + edge,
+                        w - (Space.XS.value() + Space.XXS.value()), edge);
+                fill(ctx, ColorRole.BEVEL_DARK, x + (Space.XS.value() + edge), y + h - Border.THICK.value(),
+                        w - (Space.XS.value() + Space.XXS.value()), edge);
+                fill(ctx, accent(), x + edge, y + edge, Space.XS.value(), h - Border.THICK.value());
+            }
         } finally {
             ctx.popOpacity();
         }

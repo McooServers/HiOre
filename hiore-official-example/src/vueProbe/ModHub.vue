@@ -24,7 +24,7 @@ const tabLabels = ['全部模组', '我的收藏', '可打开']
 const mods = ref<ModEntry[]>(JSON.parse(props.initialJson))
 const activeTab = ref(0)
 const query = ref('')
-const status = ref('点击星标收藏 · 绿色标记的卡片可直接打开')
+const status = ref('点击星标收藏 · 左侧高亮标记的卡片可直接打开')
 
 const visible = computed(() => {
   const q = query.value.trim().toLowerCase()

@@ -1,6 +1,8 @@
 package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.anim.Spring;
+import dev.hiore.theme.Motion;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.FormAppearance;
@@ -12,6 +14,7 @@ import java.util.function.Consumer;
 
 public final class OreSlider extends OreInteractive {
     private final SliderMode mode;
+    private final Spring thumbSpring = new Spring();
     private float value;
     private boolean dragging;
     private Consumer<Float> onChanged;
@@ -29,6 +32,7 @@ public final class OreSlider extends OreInteractive {
     /** Silent setter (no callback) for programmatic/initial state. */
     public void setValue(float value) {
         this.value = clamp(value);
+        thumbSpring.snap(this.value);
     }
 
     /** Registers a callback fired with the new value after the user changes the control (P47). */
@@ -36,10 +40,29 @@ public final class OreSlider extends OreInteractive {
         this.onChanged = onChanged;
     }
 
+    private boolean animated() {
+        return context.theme().formAppearance() == FormAppearance.ROUNDED && !context.theme().reducedMotion();
+    }
+
+    @Override
+    public void update(float deltaSeconds) {
+        super.update(deltaSeconds);
+        if (animated() && !dragging) {
+            thumbSpring.advance(deltaSeconds, context.theme().motion(Motion.SPRING));
+        } else {
+            thumbSpring.snap(value);
+        }
+    }
+
     private void changeValue(float value) {
         float next = clamp(value);
         if (next != this.value) {
             this.value = next;
+            if (animated() && !dragging) {
+                thumbSpring.setTarget(next);
+            } else {
+                thumbSpring.snap(next);
+            }
             if (onChanged != null) {
                 onChanged.accept(next);
             }
@@ -118,8 +141,9 @@ public final class OreSlider extends OreInteractive {
         float trackY = y + (bounds().height() - track) * 0.5f;
         FormAppearance form = context.theme().formAppearance();
         if (form != FormAppearance.ORE) {
+            float visual = animated() ? Math.clamp(thumbSpring.value(), 0f, 1f) : value;
             Radius radius = form == FormAppearance.ROUNDED ? Radius.PILL : Radius.NONE;
-            float thumbX = x + (w - knobW) * value;
+            float thumbX = x + (w - knobW) * visual;
             float thumbY = y + (bounds().height() - knobH) * 0.5f;
             fillForm(ctx, ColorRole.SLIDER_TRACK, x, trackY, w, track, radius);
             fillForm(ctx, isEnabled() ? ColorRole.ACCENT_DEFAULT : ColorRole.ACCENT_DISABLED,

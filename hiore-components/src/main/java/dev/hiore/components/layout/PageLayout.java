@@ -165,4 +165,19 @@ public final class PageLayout {
         return new OreLabel(context, text, role, LabelOverflow.ELLIPSIS, maxWidth);
     }
 
+    /** Official SettingsPage factory (Stage 2, shared by Java and Vue 2.0 AOT). */
+    public static SettingsPage settings(ComponentContext context, SettingsSpec spec) {
+        return SettingsPage.create(context, spec);
+    }
+
+    /** Official BrowserPage factory (Stage 2, searchable directory / catalog). */
+    public static BrowserPage browser(ComponentContext context, BrowserSpec spec) {
+        return BrowserPage.create(context, spec);
+    }
+
+    /** Official DialogPage factory (Stage 2, scrollable token-width dialog). */
+    public static DialogPage dialog(ComponentContext context, DialogSpec spec) {
+        return DialogPage.create(context, spec);
+    }
+
 }

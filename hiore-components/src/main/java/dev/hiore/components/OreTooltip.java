@@ -7,7 +7,9 @@ import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.ViewportClamp;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.Motion;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
@@ -25,6 +27,7 @@ public final class OreTooltip extends OreWidget {
     private final TooltipPlacement placement;
     private final Rect2f popup = new Rect2f();
     private List<String> lines = List.of();
+    private List<IText> lineTexts = List.of();
     private int inkTop;
     private int inkHeight;
     private boolean shown = true;
@@ -99,11 +102,16 @@ public final class OreTooltip extends OreWidget {
         inkHeight = metrics.inkHeight();
         List<String> measured = metrics.lines();
         lines = measured.isEmpty() ? List.of("") : List.copyOf(measured);
+        IText[] cached = new IText[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            cached[i] = new LiteralText(lines.get(i));
+        }
+        lineTexts = List.of(cached);
         float lineHeight = context.theme().type(TypeRole.CAPTION).lineHeight();
         float maxLineWidth = 0f;
-        for (String line : lines) {
+        for (IText line : lineTexts) {
             maxLineWidth = Math.max(maxLineWidth,
-                    context.textMeasurer().measure(new LiteralText(line), TypeRole.CAPTION, 0f).width());
+                    context.textMeasurer().measure(line, TypeRole.CAPTION, 0f).width());
         }
         float width = Math.min(MAX_WIDTH, maxLineWidth + PADDING * 2f);
         float height = Math.max(MIN_HEIGHT, lines.size() * lineHeight + PADDING * 2f);
@@ -133,10 +141,21 @@ public final class OreTooltip extends OreWidget {
         Rect2f area = area();
         ctx.pushOpacity(alpha);
         try {
-            fill(ctx, ColorRole.TOOLTIP_BG, area.x(), area.y(), area.width(), area.height());
-            outline(ctx, ColorRole.BORDER_OUTER, area.x(), area.y(), area.width(), area.height(), Border.HAIRLINE.value());
-            outline(ctx, ColorRole.TOOLTIP_BORDER, area.x() + Border.HAIRLINE.value(), area.y() + Border.HAIRLINE.value(),
-                    area.width() - Border.THICK.value(), area.height() - Border.THICK.value(), Border.HAIRLINE.value());
+            FormAppearance form = context.theme().formAppearance();
+            float edge = Border.HAIRLINE.value();
+            if (form == FormAppearance.ROUNDED) {
+                fillForm(ctx, ColorRole.TOOLTIP_BORDER, area.x(), area.y(), area.width(), area.height(), Radius.MD);
+                fillForm(ctx, ColorRole.TOOLTIP_BG, area.x() + edge, area.y() + edge,
+                        area.width() - edge * 2f, area.height() - edge * 2f, Radius.MD);
+            } else if (form == FormAppearance.FLAT) {
+                fill(ctx, ColorRole.TOOLTIP_BG, area.x(), area.y(), area.width(), area.height());
+                outline(ctx, ColorRole.TOOLTIP_BORDER, area.x(), area.y(), area.width(), area.height(), edge);
+            } else {
+                fill(ctx, ColorRole.TOOLTIP_BG, area.x(), area.y(), area.width(), area.height());
+                outline(ctx, ColorRole.BORDER_OUTER, area.x(), area.y(), area.width(), area.height(), edge);
+                outline(ctx, ColorRole.TOOLTIP_BORDER, area.x() + edge, area.y() + edge,
+                        area.width() - Border.THICK.value(), area.height() - Border.THICK.value(), edge);
+            }
         } finally {
             ctx.popOpacity();
         }
@@ -154,8 +173,8 @@ public final class OreTooltip extends OreWidget {
                 ? Math.round((lineHeight - inkHeight) * 0.5f) - inkTop : 0f;
         ctx.pushOpacity(alpha);
         try {
-            for (int i = 0; i < lines.size(); i++) {
-                text(ctx, new LiteralText(lines.get(i)),
+            for (int i = 0; i < lineTexts.size(); i++) {
+                text(ctx, lineTexts.get(i),
                         area.x() + PADDING,
                         area.y() + PADDING + i * lineHeight + inkOffset,
                         TypeRole.CAPTION, ColorRole.TEXT_PRIMARY);

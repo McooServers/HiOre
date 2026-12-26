@@ -7,6 +7,8 @@ import dev.hiore.theme.Space;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.TypeRole;
 
 import java.util.List;
@@ -127,30 +129,67 @@ public final class OreContextMenu extends OreWidget {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            fill(ctx, ColorRole.SURFACE_CARD, bounds().x(), bounds().y(), bounds().width(), bounds().height());
-            outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(),
-                    bounds().width(), bounds().height(), Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BEVEL_LIGHT, bounds().x() + Border.HAIRLINE.value(), bounds().y() + Border.HAIRLINE.value(),
-                    bounds().width() - Border.THICK.value(), Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BEVEL_DARK, bounds().x() + Border.HAIRLINE.value(), bounds().y() + bounds().height() - Border.THICK.value(),
-                    bounds().width() - Border.THICK.value(), Border.HAIRLINE.value());
+            FormAppearance form = context.theme().formAppearance();
+            float x = bounds().x();
+            float y = bounds().y();
+            float w = bounds().width();
+            float h = bounds().height();
+            float edge = Border.HAIRLINE.value();
+            float thick = Border.THICK.value();
+            if (form == FormAppearance.ROUNDED) {
+                fillForm(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Radius.LG);
+                fillForm(ctx, ColorRole.SURFACE_CARD, x + edge, y + edge, w - edge * 2f, h - edge * 2f, Radius.LG);
+                for (int i = 0; i < entries.size(); i++) {
+                    boolean highlighted = i == owner.selected || i == owner.hovered;
+                    float itemY = y + i * ITEM_HEIGHT + thick;
+                    float itemH = Math.max(edge, ITEM_HEIGHT - thick * 2f);
+                    if (entries.get(i).danger()) {
+                        fillForm(ctx, ColorRole.DANGER_DEFAULT, x + thick, itemY, width - thick * 2f, itemH, Radius.SM);
+                    } else if (highlighted) {
+                        fillForm(ctx, ColorRole.SURFACE_RAISED_HOVER, x + thick, itemY, width - thick * 2f, itemH, Radius.SM);
+                    }
+                    if (highlighted) {
+                        fillForm(ctx, entries.get(i).danger() ? ColorRole.TEXT_ON_ACCENT : ColorRole.ACCENT_DEFAULT,
+                                x + thick, itemY + edge, thick, Math.max(edge, itemH - edge * 2f), Radius.SM);
+                    }
+                }
+                return;
+            }
+            if (form == FormAppearance.FLAT) {
+                fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
+                outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, edge);
+                for (int i = 0; i < entries.size(); i++) {
+                    boolean highlighted = i == owner.selected || i == owner.hovered;
+                    float itemY = y + i * ITEM_HEIGHT + edge;
+                    if (entries.get(i).danger()) {
+                        fill(ctx, ColorRole.DANGER_DEFAULT, x + edge, itemY, width - thick, ITEM_HEIGHT - thick);
+                    } else if (highlighted) {
+                        fill(ctx, ColorRole.SURFACE_RAISED_HOVER, x + edge, itemY, width - thick, ITEM_HEIGHT - thick);
+                    }
+                    if (highlighted) {
+                        fill(ctx, entries.get(i).danger() ? ColorRole.TEXT_ON_ACCENT : ColorRole.ACCENT_DEFAULT,
+                                x + edge, itemY, thick, ITEM_HEIGHT - thick);
+                    }
+                }
+                return;
+            }
+            fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
+            outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, edge);
+            fill(ctx, ColorRole.BEVEL_LIGHT, x + edge, y + edge, w - thick, edge);
+            fill(ctx, ColorRole.BEVEL_DARK, x + edge, y + h - thick, w - thick, edge);
             for (int i = 0; i < entries.size(); i++) {
                 boolean highlighted = i == owner.selected || i == owner.hovered;
-                float itemY = bounds().y() + i * ITEM_HEIGHT + Border.HAIRLINE.value();
+                float itemY = y + i * ITEM_HEIGHT + edge;
                 if (entries.get(i).danger()) {
-                    fill(ctx, ColorRole.DANGER_DEFAULT, bounds().x() + Border.HAIRLINE.value(),
-                            itemY, width - Border.THICK.value(), ITEM_HEIGHT - Border.THICK.value());
+                    fill(ctx, ColorRole.DANGER_DEFAULT, x + edge, itemY, width - thick, ITEM_HEIGHT - thick);
                 } else if (highlighted) {
-                    fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x() + Border.HAIRLINE.value(),
-                            itemY, width - Border.THICK.value(), ITEM_HEIGHT - Border.THICK.value());
+                    fill(ctx, ColorRole.SURFACE_RAISED_HOVER, x + edge, itemY, width - thick, ITEM_HEIGHT - thick);
                 } else if (i % 2 == 1) {
-                    fill(ctx, ColorRole.SURFACE_BASE, bounds().x() + Border.HAIRLINE.value(),
-                            itemY, width - Border.THICK.value(), ITEM_HEIGHT - Border.THICK.value());
+                    fill(ctx, ColorRole.SURFACE_BASE, x + edge, itemY, width - thick, ITEM_HEIGHT - thick);
                 }
                 if (highlighted) {
                     fill(ctx, entries.get(i).danger() ? ColorRole.TEXT_ON_ACCENT : ColorRole.ACCENT_DEFAULT,
-                            bounds().x() + Border.HAIRLINE.value(), itemY,
-                            Border.THICK.value(), ITEM_HEIGHT - Border.THICK.value());
+                            x + edge, itemY, thick, ITEM_HEIGHT - thick);
                 }
             }
         }

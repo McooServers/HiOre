@@ -81,6 +81,136 @@ class ThemeSwitchTest {
     }
 
     @Test
+    void auxiliaryControlsRespectOreModernAndSoftThemesAndSprings() {
+        var ctx = TestFixtures.context();
+        Rect2f viewport = new Rect2f(0f, 0f, 640f, 480f);
+
+        // Soft OreTextField contrast against SURFACE_SUNKEN
+        int softSunken = OreTokens.SOFT.color(ColorRole.SURFACE_SUNKEN);
+        assertTrue(ColorMath.contrastRatio(OreTokens.SOFT.color(ColorRole.TEXT_PRIMARY), softSunken) >= 4.5);
+        assertTrue(ColorMath.contrastRatio(OreTokens.SOFT.color(ColorRole.TEXT_MUTED), softSunken) >= 4.5);
+
+        OreToast toast = new OreToast(ctx, new LiteralText("Saved"), ToastSeverity.SUCCESS);
+        toast.show(3f);
+        toast.update(0.5f);
+        toast.layoutNode().frame().set(10f, 10f, 200f, 36f);
+        toast.syncFrames();
+
+        OreTooltip tooltip = new OreTooltip(ctx, new LiteralText("Tip text"), TooltipPlacement.BOTTOM);
+        tooltip.setShown(true);
+        tooltip.update(1f);
+        tooltip.layoutNode().frame().set(10f, 10f, 100f, 24f);
+        tooltip.syncFrames();
+
+        OreContextMenu menu = new OreContextMenu(ctx, List.of(
+                new ContextMenuEntry(new LiteralText("Copy"), false, () -> { }),
+                new ContextMenuEntry(new LiteralText("Delete"), true, () -> { })));
+        OverlayManager overlays = new OverlayManager();
+        menu.setOverlayManager(overlays);
+        menu.open(10f, 10f);
+        overlays.layout(viewport);
+
+        OreAccordion accordion = new OreAccordion(ctx, AccordionMode.SINGLE);
+        accordion.addSection(new LiteralText("General"),
+                new OreLabel(ctx, new LiteralText("Content"), dev.hiore.theme.TypeRole.BODY,
+                        LabelOverflow.ELLIPSIS, 120));
+        accordion.setExpanded(0, true);
+        accordion.layoutNode().frame().set(0f, 0f, 200f, 80f);
+        accordion.syncFrames();
+
+        OreProgressBar bar = new OreProgressBar(ctx, ProgressStyle.SEGMENTED);
+        bar.setValue(0.6f);
+        bar.layoutNode().frame().set(0f, 0f, 180f, 20f);
+        bar.syncFrames();
+
+        for (var theme : List.of(OreTokens.DARK, OreTokens.MODERN, OreTokens.SOFT)) {
+            ctx.setTheme(theme);
+            int bevelColor = theme.color(ColorRole.BEVEL_LIGHT);
+            boolean expectRounded = theme == OreTokens.SOFT;
+            boolean expectNoBevel = theme != OreTokens.DARK;
+
+            for (OreWidget w : List.of(toast, tooltip, accordion, bar)) {
+                Trace trace = new Trace(bevelColor);
+                w.renderBackground(trace);
+                w.renderForeground(trace);
+                assertEquals(0, trace.clipBalance, "clipBalance in " + w.getClass().getSimpleName());
+                assertEquals(0, trace.opacityBalance, "opacityBalance in " + w.getClass().getSimpleName());
+                if (expectNoBevel) {
+                    assertEquals(0, trace.bevelHits, "Unexpected BEVEL_LIGHT in " + w.getClass().getSimpleName());
+                }
+                if (expectRounded) {
+                    assertTrue(trace.rounded > 0, "Expected rounded SDF in " + w.getClass().getSimpleName());
+                } else {
+                    assertEquals(0, trace.rounded, "Unexpected rounded SDF in " + w.getClass().getSimpleName());
+                }
+            }
+
+            Trace menuTrace = new Trace(bevelColor);
+            overlays.render(menuTrace);
+            assertEquals(0, menuTrace.clipBalance);
+            assertEquals(0, menuTrace.opacityBalance);
+            if (expectNoBevel) {
+                assertEquals(0, menuTrace.bevelHits, "Unexpected BEVEL_LIGHT in context menu");
+            }
+            if (expectRounded) {
+                assertTrue(menuTrace.rounded > 0, "Expected rounded SDF in context menu");
+            } else {
+                assertEquals(0, menuTrace.rounded, "Unexpected rounded SDF in context menu");
+            }
+        }
+
+        // Spring animation on OreSlider and OreTabs (Soft, reversible, reducedMotion settles)
+        ctx.setTheme(OreTokens.SOFT);
+        OreSlider slider = new OreSlider(ctx, SliderMode.CONTINUOUS);
+        slider.layoutNode().frame().set(0f, 0f, 180f, 20f);
+        slider.syncFrames();
+        slider.setValue(0.2f);
+        Trace sStart = new Trace();
+        slider.renderBackground(sStart);
+        float startX = sStart.x;
+        slider.keyPressed(KeyCodes.RIGHT, 0);
+        slider.update(0.03f);
+        Trace sMid = new Trace();
+        slider.renderBackground(sMid);
+        assertTrue(sMid.x > startX);
+        ctx.setTheme(OreTokens.SOFT.derive().reducedMotion(true).build());
+        slider.update(0f);
+        Trace sEnd = new Trace();
+        slider.renderBackground(sEnd);
+        assertTrue(sEnd.x >= sMid.x);
+
+        ctx.setTheme(OreTokens.SOFT);
+        int softAccent = OreTokens.SOFT.color(ColorRole.ACCENT_DEFAULT);
+        OreTabs tabs = new OreTabs(ctx, Orientation.HORIZONTAL,
+                List.of(new LiteralText("One"), new LiteralText("Two"), new LiteralText("Three")));
+        tabs.layoutNode().frame().set(0f, 0f, 300f, 24f);
+        tabs.syncFrames();
+        tabs.update(0.016f);
+        Trace tStart = new Trace(0, softAccent);
+        tabs.renderBackground(tStart);
+        float t0 = tStart.accentX;
+        tabs.select(2);
+        tabs.update(0.03f);
+        Trace tMid = new Trace(0, softAccent);
+        tabs.renderBackground(tMid);
+        assertTrue(tMid.accentX > t0 && tMid.accentX < 200f,
+                "t0=" + t0 + " tMid=" + tMid.accentX + " rounded=" + tMid.rounded);
+        // Reverse mid-flight preserves momentum
+        tabs.select(0);
+        tabs.update(0.01f);
+        Trace tRev = new Trace(0, softAccent);
+        tabs.renderBackground(tRev);
+        assertTrue(tRev.accentX < 200f);
+        // Back to tab 2 and reducedMotion settles immediately
+        tabs.select(2);
+        ctx.setTheme(OreTokens.SOFT.derive().reducedMotion(true).build());
+        tabs.update(0f);
+        Trace tEnd = new Trace(0, softAccent);
+        tabs.renderBackground(tEnd);
+        assertTrue(tEnd.accentX > 200f, "tEnd=" + tEnd.accentX);
+    }
+
+    @Test
     void compositeControlsRespectOreModernAndSoftThemes() {
         var ctx = TestFixtures.context();
         Rect2f viewport = new Rect2f(0f, 0f, 640f, 480f);
@@ -180,7 +310,9 @@ class ThemeSwitchTest {
 
     private static final class Trace extends TestRenderContext {
         private final int bevelColor;
+        private final int accentColor;
         private float x;
+        private float accentX = -1f;
         private int rounded;
         private int bevelHits;
         private int clipBalance;
@@ -188,11 +320,16 @@ class ThemeSwitchTest {
         private int opacityBalance;
 
         private Trace() {
-            this(0);
+            this(0, 0);
         }
 
         private Trace(int bevelColor) {
+            this(bevelColor, 0);
+        }
+
+        private Trace(int bevelColor, int accentColor) {
             this.bevelColor = bevelColor;
+            this.accentColor = accentColor;
         }
 
         @Override
@@ -201,12 +338,18 @@ class ThemeSwitchTest {
             if (bevelColor != 0 && argb == bevelColor) {
                 bevelHits++;
             }
+            if (accentColor != 0 && argb == accentColor) {
+                accentX = rect.x();
+            }
         }
 
         @Override
         public void submitSdfRect(Rect2f rect, int color, float radius, float border) {
             rounded++;
             x = rect.x();
+            if (accentColor != 0 && color == accentColor) {
+                accentX = rect.x();
+            }
             assertTrue(radius <= Math.min(rect.width(), rect.height()) * 0.5f);
         }
 
