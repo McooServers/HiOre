@@ -18,6 +18,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 public final class OreTextField extends OreInteractive {
+    private static final int MAX_UNDO = 32;
     private final StringBuilder value = new StringBuilder();
     private final int maxLength;
     private final InputValidation validation;
@@ -208,7 +209,15 @@ public final class OreTextField extends OreInteractive {
         if (!isEnabled()) {
             return false;
         }
+        boolean shift = (modifiers & 1) != 0;
+        boolean ctrl = (modifiers & 2) != 0;
+        boolean alt = (modifiers & 4) != 0;
         if (inputHost != null) {
+            if (key == KeyCodes.Z && ctrl && !shift && !alt && inputHost.preeditText().isEmpty()) {
+                syncFromHost();
+                performUndo();
+                return true;
+            }
             if (inputHost.nativeFocused()) {
                 syncFromHost();
                 return false;
@@ -217,8 +226,6 @@ public final class OreTextField extends OreInteractive {
             syncFromHost();
             return handled;
         }
-        boolean shift = (modifiers & 1) != 0;
-        boolean ctrl = (modifiers & 2) != 0;
         if (key == KeyCodes.BACKSPACE) {
             if (hasSelection()) {
                 pushUndo();
@@ -295,14 +302,8 @@ public final class OreTextField extends OreInteractive {
             insert(context.clipboard().get());
             return true;
         }
-        if (key == KeyCodes.Z && ctrl) {
-            if (!undo.isEmpty()) {
-                String previous = undo.pop();
-                value.setLength(0);
-                value.append(previous);
-                caret = Math.min(caret, value.length());
-                selectionAnchor = caret;
-            }
+        if (key == KeyCodes.Z && ctrl && !shift && !alt) {
+            performUndo();
             return true;
         }
         return false;
@@ -337,8 +338,12 @@ public final class OreTextField extends OreInteractive {
         String next = inputHost.value();
         int nextCaret = Math.min(inputHost.cursorPosition(), next.length());
         int nextAnchor = Math.min(inputHost.selectionAnchor(), next.length());
-        if (next.contentEquals(value) && caret == nextCaret && selectionAnchor == nextAnchor) {
+        boolean textChanged = !next.contentEquals(value);
+        if (!textChanged && caret == nextCaret && selectionAnchor == nextAnchor) {
             return;
+        }
+        if (textChanged) {
+            pushUndo();
         }
         value.setLength(0);
         value.append(next);
@@ -401,10 +406,31 @@ public final class OreTextField extends OreInteractive {
     }
 
     private void pushUndo() {
-        undo.push(value.toString());
-        if (undo.size() > 16) {
+        String snapshot = value.toString();
+        if (!undo.isEmpty() && undo.peek().equals(snapshot)) {
+            return;
+        }
+        undo.push(snapshot);
+        if (undo.size() > MAX_UNDO) {
             undo.removeLast();
         }
+    }
+
+    private void performUndo() {
+        if (undo.isEmpty()) {
+            return;
+        }
+        String previous = undo.pop();
+        value.setLength(0);
+        value.append(previous);
+        caret = Math.min(caret, value.length());
+        selectionAnchor = caret;
+        blinkElapsed = 0f;
+        if (inputHost != null) {
+            inputHost.setValue(previous);
+            inputHost.setSelection(caret, caret);
+        }
+        markDirty();
     }
 
     @Override

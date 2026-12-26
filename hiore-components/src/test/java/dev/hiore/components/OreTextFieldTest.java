@@ -185,8 +185,82 @@ class OreTextFieldTest {
         assertEquals("bcd", field.selectedText());
     }
 
+    @Test
+    void hostedInputSupportsCtrlZUndoAcrossTicksAndSameTick() {
+        MockHost host = new MockHost();
+        ComponentContext context = TestFixtures.context().setTextInputFactory(limit -> host);
+        OreTextField field = new OreTextField(context, InputValidation.TEXT, 32);
+        field.style().width(120f).height(20f);
+        ComponentTree tree = new ComponentTree(field);
+        tree.layout(new Rect2f(0f, 0f, 120f, 20f));
+        field.setFocused(true);
+        host.focused = true;
+
+        // Multi-step native edits across ticks.
+        host.setValue("a");
+        tree.update(0f);
+        host.setValue("ab");
+        tree.update(0f);
+        host.setValue("abc");
+        tree.update(0f);
+        assertEquals("abc", field.text());
+
+        // Pure cursor/selection moves must not push spurious undo snapshots.
+        host.anchor = 0;
+        host.cursor = 2;
+        tree.update(0f);
+        host.anchor = 1;
+        host.cursor = 3;
+        tree.update(0f);
+
+        // Ctrl+Shift+Z and Ctrl+Alt+Z must not be intercepted as undo.
+        assertFalse(field.keyPressed(KeyCodes.Z, CTRL | SHIFT));
+        assertFalse(field.keyPressed(KeyCodes.Z, CTRL | 4));
+        assertEquals("abc", field.text());
+
+        // While IME preedit is active, Ctrl+Z must not touch text or undo stack.
+        host.preedit = "ni";
+        assertFalse(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("abc", field.text());
+        host.preedit = "";
+
+        // Same-tick native edit before update() followed immediately by Ctrl+Z.
+        host.setValue("abcd");
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("abc", field.text());
+        assertEquals("abc", host.value());
+        assertEquals(3, field.caret());
+        assertEquals(3, host.cursor);
+        assertEquals(3, host.anchor);
+
+        // Undo remaining steps back to empty string.
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("ab", field.text());
+        assertEquals("ab", host.value());
+        assertEquals(2, host.cursor);
+        assertEquals(2, host.anchor);
+
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("a", field.text());
+        assertEquals("a", host.value());
+        assertEquals(1, host.cursor);
+        assertEquals(1, host.anchor);
+
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("", field.text());
+        assertEquals("", host.value());
+        assertEquals(0, host.cursor);
+        assertEquals(0, host.anchor);
+
+        // Extra Ctrl+Z on empty stack safely returns true with no change.
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("", field.text());
+        assertEquals("", host.value());
+    }
+
     private static final class MockHost implements ITextInputHost {
         private String value = "";
+        private String preedit = "";
         private int cursor;
         private int anchor;
         private boolean focused;
@@ -252,6 +326,11 @@ class OreTextFieldTest {
         public void setSelection(int anchor, int cursor) {
             this.anchor = anchor;
             this.cursor = cursor;
+        }
+
+        @Override
+        public String preeditText() {
+            return preedit;
         }
     }
 

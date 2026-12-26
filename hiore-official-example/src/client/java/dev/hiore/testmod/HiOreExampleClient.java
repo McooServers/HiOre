@@ -44,6 +44,7 @@ public final class HiOreExampleClient implements ClientModInitializer {
     private boolean captured;
     private boolean galleryOpened;
     private boolean showcaseKeyDown;
+    private boolean probeKeyDown;
     private int resizeStep;
     private int initialWidth;
     private int initialHeight;
@@ -69,11 +70,7 @@ public final class HiOreExampleClient implements ClientModInitializer {
             if (!titleSeen && client.gui.screen() instanceof TitleScreen && client.gui.overlay() == null) {
                 titleSeen = true;
                 if (VUE_PROBE) {
-                    try {
-                        client.gui.setScreen((net.minecraft.client.gui.screens.Screen) Class.forName("dev.hiore.testmod.VueProbeScreen").getConstructor().newInstance());
-                    } catch (ReflectiveOperationException error) {
-                        throw new IllegalStateException("Vue probe classes are not on the normal classpath", error);
-                    }
+                    openVueProbeScreen(client);
                 } else if (TEMPLATES) {
                     client.gui.setScreen(new HiOreTemplatePreviewScreen());
                     LOG.info("[hiore] template preview opened");
@@ -236,6 +233,14 @@ public final class HiOreExampleClient implements ClientModInitializer {
                 LOG.info("[hiore] example screen reopened");
             }
             showcaseKeyDown = showcaseKey;
+            if (VUE_PROBE) {
+                boolean probeKey = InputConstants.isKeyDown(client.getWindow(), InputConstants.KEY_F9);
+                if (probeKey && !probeKeyDown && (client.gui.screen() instanceof TitleScreen || client.gui.screen() == null)) {
+                    openVueProbeScreen(client);
+                    LOG.info("[hiore] vue probe screen reopened via F9");
+                }
+                probeKeyDown = probeKey;
+            }
             boolean shotReady = !(client.gui.screen() instanceof HiOreGalleryScreen pendingGallery)
                     || pendingGallery.itemsReady();
             if (SMOKE && !captured && captureAt > 0 && ticks >= captureAt && shotReady) {
@@ -249,6 +254,14 @@ public final class HiOreExampleClient implements ClientModInitializer {
                 client.stop();
             }
         });
+    }
+
+    private static void openVueProbeScreen(Minecraft client) {
+        try {
+            client.gui.setScreen((Screen) Class.forName("dev.hiore.testmod.VueProbeScreen").getConstructor().newInstance());
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Vue probe classes are not on the normal classpath", error);
+        }
     }
 
     private static void openSmokeWorld(Minecraft client, Screen parent) {
