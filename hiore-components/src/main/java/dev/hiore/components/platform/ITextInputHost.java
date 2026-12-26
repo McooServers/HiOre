@@ -19,6 +19,13 @@ public interface ITextInputHost {
 
     int cursorPosition();
 
+    default int selectionAnchor() {
+        return cursorPosition();
+    }
+
+    default void setSelection(int anchor, int cursor) {
+    }
+
     default boolean nativeFocused() {
         return false;
     }

@@ -50,6 +50,35 @@ public final class ColorMath {
         return color & CHANNEL_MASK;
     }
 
+    public static int blendOver(int foreground, int background) {
+        float a = alpha(foreground) / CHANNEL_MAX;
+        float inv = 1f - a;
+        int r = Math.round(red(foreground) * a + red(background) * inv);
+        int g = Math.round(green(foreground) * a + green(background) * inv);
+        int b = Math.round(blue(foreground) * a + blue(background) * inv);
+        return (CHANNEL_MASK << ALPHA_SHIFT) | (r << RED_SHIFT) | (g << GREEN_SHIFT) | b;
+    }
+
+    public static float relativeLuminance(int argb) {
+        float r = linearize(red(argb) / CHANNEL_MAX);
+        float g = linearize(green(argb) / CHANNEL_MAX);
+        float b = linearize(blue(argb) / CHANNEL_MAX);
+        return 0.2126f * r + 0.7152f * g + 0.0722f * b;
+    }
+
+    public static float contrastRatio(int foreground, int background) {
+        int effectiveFg = alpha(foreground) < CHANNEL_MASK ? blendOver(foreground, background) : foreground;
+        float l1 = relativeLuminance(effectiveFg);
+        float l2 = relativeLuminance(background);
+        float lighter = Math.max(l1, l2);
+        float darker = Math.min(l1, l2);
+        return (lighter + 0.05f) / (darker + 0.05f);
+    }
+
+    private static float linearize(float channel) {
+        return channel <= 0.03928f ? channel / 12.92f : (float) Math.pow((channel + 0.055d) / 1.055d, 2.4d);
+    }
+
     private static float clamp01(float value) {
         if (value < 0f) {
             return 0f;

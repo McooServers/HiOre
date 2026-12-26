@@ -4,6 +4,7 @@ import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.ITextInputHost;
 import dev.hiore.components.platform.TextMetrics;
+import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.FormAppearance;
@@ -23,14 +24,22 @@ public final class OreTextField extends OreInteractive {
     private final Deque<String> undo = new ArrayDeque<>();
     private final ITextInputHost inputHost;
     private int caret;
+    private int selectionAnchor;
     private int shownCaret = -1;
+    private int shownAnchor = -1;
+    private float shownWidth = Float.NaN;
     private int generation;
     private String shownValue = "";
     private String shownPreedit = "";
     private IText display;
     private TextMetrics metrics;
     private float caretWidth;
+    private float scrollX;
+    private float selStartX;
+    private float selEndX;
+    private boolean dragging;
     private float blinkElapsed;
+    private final Rect2f contentClip = new Rect2f();
 
     public OreTextField(ComponentContext context, InputValidation validation, int maxLength) {
         this(context, validation, maxLength,
@@ -62,6 +71,7 @@ public final class OreTextField extends OreInteractive {
         value.setLength(0);
         value.append(next);
         caret = value.length();
+        selectionAnchor = caret;
         if (inputHost != null) {
             inputHost.setValue(next);
         }
@@ -72,10 +82,48 @@ public final class OreTextField extends OreInteractive {
         return caret;
     }
 
+    public int selectionStart() {
+        return Math.min(selectionAnchor, caret);
+    }
+
+    public int selectionEnd() {
+        return Math.max(selectionAnchor, caret);
+    }
+
+    public boolean hasSelection() {
+        return selectionStart() < selectionEnd();
+    }
+
+    public String selectedText() {
+        int start = Math.min(selectionStart(), value.length());
+        int end = Math.min(selectionEnd(), value.length());
+        return start < end ? value.substring(start, end) : "";
+    }
+
+    public float scrollOffset() {
+        return scrollX;
+    }
+
+    public float contentWidth() {
+        float insetX = Border.THICK.value() + Border.HAIRLINE.value();
+        return Math.max(Border.HAIRLINE.value(), bounds().width() - insetX * 2f);
+    }
+
+    public float textWidth() {
+        return metrics == null ? 0f : metrics.width();
+    }
+
+    public float caretVisibleX() {
+        return caretWidth - scrollX;
+    }
+
     @Override
     public void setFocused(boolean focused) {
         super.setFocused(focused);
         blinkElapsed = 0f;
+        if (!focused) {
+            dragging = false;
+        }
         if (inputHost != null) {
             if (!focused) {
                 syncFromHost();
@@ -83,7 +131,10 @@ public final class OreTextField extends OreInteractive {
             inputHost.setFocused(focused);
         }
         if (focused) {
-            caret = inputHost != null ? inputHost.cursorPosition() : value.length();
+            caret = inputHost != null ? Math.min(inputHost.cursorPosition(), value.length()) : value.length();
+            selectionAnchor = inputHost != null ? Math.min(inputHost.selectionAnchor(), value.length()) : caret;
+        } else {
+            selectionAnchor = caret;
         }
     }
 
@@ -107,7 +158,43 @@ public final class OreTextField extends OreInteractive {
 
     @Override
     public boolean pointerDown(float x, float y) {
-        return isEnabled() && contains(x, y);
+        if (!isEnabled() || !contains(x, y)) {
+            return false;
+        }
+        int pos = indexAt(x);
+        dragging = true;
+        caret = pos;
+        selectionAnchor = pos;
+        blinkElapsed = 0f;
+        if (inputHost != null) {
+            inputHost.setSelection(pos, pos);
+        }
+        markDirty();
+        return true;
+    }
+
+    @Override
+    public boolean pointerMove(float x, float y) {
+        if (!dragging || !isEnabled()) {
+            return false;
+        }
+        int pos = indexAt(x);
+        caret = pos;
+        blinkElapsed = 0f;
+        if (inputHost != null) {
+            inputHost.setSelection(selectionAnchor, caret);
+        }
+        markDirty();
+        return true;
+    }
+
+    @Override
+    public boolean pointerUp(float x, float y) {
+        if (!dragging) {
+            return false;
+        }
+        dragging = false;
+        return true;
     }
 
     @Override
@@ -124,53 +211,91 @@ public final class OreTextField extends OreInteractive {
             syncFromHost();
             return handled;
         }
+        boolean shift = (modifiers & 1) != 0;
+        boolean ctrl = (modifiers & 2) != 0;
         if (key == KeyCodes.BACKSPACE) {
-            if (caret > 0) {
+            if (hasSelection()) {
+                pushUndo();
+                deleteSelection();
+            } else if (caret > 0) {
                 int cp = value.codePointBefore(caret);
                 pushUndo();
                 value.delete(caret - Character.charCount(cp), caret);
                 caret -= Character.charCount(cp);
+                selectionAnchor = caret;
             }
             return true;
         }
         if (key == KeyCodes.DELETE) {
-            if (caret < value.length()) {
+            if (hasSelection()) {
+                pushUndo();
+                deleteSelection();
+            } else if (caret < value.length()) {
                 int cp = value.codePointAt(caret);
                 pushUndo();
                 value.delete(caret, caret + Character.charCount(cp));
+                selectionAnchor = caret;
             }
             return true;
         }
         if (key == KeyCodes.LEFT) {
-            caret = caret > 0 ? caret - Character.charCount(value.codePointBefore(caret)) : 0;
+            if (!shift && hasSelection()) {
+                caret = selectionStart();
+                selectionAnchor = caret;
+            } else {
+                caret = caret > 0 ? caret - Character.charCount(value.codePointBefore(caret)) : 0;
+                if (!shift) {
+                    selectionAnchor = caret;
+                }
+            }
             return true;
         }
         if (key == KeyCodes.RIGHT) {
-            caret = caret < value.length() ? caret + Character.charCount(value.codePointAt(caret)) : caret;
+            if (!shift && hasSelection()) {
+                caret = selectionEnd();
+                selectionAnchor = caret;
+            } else {
+                caret = caret < value.length() ? caret + Character.charCount(value.codePointAt(caret)) : caret;
+                if (!shift) {
+                    selectionAnchor = caret;
+                }
+            }
             return true;
         }
         if (key == KeyCodes.HOME) {
             caret = 0;
+            if (!shift) {
+                selectionAnchor = caret;
+            }
             return true;
         }
         if (key == KeyCodes.END) {
             caret = value.length();
+            if (!shift) {
+                selectionAnchor = caret;
+            }
             return true;
         }
-        if (key == KeyCodes.C && (modifiers & 2) != 0) {
-            context.clipboard().set(value.toString());
+        if (key == KeyCodes.A && ctrl) {
+            selectionAnchor = 0;
+            caret = value.length();
             return true;
         }
-        if (key == KeyCodes.V && (modifiers & 2) != 0) {
+        if (key == KeyCodes.C && ctrl) {
+            context.clipboard().set(hasSelection() ? selectedText() : value.toString());
+            return true;
+        }
+        if (key == KeyCodes.V && ctrl) {
             insert(context.clipboard().get());
             return true;
         }
-        if (key == KeyCodes.Z && (modifiers & 2) != 0) {
+        if (key == KeyCodes.Z && ctrl) {
             if (!undo.isEmpty()) {
                 String previous = undo.pop();
                 value.setLength(0);
                 value.append(previous);
                 caret = Math.min(caret, value.length());
+                selectionAnchor = caret;
             }
             return true;
         }
@@ -179,7 +304,7 @@ public final class OreTextField extends OreInteractive {
 
     @Override
     public boolean charTyped(int codepoint) {
-        if (!isEnabled() || !valid(codepoint) || value.length() >= maxLength) {
+        if (!isEnabled() || !valid(codepoint)) {
             return false;
         }
         if (inputHost != null) {
@@ -191,8 +316,11 @@ public final class OreTextField extends OreInteractive {
             syncFromHost();
             return handled;
         }
+        if (!hasSelection() && value.length() >= maxLength) {
+            return false;
+        }
         String inserted = new String(Character.toChars(codepoint));
-        if (value.length() + inserted.length() > maxLength) {
+        if (value.length() - (selectionEnd() - selectionStart()) + inserted.length() > maxLength) {
             return false;
         }
         insert(inserted);
@@ -201,13 +329,26 @@ public final class OreTextField extends OreInteractive {
 
     private void syncFromHost() {
         String next = inputHost.value();
-        if (next.contentEquals(value) && caret == inputHost.cursorPosition()) {
+        int nextCaret = Math.min(inputHost.cursorPosition(), next.length());
+        int nextAnchor = Math.min(inputHost.selectionAnchor(), next.length());
+        if (next.contentEquals(value) && caret == nextCaret && selectionAnchor == nextAnchor) {
             return;
         }
         value.setLength(0);
         value.append(next);
-        caret = Math.min(inputHost.cursorPosition(), value.length());
+        caret = nextCaret;
+        selectionAnchor = nextAnchor;
         markDirty();
+    }
+
+    private void deleteSelection() {
+        int start = selectionStart();
+        int end = selectionEnd();
+        if (end > start) {
+            value.delete(start, end);
+            caret = start;
+            selectionAnchor = start;
+        }
     }
 
     private void insert(String text) {
@@ -219,7 +360,9 @@ public final class OreTextField extends OreInteractive {
             syncFromHost();
             return;
         }
-        int room = maxLength - value.length();
+        int start = selectionStart();
+        int end = selectionEnd();
+        int room = maxLength - value.length() + (end - start);
         if (room <= 0) {
             return;
         }
@@ -234,8 +377,13 @@ public final class OreTextField extends OreInteractive {
             return;
         }
         pushUndo();
+        if (end > start) {
+            value.delete(start, end);
+            caret = start;
+        }
         value.insert(caret, insert);
         caret += insert.length();
+        selectionAnchor = caret;
     }
 
     private boolean valid(int codepoint) {
@@ -273,15 +421,58 @@ public final class OreTextField extends OreInteractive {
         drawFocus(ctx);
     }
 
+    private int indexAt(float x) {
+        if (value.length() == 0) {
+            return 0;
+        }
+        float insetX = Border.THICK.value() + Border.HAIRLINE.value();
+        float target = (x - (bounds().x() + insetX)) + scrollX;
+        if (target <= 0f) {
+            return 0;
+        }
+        String current = value.toString();
+        int bestIndex = 0;
+        float prevWidth = 0f;
+        int index = 0;
+        while (index < current.length()) {
+            int next = index + Character.charCount(current.codePointAt(index));
+            float nextWidth = context.textMeasurer()
+                    .measure(new LiteralText(current.substring(0, next)), TypeRole.BODY, 0f).width();
+            if (target <= (prevWidth + nextWidth) * 0.5f) {
+                return bestIndex;
+            }
+            bestIndex = next;
+            prevWidth = nextWidth;
+            index = next;
+        }
+        return current.length();
+    }
+
+    private float measurePrefixWidth(String source, int endIndex) {
+        if (endIndex <= 0) {
+            return 0f;
+        }
+        if (endIndex >= source.length()) {
+            return metrics != null ? metrics.width() : context.textMeasurer()
+                    .measure(new LiteralText(source), TypeRole.BODY, 0f).width();
+        }
+        return context.textMeasurer()
+                .measure(new LiteralText(source.substring(0, endIndex)), TypeRole.BODY, 0f).width();
+    }
+
     private void refreshDisplay() {
         int nextGeneration = context.textSource().generation();
         String preedit = inputHost == null || !isFocused() ? "" : inputHost.preeditText();
-        if (generation == nextGeneration && shownCaret == caret && shownValue.contentEquals(value)
+        float width = bounds().width();
+        if (generation == nextGeneration && shownCaret == caret && shownAnchor == selectionAnchor
+                && Float.compare(shownWidth, width) == 0 && shownValue.contentEquals(value)
                 && shownPreedit.equals(preedit)) {
             return;
         }
         generation = nextGeneration;
         shownCaret = caret;
+        shownAnchor = selectionAnchor;
+        shownWidth = width;
         shownPreedit = preedit;
         String current = value.toString();
         shownValue = current;
@@ -291,8 +482,26 @@ public final class OreTextField extends OreInteractive {
         display = new LiteralText(presented);
         metrics = context.textMeasurer().measure(display, TypeRole.BODY, 0f);
         int end = caretPos + preedit.length();
-        caretWidth = end == presented.length() ? metrics.width() : context.textMeasurer()
+        caretWidth = end == 0 ? 0f : end == presented.length() ? metrics.width() : context.textMeasurer()
                 .measure(new LiteralText(presented.substring(0, end)), TypeRole.BODY, 0f).width();
+        if (preedit.isEmpty() && selectionStart() < selectionEnd()) {
+            int selStart = Math.min(selectionStart(), current.length());
+            int selEnd = Math.min(selectionEnd(), current.length());
+            selStartX = measurePrefixWidth(current, selStart);
+            selEndX = selEnd == current.length() ? metrics.width() : measurePrefixWidth(current, selEnd);
+        } else {
+            selStartX = 0f;
+            selEndX = 0f;
+        }
+        float viewW = contentWidth();
+        float caretReserve = Border.HAIRLINE.value();
+        float maxScroll = Math.max(0f, metrics.width() + caretReserve - viewW);
+        if (caretWidth - scrollX > viewW - caretReserve) {
+            scrollX = caretWidth - (viewW - caretReserve);
+        } else if (caretWidth - scrollX < 0f) {
+            scrollX = caretWidth;
+        }
+        scrollX = Math.clamp(scrollX, 0f, maxScroll);
     }
 
     @Override
@@ -300,16 +509,40 @@ public final class OreTextField extends OreInteractive {
         if (metrics == null) {
             return;
         }
+        float insetX = Border.THICK.value() + Border.HAIRLINE.value();
+        float clipW = bounds().width() - insetX * 2f;
+        float clipH = bounds().height() - Border.THICK.value();
+        if (clipW <= 0f || clipH <= 0f) {
+            return;
+        }
+        contentClip.set(bounds().x() + insetX, bounds().y() + Border.HAIRLINE.value(), clipW, clipH);
+        float originX = contentClip.x() - scrollX;
         ColorRole color = isEnabled() ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_DISABLED;
-        text(ctx, display, bounds().x() + (Border.THICK.value() + Border.HAIRLINE.value()),
-                textCenterY(bounds().y() + Border.HAIRLINE.value(), Math.max(Border.HAIRLINE.value(), bounds().height() - Border.THICK.value()), metrics),
-                TypeRole.BODY, color);
-        if (isFocused()) {
-            float period = Motion.CARET_BLINK.millis() / 1000f;
-            if ((blinkElapsed % (period * Border.THICK.value())) < period) {
-                float caretX = bounds().x() + Border.THICK.value() + Border.HAIRLINE.value() + caretWidth;
-                fill(ctx, ColorRole.CARET, caretX, bounds().y() + Space.XS.value(), Border.HAIRLINE.value(), Space.MD.value());
+        ctx.pushClip(contentClip);
+        try {
+            if (isFocused() && selEndX > selStartX) {
+                float sx = Math.max(contentClip.x(), originX + selStartX);
+                float ex = Math.min(contentClip.right(), originX + selEndX);
+                if (ex > sx) {
+                    fill(ctx, ColorRole.SELECTION, sx, bounds().y() + Space.XS.value(), ex - sx, Space.MD.value());
+                }
             }
+            text(ctx, display, originX, textCenterY(contentClip.y(), contentClip.height(), metrics),
+                    TypeRole.BODY, color);
+            if (isFocused()) {
+                float period = Motion.CARET_BLINK.millis() / 1000f;
+                if ((blinkElapsed % (period * Border.THICK.value())) < period) {
+                    float caretX = originX + caretWidth;
+                    float maxCaretX = contentClip.right() - Border.HAIRLINE.value();
+                    if (caretX >= contentClip.x() - 0.5f && caretX <= maxCaretX + 0.5f) {
+                        caretX = Math.clamp(caretX, contentClip.x(), maxCaretX);
+                        fill(ctx, ColorRole.CARET, caretX, bounds().y() + Space.XS.value(),
+                                Border.HAIRLINE.value(), Space.MD.value());
+                    }
+                }
+            }
+        } finally {
+            ctx.popClip();
         }
     }
 }

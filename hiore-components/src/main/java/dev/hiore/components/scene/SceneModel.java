@@ -49,6 +49,13 @@ public final class SceneModel {
                 FitPolicy.NONE, 0.25f, 1f, 8f, 0);
     }
 
+    public SceneModel withFit(FitPolicy policy, Space margin) {
+        FitPolicy nextPolicy = policy == null ? FitPolicy.NONE : policy;
+        float nextMargin = margin == null ? fitMargin : theme.space(margin);
+        return new SceneModel(width, height, theme, padding, gap, entries,
+                nextPolicy, 0.1f, 16f, nextMargin, preferredGuiScale);
+    }
+
     // Float-dimension constructor stays package-private: ArchUnit forbids public constructors with
     // bare float dimensions (P26-6/铁律二). Wide scenes use SizeToken.SCENE_WIDE / SCENE_EXTRA_WIDE.
     SceneModel(float width, float height, OreTheme theme, Space padding, Space gap,

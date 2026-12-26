@@ -7,37 +7,52 @@ const babel = require('@babel/parser')
 const mode = process.argv[2]
 const filename = process.argv[3] || path.join(__dirname, 'Preset.vue')
 
-const props = {
+const formProps = {
   label: ['role'],
   button: ['variant', ':disabled', '@click'],
   input: ['id', 'v-model', ':value', '@input'],
   toggle: ['id', 'v-model', ':value', '@change']
 }
+const hubProps = {
+  label: ['role', 'v-if'],
+  button: ['variant', ':disabled', '@click'],
+  input: ['id', 'v-model', ':value', '@input'],
+  tabs: ['id', ':items', ':selected', '@select'],
+  'tool-card': ['v-for', ':key', ':id', ':name', ':detail', ':pinned', ':can-open', '@open', '@toggle']
+}
+const customTags = new Set(['form', 'hub', 'div', 'grid', 'label', 'input', 'toggle', 'button', 'tabs', 'tool-card'])
 const protocol = 'hiore.sfc/1'
-function compile(text, controls) {
+function compile(text, controls, file = filename) {
   // Inline template compilation transforms the cached AST. Undo needs a fresh descriptor.
   parseCache.clear()
-  const { descriptor: d, errors } = parse(text, { filename })
+  const { descriptor: d, errors } = parse(text, { filename: file })
   if (errors.length) throw errors[0]
   function fail(node, message, code = 'TEMPLATE') {
     const { line, column } = node.loc.start
-    throw Object.assign(Error(filename + ':' + line + ':' + column + ' ' + message), { code, loc: { line, column } })
+    throw Object.assign(Error(file + ':' + line + ':' + column + ' ' + message), { code, loc: { line, column } })
   }
   if (d.styles.length) fail(d.styles[0], 'CSS 尚未接入，请使用内置主题')
   if (!d.template || !d.scriptSetup || d.script || d.scriptSetup.lang !== 'ts') {
-    throw Error(filename + ' 需要 template 和 script setup lang="ts"')
+    throw Error(file + ' 需要 template 和 script setup lang="ts"')
   }
   const roots = d.template.ast.children.filter(node => node.type !== 3)
   const root = roots[0]
-  if (roots.length !== 1 || root.tag !== 'form') fail(d.template, '需要单个 form 根节点')
+  if (roots.length !== 1 || !['form', 'hub'].includes(root.tag)) fail(d.template, '需要单个 form 或 hub 根节点')
+  const isHub = root.tag === 'hub'
+  const props = isHub ? hubProps : formProps
+  const allowedRoles = isHub ? ['title', 'heading', 'label'] : ['title']
   for (const p of root.props) {
     if (p.type !== 6 || p.name !== 'theme' || !['ore', 'modern', 'soft'].includes(p.value?.content)) {
-      fail(p, 'form 仅支持静态 theme="ore"、"modern" 或 "soft"', 'INVALID_THEME')
+      fail(p, root.tag + ' 仅支持静态 theme="ore"、"modern" 或 "soft"', 'INVALID_THEME')
     }
   }
-  if (controls) controls.theme = root.props[0]?.value.content ?? 'modern'
+  if (controls) {
+    controls.theme = root.props[0]?.value.content ?? 'modern'
+    controls.root = root.tag
+  }
   const models = []
   const ids = new Set()
+  const locs = []
   function visit(parent, groups) {
     if (!parent.children.some(node => node.type === 1)) fail(parent, '容器至少需要一个控件', 'EMPTY_GROUP')
     for (const node of parent.children) {
@@ -52,10 +67,25 @@ function compile(text, controls) {
         visit(node, [...groups, { direction: prop.value.content, line, column }])
         continue
       }
+      if (isHub && node.tag === 'grid') {
+        const [prop] = node.props
+        if (node.props.length !== 1 || prop.type !== 6 || prop.name !== 'id' || !prop.value?.content?.trim()
+            || ids.has(prop.value.content)) {
+          fail(prop ?? node, 'grid 需要唯一的静态 id', 'INVALID_ID')
+        }
+        ids.add(prop.value.content)
+        const { line, column } = node.loc.start
+        visit(node, [...groups, { direction: 'grid', line, column }])
+        continue
+      }
       if (!Object.hasOwn(props, node.tag)) fail(node, '可用标签 ' + Object.keys(props).join(', '), 'UNKNOWN_TAG')
+      const id = node.props.find(p => p.type === 6 && p.name === 'id')?.value?.content ?? null
+      locs.push({
+        line: node.loc.start.line, column: node.loc.start.column,
+        tag: node.tag, id, groups: groups.map(g => g.direction)
+      })
       controls?.push({
-        tag: node.tag, groups,
-        id: node.props.find(p => p.type === 6 && p.name === 'id')?.value?.content ?? null,
+        tag: node.tag, groups, id,
         line: node.loc.start.line, column: node.loc.start.column,
         attributes: node.props.map(p => p.type === 6 ? p.name : p.rawName)
       })
@@ -69,11 +99,13 @@ function compile(text, controls) {
           models.push({ prop: p, tag: node.tag, name: p.exp.content.trim() })
         }
         if (key === 'id') {
-          const id = p.value?.content
-          if (!id?.trim() || ids.has(id)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
-          ids.add(id)
+          const val = p.value?.content
+          if (!val?.trim() || ids.has(val)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
+          ids.add(val)
         }
-        if (key === 'role' && p.value?.content !== 'title') fail(p, '仅支持 role="title"')
+        if (key === 'role' && !allowedRoles.includes(p.value?.content)) {
+          fail(p, '仅支持 ' + allowedRoles.map(r => 'role="' + r + '"').join(' / '))
+        }
         if (key === 'variant' && p.value?.content !== 'primary') fail(p, '仅支持 variant="primary"')
         if (/^[:@]/.test(key) && !p.exp?.content.trim()) fail(p, key + ' 需要表达式')
         seen.add(key)
@@ -86,7 +118,7 @@ function compile(text, controls) {
         if (key !== ':disabled' && /^[:@]/.test(key) && !seen.has(key)) fail(node, '缺少 ' + key, 'MISSING_BINDING')
       }
       if (node.children.some(child => child.type === 1) ||
-          (['input','toggle'].includes(node.tag) && node.children.length)) fail(node, '控件不支持嵌套')
+          (['input', 'toggle', 'tabs', 'tool-card'].includes(node.tag) && node.children.length)) fail(node, '控件不支持嵌套')
     }
   }
   visit(root, [])
@@ -117,20 +149,27 @@ function compile(text, controls) {
       const binding = ':value="' + name + '" @' + event + '="' + name + ' = $event"'
       text = text.slice(0, prop.loc.start.offset) + binding + text.slice(prop.loc.end.offset)
     }
-    target = parse(text, { filename }).descriptor
+    target = parse(text, { filename: file }).descriptor
   }
-  const result = compileScript(target, { id: 'hiore', inlineTemplate: true, isProd: true })
+  const result = compileScript(target, {
+    id: 'hiore', inlineTemplate: true, isProd: true,
+    templateOptions: { compilerOptions: { isCustomElement: tag => customTags.has(tag) } }
+  })
   let js = stripTypeScriptTypes(result.content)
   const program = babel.parse(js, { sourceType: 'module' }).program
   for (const stmt of program.body.reverse()) {
     if (stmt.type === 'ImportDeclaration') {
       if (stmt.source.value !== 'vue' || stmt.specifiers.some(s => s.type !== 'ImportSpecifier')) {
-        throw Error(filename + ' 只支持 Vue 具名导入')
+        throw Error(file + ' 只支持 Vue 具名导入')
       }
       const names = stmt.specifiers.map(s => s.imported.name + ':' + s.local.name)
       js = js.slice(0, stmt.start) + 'const {' + names + '} = Vue;' + js.slice(stmt.end)
     } else if (stmt.type === 'ExportDefaultDeclaration') {
-      js = js.slice(0, stmt.start) + 'return ' + js.slice(stmt.declaration.start)
+      const decl = js.slice(stmt.declaration.start, stmt.declaration.end)
+      js = js.slice(0, stmt.start) + 'const __c = ' + decl
+        + ';\n__c.__hioreFile = ' + JSON.stringify(file)
+        + ';\n__c.__hioreLocs = ' + JSON.stringify(locs)
+        + ';\nreturn __c;' + js.slice(stmt.end)
     }
   }
   return '(Vue => {\n' + js + '\n})'
@@ -158,7 +197,7 @@ async function main() {
   const controls = []
   const js = compile(source, controls)
   if (mode === '--diagnose') {
-    console.log(JSON.stringify({ protocol, ok: true, filename, vue: version, root: 'form', theme: controls.theme, controls }))
+    console.log(JSON.stringify({ protocol, ok: true, filename, vue: version, root: controls.root ?? 'form', theme: controls.theme, controls }))
     return
   }
   if (mode === '--check') {
@@ -206,6 +245,14 @@ async function main() {
       assert.deepEqual(grouped.layout, [{ direction: 'column', children: [0, { direction: 'row', children: [1, 2] }] }])
       grouped.close()
       assert.equal(controls.length, fields.length)
+      assert.equal(app.file, filename)
+      assert.equal(app.locations.length, fields.length)
+      for (let i = 0; i < controls.length; i++) {
+        assert.equal(app.locations[i].tag, controls[i].tag)
+        assert.equal(app.locations[i].id, controls[i].id)
+        assert.equal(app.locations[i].line, controls[i].line)
+        assert.equal(app.locations[i].column, controls[i].column)
+      }
       const input = fields.findIndex(f => f.type === 'input' && f.id === 'name')
       const toggle = fields.findIndex(f => f.type === 'toggle' && f.id === 'enabled')
       const save = fields.findIndex(f => f.type === 'button' && f.variant === 'primary')
@@ -243,6 +290,122 @@ async function main() {
       assert.equal(fields[input].value, '')
       assert.equal(fields[toggle].value, true)
       assert.equal(status.text, '尚未保存')
+
+      // Verify ModHub.vue incremental keyed card reuse, filter tabs, search, empty state and unmount.
+      const hubPath = path.join(__dirname, 'ModHub.vue')
+      const hubSource = fs.readFileSync(hubPath, 'utf8')
+      const hubControls = []
+      const hubJs = compile(hubSource, hubControls, hubPath)
+      assert.equal(hubControls.root, 'hub')
+      const hubRenderer = fs.readFileSync(path.join(__dirname, 'resources/hiore-probe/hub.js'), 'utf8')
+      const mountHub = Function('return ' + hubRenderer)()
+      let mods = [
+        { id: 'alpha-toolkit', name: 'Alpha Toolkit', detail: '打开界面 >', favorite: false, canOpen: true },
+        { id: 'beta-workbench', name: 'Beta Workbench', detail: '打开界面 >', favorite: false, canOpen: true },
+        { id: 'hiore-official-example', name: 'HiOre Example', detail: '打开界面 >', favorite: false, canOpen: true },
+        { id: 'zeta-no-entry', name: 'Zeta No Entry', detail: '未提供入口', favorite: false, canOpen: false }
+      ]
+      const records = new Map()
+      const children = new Map([[0, []]])
+      let createdCards = 0
+      let removedCards = 0
+      let movedCards = 0
+      let opened = ''
+      let closed = false
+      const bridge = {
+        createNode(nid, tag) {
+          records.set(nid, { nid, tag, props: {}, text: '', parent: -1 })
+          children.set(nid, [])
+          if (tag === 'tool-card') createdCards++
+        },
+        setText(nid, text) { records.get(nid).text = text },
+        setProp(nid, key, value) { records.get(nid).props[key] = value },
+        insertNode(nid, parentId, anchorId) {
+          const node = records.get(nid)
+          if (node.parent >= 0) {
+            const old = children.get(node.parent)
+            const oldIdx = old.indexOf(nid)
+            if (oldIdx >= 0) old.splice(oldIdx, 1)
+            if (node.tag === 'tool-card') movedCards++
+          }
+          node.parent = parentId
+          const list = children.get(parentId)
+          const idx = anchorId >= 0 ? list.indexOf(anchorId) : -1
+          list.splice(idx >= 0 ? idx : list.length, 0, nid)
+        },
+        removeNode(nid) {
+          const node = records.get(nid)
+          if (node && node.tag === 'tool-card') removedCards++
+          if (node && node.parent >= 0) {
+            const list = children.get(node.parent)
+            const idx = list.indexOf(nid)
+            if (idx >= 0) list.splice(idx, 1)
+          }
+          records.delete(nid)
+        }
+      }
+      const host = {
+        toggleFavorite(id) {
+          mods = mods.map(m => m.id === id ? { ...m, favorite: !m.favorite } : m)
+            .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
+          return JSON.stringify(mods)
+        },
+        openMod(id) {
+          const target = mods.find(m => m.id === id)
+          if (!target?.canOpen) return false
+          opened = id
+          return true
+        },
+        closeHub() { closed = true }
+      }
+      const hubApp = mountHub(Vue, Function('return ' + hubJs)(), { initialJson: JSON.stringify(mods), host }, bridge)
+      assert.equal(hubApp.file, hubPath)
+      try {
+        const find = pred => [...records.values()].find(pred)
+        const grid = find(n => n.tag === 'grid')
+        const tabs = find(n => n.tag === 'tabs')
+        const search = find(n => n.tag === 'input')
+        assert.ok(grid && tabs && search)
+        assert.equal(createdCards, 4)
+        const zeta = [...records.values()].find(n => n.tag === 'tool-card' && n.props.id === 'zeta-no-entry')
+        assert.ok(zeta)
+        assert.equal(zeta.props.pinned, false)
+        hubApp.emit(zeta.nid, 'onToggle')
+        await Vue.nextTick()
+        assert.equal(createdCards, 4, 'pinning must reuse existing tool-card')
+        assert.equal(removedCards, 0, 'pinning must not remove tool-card')
+        assert.ok(movedCards >= 1, 'pinning must move tool-card to top')
+        assert.equal(children.get(grid.nid)[0], zeta.nid)
+        assert.equal(records.get(zeta.nid).props.pinned, true)
+        hubApp.emit(tabs.nid, 'onSelect', 1)
+        await Vue.nextTick()
+        assert.deepEqual(children.get(grid.nid).map(id => records.get(id).props.id), ['zeta-no-entry'])
+        hubApp.emit(tabs.nid, 'onSelect', 2)
+        await Vue.nextTick()
+        assert.deepEqual(children.get(grid.nid).map(id => records.get(id).props.id),
+          ['alpha-toolkit', 'beta-workbench', 'hiore-official-example'])
+        hubApp.emit(tabs.nid, 'onSelect', 0)
+        await Vue.nextTick()
+        hubApp.emit(search.nid, 'onInput', 'alpha')
+        await Vue.nextTick()
+        assert.deepEqual(children.get(grid.nid).map(id => records.get(id).props.id), ['alpha-toolkit'])
+        hubApp.emit(search.nid, 'onInput', 'zzz-no-match')
+        await Vue.nextTick()
+        const emptyLabel = children.get(grid.nid).map(id => records.get(id)).find(n => n.tag === 'label')
+        assert.equal(emptyLabel?.text, '没有匹配的模组')
+        hubApp.emit(search.nid, 'onInput', '')
+        await Vue.nextTick()
+        assert.equal(children.get(grid.nid).filter(id => records.get(id).tag === 'tool-card').length, 4)
+        const example = [...records.values()].find(n => n.tag === 'tool-card' && n.props.id === 'hiore-official-example')
+        hubApp.emit(example.nid, 'onOpen')
+        await Vue.nextTick()
+        assert.equal(opened, 'hiore-official-example')
+        const closeBtn = find(n => n.tag === 'button')
+        hubApp.emit(closeBtn.nid, 'onClick')
+        assert.equal(closed, true)
+      } finally {
+        hubApp.close()
+      }
     } finally {
       app.close()
     }
@@ -251,7 +414,7 @@ async function main() {
   if (!mode?.endsWith('.js')) throw Error('expected --check, --preview, --test or output.js')
   fs.mkdirSync(path.dirname(mode), { recursive: true })
   fs.writeFileSync(mode, js)
-  console.log('Preset.vue compiled with Vue ' + version)
+  console.log(path.basename(filename) + ' compiled with Vue ' + version)
 }
 function diagnostic(error) {
   return JSON.stringify({ protocol, ok: false, filename, code: String(error.code ?? 'COMPILE'),

@@ -97,6 +97,18 @@ public final class Fabric26TextFieldHost implements ITextInputHost {
     }
 
     @Override
+    public int selectionAnchor() {
+        return box.highlightPos();
+    }
+
+    @Override
+    public void setSelection(int anchor, int cursor) {
+        int length = box.getValue().length();
+        box.setCursorPosition(Math.clamp(cursor, 0, length));
+        box.setHighlightPos(Math.clamp(anchor, 0, length));
+    }
+
+    @Override
     public String preeditText() {
         return box.preedit();
     }

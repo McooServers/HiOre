@@ -17,6 +17,7 @@ public final class OreTokens {
             .override(ColorRole.FOCUS_RING, 0xFF83D5FF)
             .override(ColorRole.SLIDER_TRACK, 0xFF536880)
             .override(ColorRole.SWITCH_TRACK, 0xFF536880)
+            .override(ColorRole.SELECTION, 0x661461BE)
             .build();
     public static final OreTheme SOFT = DARK.derive()
             .formAppearance(FormAppearance.ROUNDED)
@@ -32,6 +33,7 @@ public final class OreTokens {
             .override(ColorRole.FOCUS_RING, 0xFFF1C3FF)
             .override(ColorRole.SLIDER_TRACK, 0xFF665D81)
             .override(ColorRole.SWITCH_TRACK, 0xFF665D81)
+            .override(ColorRole.SELECTION, 0x667051B5)
             .build();
 
     private OreTokens() {

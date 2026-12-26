@@ -37,14 +37,18 @@ public final class OreToolCard extends OreInteractive {
                 "#..##..#","#..##..#",".######.","...##..."));
     }
 
+    private final String toolId;
     private final Runnable open;
     private final OreIconButton star;
     private final int variant;
     private final IconKey glyph;
+    private boolean pinned;
 
     public OreToolCard(ComponentContext context, String id, IText title, IText detail, IconKey icon,
                        boolean pinned, Runnable open, Runnable toggle) {
         super(context);
+        this.toolId = id;
+        this.pinned = pinned;
         this.open = open;
         setEnabled(open != null);
         variant = Math.floorMod(id.hashCode(), GLYPHS.length);
@@ -66,6 +70,24 @@ public final class OreToolCard extends OreInteractive {
         OreLabel label = new OreLabel(context, text, role, LabelOverflow.ELLIPSIS, SizeToken.TOOL_TITLE.value());
         label.style().position(LayoutStyle.Position.ABSOLUTE).left(Space.XXL.value() + Space.XL.value()).top(top);
         addChild(label);
+    }
+
+    public String toolId() {
+        return toolId;
+    }
+
+    public boolean isPinned() {
+        return pinned;
+    }
+
+    public void setPinned(boolean pinned) {
+        if (this.pinned == pinned) {
+            return;
+        }
+        this.pinned = pinned;
+        star.setIconKey(pinned ? PINNED : STAR);
+        star.setIconColor(pinned ? ColorRole.TOAST_WARNING_ACCENT : ColorRole.TEXT_SECONDARY);
+        markDirty();
     }
 
     @Override

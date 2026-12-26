@@ -44,23 +44,35 @@ def scripts = modules.collect { name, digest ->
     file("${providers.environmentVariable('NODE_PATH').getOrElse(rootProject.file('.gradle/vue-probe/node_modules').absolutePath)}/@vue/${name}/dist/${name}.cjs.prod.js")
 }
 def sfc = providers.gradleProperty('hioreVueSfc').getOrElse('false').toBoolean()
+def hub = providers.gradleProperty('hioreVueHub').getOrElse('false').toBoolean()
 def preset = layout.buildDirectory.file('vueProbe/generated/preset.js')
+def modhub = layout.buildDirectory.file('vueProbe/generated/modhub.js')
 def compileSfc = tasks.register('compileVueSfc', Exec) {
     inputs.files('src/vueProbe/Preset.vue', 'src/vueProbe/compile-sfc.cjs')
     outputs.file(preset)
     environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
     commandLine 'node', 'src/vueProbe/compile-sfc.cjs', preset.get().asFile.absolutePath
 }
+def compileHub = tasks.register('compileVueHub', Exec) {
+    inputs.files('src/vueProbe/ModHub.vue', 'src/vueProbe/compile-sfc.cjs')
+    outputs.file(modhub)
+    environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
+    commandLine 'node', 'src/vueProbe/compile-sfc.cjs', modhub.get().asFile.absolutePath, file('src/vueProbe/ModHub.vue').absolutePath
+}
 def verifySfc = tasks.register('verifyVueSfc', Exec) {
     environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
     commandLine 'node', 'src/vueProbe/compile-sfc.cjs', '--test'
 }
-if (sfc) tasks.named('check') { dependsOn verifySfc }
+if (sfc || hub) tasks.named('check') { dependsOn verifySfc }
 
 def bundle = tasks.register('vueProbeJar', Jar) {
     if (sfc) {
         dependsOn compileSfc
         from(preset) { into 'hiore-probe' }
+    }
+    if (hub || sfc) {
+        dependsOn compileHub
+        from(modhub) { into 'hiore-probe' }
     }
     archiveFileName = 'hiore-vue-probe.jar'
     destinationDirectory = layout.buildDirectory.dir('vueProbe')
@@ -84,6 +96,7 @@ tasks.named('runClient', JavaExec) {
     if (!optimize) classpath configurations.embeddedJs
     systemProperty 'hiore.vueProbe', 'true'
     systemProperty 'hiore.vueSfc', sfc
+    systemProperty 'hiore.vueHub', hub
     if (sfc && providers.gradleProperty('hioreVueLive').getOrElse('false').toBoolean()) {
         environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
         systemProperty 'hiore.vueCompiler', file('src/vueProbe/compile-sfc.cjs').absolutePath
@@ -101,7 +114,7 @@ tasks.named('runClient', JavaExec) {
                 '--module-path', runtimeModules.asPath, '--add-modules=ALL-MODULE-PATH,jdk.graal.compiler'
         systemProperty 'polyglot.engine.TraceCompilation', 'true'
     }
-    if (sfc || providers.gradleProperty('hioreVueManual').getOrElse('false').toBoolean()) {
+    if (sfc || hub || providers.gradleProperty('hioreVueManual').getOrElse('false').toBoolean()) {
         systemProperty 'hiore.vueManual', 'true'
     } else {
         timeout = Duration.ofMinutes(4)
@@ -112,4 +125,52 @@ tasks.register('resolveEmbeddedJs') {
     doLast {
         (configurations.embeddedJs.files + configurations.probeCompiler.files).each { println "${it.name} ${it.length()}" }
     }
+}
+
+def probeNodeModules = scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
+def probeCliClasspath = files(compiled.get().destinationDirectory, 'src/vueProbe/resources') +
+        project(':hiore-components').sourceSets.main.runtimeClasspath +
+        configurations.embeddedJs
+
+tasks.register('hioreValidate', JavaExec) {
+    dependsOn compiled
+    mainClass = 'dev.hiore.testmod.HiOreValidateCli'
+    classpath = probeCliClasspath
+    jvmArgs '-Dfile.encoding=UTF-8'
+    systemProperty 'polyglot.engine.WarnInterpreterOnly', 'false'
+    systemProperty 'hiore.vueDir', file('src/vueProbe').absolutePath
+    systemProperty 'hiore.vueCompiler', file('src/vueProbe/compile-sfc.cjs').absolutePath
+    systemProperty 'hiore.vueNodeModules', probeNodeModules
+    def argsList = []
+    if (project.hasProperty('hioreTarget')) {
+        argsList.addAll(['--targets', project.property('hioreTarget').toString()])
+    }
+    if (project.hasProperty('hioreFormat')) {
+        argsList.addAll(['--format', project.property('hioreFormat').toString()])
+    }
+    args argsList
+}
+
+def verifyValidate = tasks.register('verifyHioreValidate', JavaExec) {
+    dependsOn compiled
+    mainClass = 'dev.hiore.testmod.HiOreValidateCli'
+    classpath = probeCliClasspath
+    jvmArgs '-Dfile.encoding=UTF-8'
+    systemProperty 'polyglot.engine.WarnInterpreterOnly', 'false'
+    systemProperty 'hiore.vueDir', file('src/vueProbe').absolutePath
+    systemProperty 'hiore.vueCompiler', file('src/vueProbe/compile-sfc.cjs').absolutePath
+    systemProperty 'hiore.vueNodeModules', probeNodeModules
+    args '--self-test', '--format', 'text'
+}
+if (sfc || hub) tasks.named('check') { dependsOn verifyValidate }
+
+tasks.register('compareHub', JavaExec) {
+    dependsOn compiled, compileHub
+    mainClass = 'dev.hiore.testmod.HiOreHubCompare'
+    classpath = probeCliClasspath
+    jvmArgs '-Dfile.encoding=UTF-8'
+    systemProperty 'polyglot.engine.WarnInterpreterOnly', 'false'
+    systemProperty 'hiore.vueDir', file('src/vueProbe').absolutePath
+    systemProperty 'hiore.vueNodeModules', probeNodeModules
+    systemProperty 'hiore.compiledHub', modhub.get().asFile.absolutePath
 }

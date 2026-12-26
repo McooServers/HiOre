@@ -103,7 +103,11 @@ public final class HiOreExampleClient implements ClientModInitializer {
             if (HUB && !captured && client.gui.screen() instanceof HiOreModHubScreen && ticks > 100
                     && System.getProperty("hiore.shot") != null) {
                 captured = true;
-                grab(client, SHOT_NAME);
+                Screenshot.grab(client.gameDirectory, SHOT_NAME, client.gameRenderer.mainRenderTarget(), 1,
+                        component -> {
+                            LOG.info("[hiore] {} screenshot: {}", SHOT_NAME, component.getString());
+                            client.execute(client::stop);
+                        });
             }
             if (client.level != null && !galleryOpened) {
                 galleryOpened = true;

@@ -33,7 +33,14 @@ import java.util.Locale;
 public final class VueProbeScreen extends Screen {
     private static final boolean MANUAL = Boolean.getBoolean("hiore.vueManual");
     private static final boolean SFC = Boolean.getBoolean("hiore.vueSfc");
+    private static final boolean HUB = Boolean.getBoolean("hiore.vueHub");
     private VueFormProbe form;
+    private VueHubProbe hub;
+    private boolean capturedPinned;
+    private int hubFrames;
+    private int pinnedFrameMark = -1;
+    private int finalFrameMark = -1;
+    private boolean hubVerified;
     private Process watcher;
     private final java.util.concurrent.atomic.AtomicReference<String> pendingSource =
             new java.util.concurrent.atomic.AtomicReference<>();
@@ -44,6 +51,9 @@ public final class VueProbeScreen extends Screen {
     private int timeout;
     private static int manualPage;
     private boolean capturedPreview;
+    private boolean capturedLong;
+    private boolean loggedInitialLayout;
+    private boolean pendingLayoutLog;
     private static final int SIZE = 1000;
     private static final int STRIDE = 64;
     private enum Mode { FULL, PARENT, ROW, BATCH, REPLAY, SUBSCRIBE, KEYED, WINDOW, PAIRS, REOPEN }
@@ -104,6 +114,11 @@ public final class VueProbeScreen extends Screen {
             return Source.create("js", js.append("return (").append(read("form.js"))
                     .append(")(require('@vue/runtime-core'),").append(preset).append(")})()").toString());
         }
+        if (HUB) {
+            return Source.create("js", js.append("const _mount = (").append(read("hub.js"))
+                    .append("); return (initialJson, host) => _mount(require('@vue/runtime-core'),")
+                    .append(preset).append(",{initialJson, host},host)})()").toString());
+        }
         js.append("const module = {};\n").append(read("pairs.cjs"))
                 .append("\nreturn {pairs:page=>module.exports(require('@vue/runtime-core'),page),bench:")
                 .append(read("probe.js")).append("\n}})()");
@@ -123,6 +138,20 @@ public final class VueProbeScreen extends Screen {
                 host = HiOreHost.mount(this, form.scene(), form.theme());
                 form.bind(host.scene().root(), host.scene().root().children());
                 if (System.getProperty("hiore.vueCompiler") != null) watch();
+                return;
+            }
+            if (HUB) {
+                net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterForeground(this)
+                        .register((screen, extractor, mouseX, mouseY, delta) -> hubFrames++);
+                engine = Engine.create("js");
+                context = newContext();
+                hub = new VueHubProbe(System.getProperty("hiore.shot") == null, this::onClose);
+                host = HiOreHost.mount(this, hub.scene(), hub.theme());
+                hub.bind(host.scene().root());
+                Value mountHub = context.eval(bundle(read("modhub.js")));
+                app = mountHub.execute(hub.initialJson(), hub);
+                hub.afterMount(app);
+                host.setTheme(hub.theme());
                 return;
             }
             long start = System.nanoTime();
@@ -233,6 +262,15 @@ public final class VueProbeScreen extends Screen {
     private int previewRevision;
     private int previewAttempt;
 
+    private static String stripFileMeta(String source) {
+        return source.replaceFirst("(?m)^__c\\.__hioreFile = .*;$", "__c.__hioreFile = \"\";");
+    }
+
+    private void logLayout() {
+        System.out.println("[Vue] " + form.layoutReportJson(
+                host.scene().tree(), previewRevision, dev.hiore.adapter262.OreGuiScale.scale()));
+    }
+
     private void status(String state) {
         System.out.printf(Locale.ROOT, "[Vue] {\"protocol\":\"hiore.live/1\",\"state\":\"%s\","
                 + "\"attempt\":%d,\"revision\":%d,\"controls\":%d,\"theme\":\"%s\"}%n",
@@ -251,7 +289,7 @@ public final class VueProbeScreen extends Screen {
             return;
         }
         String source = new String(java.util.Base64.getDecoder().decode(line.substring(3)), StandardCharsets.UTF_8);
-        if (source.equals(activeSource)) {
+        if (stripFileMeta(source).equals(stripFileMeta(activeSource))) {
             status("current");
             testEdit("current");
             return;
@@ -283,6 +321,7 @@ public final class VueProbeScreen extends Screen {
         }
         previewRevision++;
         status("updated");
+        pendingLayoutLog = true;
         testEdit("updated");
     }
 
@@ -391,10 +430,61 @@ public final class VueProbeScreen extends Screen {
 
     @Override
     public void tick() {
+        if (HUB) {
+            hub.sync(host.scene().tree());
+            if (!loggedInitialLayout && host.scene().tree().root().bounds().width() > 0f) {
+                loggedInitialLayout = true;
+                System.out.println("[Vue] " + hub.layoutReportJson(
+                        host.scene().tree(), dev.hiore.adapter262.OreGuiScale.scale()));
+            }
+            String shot = System.getProperty("hiore.shot");
+            if (shot != null && !capturedPinned && hub.pinnedShotReady()) {
+                if (pinnedFrameMark < 0) pinnedFrameMark = hubFrames;
+                if (hubFrames >= pinnedFrameMark + 2) {
+                    capturedPinned = true;
+                    System.out.println("[Vue] " + hub.layoutReportJson(
+                            host.scene().tree(), dev.hiore.adapter262.OreGuiScale.scale()));
+                    Minecraft client = Minecraft.getInstance();
+                    net.minecraft.client.Screenshot.grab(client.gameDirectory, "pinned-" + shot,
+                            client.gameRenderer.mainRenderTarget(), 1,
+                            message -> System.out.println("[Vue] pinned shot: " + message));
+                }
+                return;
+            }
+            if (shot != null && !hubVerified && hub.verify(host.scene().tree())) {
+                hubVerified = true;
+                finalFrameMark = hubFrames;
+            }
+            if (shot != null && hubVerified && !capturedPreview && hubFrames >= finalFrameMark + 2) {
+                capturedPreview = true;
+                System.out.println("[Vue] " + hub.layoutReportJson(
+                        host.scene().tree(), dev.hiore.adapter262.OreGuiScale.scale()));
+                Minecraft client = Minecraft.getInstance();
+                net.minecraft.client.Screenshot.grab(client.gameDirectory, shot,
+                        client.gameRenderer.mainRenderTarget(), 1,
+                        message -> client.execute(client::stop));
+            }
+            return;
+        }
         if (SFC) {
             if (watcher != null && fixture == null) refresh();
             form.sync(host.scene().tree());
+            if (!loggedInitialLayout && host.scene().tree().root().bounds().width() > 0f) {
+                loggedInitialLayout = true;
+                logLayout();
+            } else if (pendingLayoutLog) {
+                pendingLayoutLog = false;
+                logLayout();
+            }
             String shot = System.getProperty("hiore.shot");
+            if (shot != null && !capturedLong && form.longTextReady()) {
+                capturedLong = true;
+                logLayout();
+                Minecraft client = Minecraft.getInstance();
+                net.minecraft.client.Screenshot.grab(client.gameDirectory, "long-" + shot,
+                        client.gameRenderer.mainRenderTarget(), 1,
+                        message -> System.out.println("[Vue] long shot: " + message));
+            }
             if (shot != null && !capturedPreview && (stage > 0 || form.verify(host.scene().tree(),
                     cp -> charTyped(new net.minecraft.client.input.CharacterEvent(cp))))) {
                 if (fixture != null) {
@@ -407,6 +497,7 @@ public final class VueProbeScreen extends Screen {
                     if (!form.verifyRefresh(host.scene().tree())) return;
                 }
                 capturedPreview = true;
+                logLayout();
                 Minecraft client = Minecraft.getInstance();
                 net.minecraft.client.Screenshot.grab(client.gameDirectory, shot, client.gameRenderer.mainRenderTarget(),
                         1, message -> client.execute(client::stop));
@@ -518,6 +609,7 @@ public final class VueProbeScreen extends Screen {
         } finally {
             app = null;
             form = null;
+            hub = null;
             change = null;
             try {
                 if (host != null) host.unmount();
@@ -526,7 +618,7 @@ public final class VueProbeScreen extends Screen {
                 nodes = null;
                 if (context != null) {
                     context.close(true);
-                    if (MANUAL || SFC) {
+                    if (MANUAL || SFC || HUB) {
                         engine.close();
                         engine = null;
                         script = null;

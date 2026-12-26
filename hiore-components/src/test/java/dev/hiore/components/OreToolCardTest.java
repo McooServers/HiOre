@@ -52,6 +52,24 @@ class OreToolCardTest {
     }
 
     @Test
+    void setPinnedUpdatesStateWithoutRecreatingCard() {
+        var card = new OreToolCard(TestFixtures.context(), "alpha-toolkit",
+                new LiteralText("Alpha"), new LiteralText("Detail"), null, false, () -> {}, () -> {});
+        assertEquals("alpha-toolkit", card.toolId());
+        assertFalse(card.isPinned());
+        var tree = new ComponentTree(card);
+        tree.layout(new Rect2f(0, 0, 220, 48));
+        var render = new TestRenderContext();
+        card.setPinned(true);
+        assertTrue(card.isPinned());
+        card.renderBackground(render);
+        card.setPinned(false);
+        assertFalse(card.isPinned());
+        card.renderBackground(render);
+        assertTrue(render.rectCount() > 0);
+    }
+
+    @Test
     void steadyLayoutBudget() {
         var tree = hub(32);
         for (int i = 0; i < 1000; i++) {

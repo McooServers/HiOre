@@ -21,7 +21,8 @@
     parentNode: node => node.parent,
     nextSibling: () => null
   })
-  const app = renderer.createApp(component(Vue))
+  const comp = component(Vue)
+  const app = renderer.createApp(comp)
   app.component('toggle', {
     inheritAttrs: false,
     setup(props, { attrs }) { return () => Vue.h('toggle', attrs) }
@@ -29,6 +30,8 @@
   app.mount({})
   return {
     fields, theme, layout,
+    file: comp.__hioreFile ?? '',
+    locations: comp.__hioreLocs ?? [],
     event(index, value) {
       const node = fields[index]
       if (node.type === 'button' && 'disabled' in node && node.disabled !== false) return

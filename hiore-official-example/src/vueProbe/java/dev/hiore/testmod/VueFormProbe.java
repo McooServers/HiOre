@@ -20,16 +20,20 @@ import dev.hiore.components.platform.IInputEvent.Kind;
 import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
+import dev.hiore.theme.Border;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
 import org.graalvm.polyglot.Value;
 
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntPredicate;
 
 /** Nested form probe. Vue owns values, the native text field retains caret and IME state. */
 final class VueFormProbe {
+    private static final String LONG_SAMPLE = "长文本裁剪与滚动跟随测试-HiOreTextField-0123456789ABCDEF";
     private final Value app;
     private ComponentContext context;
     private final Value[] fields;
@@ -37,6 +41,7 @@ final class VueFormProbe {
     private List<OreWidget> nodes;
     private int ticks;
     private int waiting;
+    private boolean longTextReady;
 
     VueFormProbe(Value app) {
         this.app = app;
@@ -136,6 +141,54 @@ final class VueFormProbe {
 
     int controlCount() {
         return fields.length;
+    }
+
+    boolean longTextReady() {
+        return longTextReady;
+    }
+
+    List<VueLayoutInspector.Issue> inspect(ComponentTree tree, String scene, boolean interactiveProbes) {
+        Map<OreWidget, VueLayoutInspector.SourceRef> refs = new IdentityHashMap<>();
+        Map<OreWidget, String> rawTexts = new IdentityHashMap<>();
+        Map<OreWidget, TypeRole> roles = new IdentityHashMap<>();
+        String file = app.hasMember("file") ? app.getMember("file").asString() : "";
+        Value locs = app.hasMember("locations") ? app.getMember("locations") : null;
+        boolean hasLocs = locs != null && locs.hasArrayElements() && locs.getArraySize() == fields.length;
+        for (int i = 0; i < fields.length; i++) {
+            Value field = fields[i];
+            Value loc = hasLocs ? locs.getArrayElement(i) : null;
+            int line = loc != null ? loc.getMember("line").asInt() : 0;
+            int column = loc != null ? loc.getMember("column").asInt() : 0;
+            String tag = loc != null ? loc.getMember("tag").asString() : field.getMember("type").asString();
+            String id = field.hasMember("id") ? field.getMember("id").asString() : "";
+            String path = controlPath(loc, tag, id, i);
+            var widget = nodes.get(i);
+            refs.put(widget, new VueLayoutInspector.SourceRef(file, line, column, tag, id, path));
+            if (widget instanceof OreLabel) {
+                rawTexts.put(widget, last[i]);
+                roles.put(widget, field.hasMember("role") ? TypeRole.TITLE : TypeRole.BODY);
+            } else if (widget instanceof OreButton) {
+                rawTexts.put(widget, last[i]);
+                roles.put(widget, TypeRole.LABEL);
+            }
+        }
+        return VueLayoutInspector.inspect(tree, context, refs, rawTexts, roles, scene, interactiveProbes);
+    }
+
+    String layoutReportJson(ComponentTree tree, int revision, int scale) {
+        return VueLayoutInspector.layoutReportJson(inspect(tree, "runtime", false), revision, scale);
+    }
+
+    private static String controlPath(Value loc, String tag, String id, int index) {
+        StringBuilder sb = new StringBuilder("form");
+        if (loc != null && loc.hasMember("groups")) {
+            Value groups = loc.getMember("groups");
+            for (int g = 0; g < groups.getArraySize(); g++) {
+                sb.append(" > ").append(groups.getArrayElement(g).asString());
+            }
+        }
+        sb.append(" > ").append(tag).append('#').append(id.isEmpty() ? index : id);
+        return sb.toString();
     }
 
     void bind(OreWidget root, List<OreWidget> children) {
@@ -304,9 +357,74 @@ final class VueFormProbe {
                     throw new IllegalStateException("reset");
                 }
             }
+            case 28 -> {
+                var b = input.bounds();
+                float x = b.x() + Space.XS.value();
+                float y = b.y() + Space.XS.value();
+                tree.dispatch(new InputEvent(Kind.POINTER_DOWN, x, y, 0, 0, 0));
+                tree.dispatch(new InputEvent(Kind.POINTER_UP, x, y, 0, 0, 0));
+                input.setText(LONG_SAMPLE);
+            }
+            case 31 -> {
+                if (!input.text().equals(LONG_SAMPLE) || input.scrollOffset() <= 0f) {
+                    throw new IllegalStateException("long text scroll offset=" + input.scrollOffset()
+                            + " textWidth=" + input.textWidth() + " contentWidth=" + input.contentWidth());
+                }
+                float caretX = input.caretVisibleX();
+                if (caretX < -0.5f || caretX > input.contentWidth() - Border.HAIRLINE.value() + 0.5f) {
+                    throw new IllegalStateException("caret out of view " + caretX);
+                }
+                var b = input.bounds();
+                float y = b.y() + b.height() * 0.5f;
+                tree.dispatch(new InputEvent(Kind.POINTER_DOWN, b.x() + b.width() * 0.2f, y, 0, 0, 0));
+                tree.dispatch(new InputEvent(Kind.POINTER_MOVE, b.x() + b.width() * 0.7f, y, 0, 0, 0));
+                tree.dispatch(new InputEvent(Kind.POINTER_UP, b.x() + b.width() * 0.7f, y, 0, 0, 0));
+            }
+            case 33 -> {
+                if (!input.hasSelection()) {
+                    throw new IllegalStateException("expected native selection after drag");
+                }
+                List<VueLayoutInspector.Issue> issues = inspect(tree, "long-text", false);
+                boolean hasScrolled = false;
+                for (VueLayoutInspector.Issue issue : issues) {
+                    if ("error".equals(issue.severity())) {
+                        throw new IllegalStateException("layout error " + issue);
+                    }
+                    if ("TEXT_SCROLLED".equals(issue.code()) && "name".equals(issue.id())) {
+                        hasScrolled = true;
+                    }
+                }
+                if (!hasScrolled) {
+                    throw new IllegalStateException("expected TEXT_SCROLLED diagnostic for input#name");
+                }
+                longTextReady = true;
+            }
+            case 35 -> {
+                longTextReady = false;
+                input.setText("星河 Alpha");
+            }
+            case 38 -> {
+                if (!input.text().equals("星河 Alpha") || input.scrollOffset() != 0f
+                        || input.hasSelection() || !hasLabel("预览 星河 Alpha · 已停用")) {
+                    throw new IllegalStateException("restore short text");
+                }
+                if (!button(true).keyPressed(KeyCodes.SPACE, 0)) {
+                    throw new IllegalStateException("restore save disabled");
+                }
+            }
+            case 40 -> {
+                if (!hasLabel("已保存  星河 Alpha · 已停用")) {
+                    throw new IllegalStateException("restore save label");
+                }
+                for (VueLayoutInspector.Issue issue : inspect(tree, "restore", false)) {
+                    if ("error".equals(issue.severity())) {
+                        throw new IllegalStateException("layout error after restore " + issue);
+                    }
+                }
+            }
             default -> { }
         }
         if (!tree.failures().isEmpty()) throw new IllegalStateException("native form failure " + tree.failures());
-        return ticks >= 36;
+        return ticks >= 42;
     }
 }

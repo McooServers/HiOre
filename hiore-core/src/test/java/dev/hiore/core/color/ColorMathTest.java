@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ColorMathTest {
     @Test
@@ -55,5 +56,18 @@ class ColorMathTest {
     void unpackRejectsShortOrNullBuffers() {
         assertThrows(IllegalArgumentException.class, () -> ColorMath.unpack(0, new float[3]));
         assertThrows(IllegalArgumentException.class, () -> ColorMath.unpack(0, null));
+    }
+
+    @Test
+    void contrastRatioAndBlendOverFollowWcag() {
+        assertEquals(21f, ColorMath.contrastRatio(0xFFFFFFFF, 0xFF000000), 0.01f);
+        assertEquals(21f, ColorMath.contrastRatio(0xFF000000, 0xFFFFFFFF), 0.01f);
+        assertEquals(1f, ColorMath.contrastRatio(0xFF313233, 0xFF313233), 0.001f);
+        int blended = ColorMath.blendOver(0x80FFFFFF, 0xFF000000);
+        assertEquals(255, ColorMath.alpha(blended));
+        assertEquals(ColorMath.contrastRatio(blended, 0xFF000000),
+                ColorMath.contrastRatio(0x80FFFFFF, 0xFF000000), 0.001f);
+        assertTrue(ColorMath.contrastRatio(0xFFFFFFFF, 0xFF313233) > 4.5f);
+        assertTrue(ColorMath.contrastRatio(0xFF333333, 0xFF313233) < 1.2f);
     }
 }

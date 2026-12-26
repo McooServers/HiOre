@@ -7,9 +7,16 @@ import net.minecraft.network.chat.Component;
 
 final class Fabric26EditBox extends EditBox {
     private String preedit = "";
+    private int highlightPos;
 
     Fabric26EditBox(int x, int y, int width, int height, Component message) {
         super(Minecraft.getInstance().font, x, y, width, height, message);
+    }
+
+    @Override
+    public void setHighlightPos(int pos) {
+        super.setHighlightPos(pos);
+        highlightPos = Math.clamp(pos, 0, getValue().length());
     }
 
     @Override
@@ -28,5 +35,9 @@ final class Fabric26EditBox extends EditBox {
 
     String preedit() {
         return preedit;
+    }
+
+    int highlightPos() {
+        return Math.min(highlightPos, getValue().length());
     }
 }
