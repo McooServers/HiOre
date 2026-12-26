@@ -4,22 +4,50 @@ const assert = require('node:assert/strict')
 const { stripTypeScriptTypes } = require('node:module')
 const { parse, parseCache, compileScript, version } = require('@vue/compiler-sfc')
 const babel = require('@babel/parser')
+const exampleProbeDir = process.env.HIORE_PROBE_DIR
+  ? path.resolve(process.env.HIORE_PROBE_DIR)
+  : path.resolve(__dirname, '../../hiore-official-example/src/vueProbe')
 const mode = process.argv[2]
-const filename = process.argv[3] || path.join(__dirname, 'Preset.vue')
+const filename = process.argv[3] || path.join(exampleProbeDir, 'Preset.vue')
 
 const schema = JSON.parse(fs.readFileSync(path.join(__dirname, 'hiore-schema.json'), 'utf8'))
 assert.equal(schema.protocol, 'hiore.schema/1')
+
+const layoutAttrs = schema.layoutAttrs || {}
+const layoutAttrNames = Object.keys(layoutAttrs)
 
 function propsForRoot(rootName) {
   const rootSpec = schema.roots[rootName]
   const map = {}
   for (const tag of rootSpec.controls) {
     const ctrl = schema.controls[tag]
-    map[tag] = Object.entries(ctrl.attrs)
+    const attrs = Object.entries(ctrl.attrs)
       .filter(([, spec]) => !spec.roots || spec.roots.includes(rootName))
       .map(([name]) => name)
+    if (ctrl.allowLayoutAttrs) {
+      for (const la of layoutAttrNames) {
+        if (!attrs.includes(la)) attrs.push(la)
+      }
+    }
+    map[tag] = attrs
   }
   return map
+}
+
+function containerProps(tag) {
+  const spec = schema.containers[tag]
+  if (!spec) return []
+  const attrs = Object.keys(spec.attrs || {})
+  if (spec.allowLayoutAttrs) {
+    for (const la of layoutAttrNames) {
+      if (!attrs.includes(la)) attrs.push(la)
+    }
+  }
+  return attrs
+}
+
+function toCamelProp(name) {
+  return name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
 }
 
 const rootNames = Object.keys(schema.roots)
@@ -37,23 +65,62 @@ function emitDts() {
     '// Generated from hiore-schema.json (' + schema.protocol + '). Do not edit manually.',
     'export type HiOreTheme = ' + validThemes.map(t => JSON.stringify(t)).join(' | ') + ';',
     '',
-    'export interface HiOreContainerElements {',
-    '  form: { theme?: HiOreTheme };',
-    '  hub: { theme?: HiOreTheme };',
-    '  div: { direction: "row" | "column" };',
-    '  grid: { id: string };',
-    '}',
-    '',
-    'export interface HiOreControlElements {'
+    'export interface HiOreLayoutAttrs {'
   ]
+  for (const [name, spec] of Object.entries(layoutAttrs)) {
+    const tsType = spec.enum ? spec.enum.map(v => JSON.stringify(v)).join(' | ') : (spec.type || 'string')
+    lines.push('  ' + JSON.stringify(name) + '?: ' + tsType + ';')
+  }
+  lines.push('}')
+  lines.push('')
+  lines.push('export interface HiOreContainerElements {')
+  for (const rootTag of rootNames) {
+    lines.push('  ' + JSON.stringify(rootTag) + ': { theme?: HiOreTheme };')
+  }
+  for (const [tag, spec] of Object.entries(schema.containers)) {
+    const ext = spec.allowLayoutAttrs ? ' extends HiOreLayoutAttrs' : ''
+    const fields = []
+    for (const [attr, attrSpec] of Object.entries(spec.attrs || {})) {
+      if (attr.startsWith('v-')) continue
+      const key = attr.replace(/^[:@]/, '')
+      const isEvent = attr.startsWith('@')
+      const propName = isEvent
+        ? 'on' + key.charAt(0).toUpperCase() + toCamelProp(key.slice(1))
+        : toCamelProp(key)
+      let tsType = 'unknown'
+      if (attrSpec.enum) tsType = attrSpec.enum.map(v => JSON.stringify(v)).join(' | ')
+      else if (isEvent) tsType = attrSpec.payload === 'void' ? '() => void' : '(value: ' + attrSpec.payload + ') => void'
+      else if (attrSpec.type) tsType = attrSpec.type
+      const optional = attrSpec.required ? '' : '?'
+      fields.push('    ' + propName + optional + ': ' + tsType + ';')
+    }
+    if (ext) {
+      lines.push('  ' + JSON.stringify(tag) + ': HiOreLayoutAttrs & {')
+    } else {
+      lines.push('  ' + JSON.stringify(tag) + ': {')
+    }
+    lines.push(...fields)
+    lines.push('  };')
+  }
+  lines.push('}')
+  lines.push('')
+  lines.push('/**')
+  lines.push(' * HiOre AOT control elements.')
+  lines.push(' * - input/toggle/choice/slider support v-model="<ref>" OR explicit :value + @input/@change.')
+  lines.push(' * - button supports variant="primary" | "secondary" | "danger" | "ghost" and optional :disabled.')
+  lines.push(' * - v-if works on controls, div, and surface (and empty label inside grid).')
+  lines.push(' * - virtual-list expects a single v-for child template; slot supports optional name and fallback.')
+  lines.push(' */')
+  lines.push('export interface HiOreControlElements {')
   for (const [tag, spec] of Object.entries(schema.controls)) {
     const fields = []
     for (const [attr, attrSpec] of Object.entries(spec.attrs)) {
       if (attr.startsWith('v-')) continue
       const key = attr.replace(/^[:@]/, '')
       const isEvent = attr.startsWith('@')
-      const propName = isEvent ? 'on' + key.charAt(0).toUpperCase() + key.slice(1).replace(/-([a-z])/g, (_, c) => c.toUpperCase())
-        : key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+      const propName = isEvent
+        ? 'on' + key.charAt(0).toUpperCase() + toCamelProp(key.slice(1))
+        : toCamelProp(key)
       let tsType = 'unknown'
       if (attrSpec.enum) tsType = attrSpec.enum.map(v => JSON.stringify(v)).join(' | ')
       else if (attrSpec.enumByRoot) tsType = [...new Set(Object.values(schema.roots).flatMap(r => r.roles))].map(v => JSON.stringify(v)).join(' | ')
@@ -62,7 +129,8 @@ function emitDts() {
       const optional = attrSpec.required ? '' : '?'
       fields.push('    ' + propName + optional + ': ' + tsType + ';')
     }
-    lines.push('  ' + JSON.stringify(tag) + ': {')
+    const prefix = spec.allowLayoutAttrs ? 'HiOreLayoutAttrs & {' : '{'
+    lines.push('  ' + JSON.stringify(tag) + ': ' + prefix)
     lines.push(...fields)
     lines.push('  };')
   }
@@ -104,18 +172,69 @@ function compile(text, controls, file = filename) {
   const models = []
   const ids = new Set()
   const locs = []
-  function visit(parent, groups) {
-    if (!parent.children.some(node => node.type === 1)) fail(parent, '容器至少需要一个控件', 'EMPTY_GROUP')
+  const allowedContainers = schema.roots[root.tag].containers
+  function validateLayoutAttr(p, key) {
+    const spec = layoutAttrs[key]
+    if (!spec) return false
+    const val = p.value?.content
+    if (p.type !== 6 || !val || !spec.enum.includes(val)) {
+      fail(p, key + ' 仅支持 Token: ' + spec.enum.join(' | '), 'INVALID_TOKEN')
+    }
+    return true
+  }
+  function visit(parent, groups, inVirtualList = false) {
+    const allowEmpty = parent.tag === 'slot'
+    if (!allowEmpty && !parent.children.some(node => node.type === 1)) {
+      fail(parent, '容器至少需要一个控件', 'EMPTY_GROUP')
+    }
     for (const node of parent.children) {
       if (node.type === 3) continue
       if (node.tag === 'div') {
-        const [prop] = node.props
-        if (node.props.length !== 1 || prop.type !== 6 || prop.name !== 'direction'
-            || !['row', 'column'].includes(prop.value?.content)) {
-          fail(prop ?? node, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+        let dir = null
+        for (const p of node.props) {
+          const key = p.type === 6 ? p.name : p.rawName
+          if (key === 'direction') {
+            if (p.type !== 6 || !['row', 'column'].includes(p.value?.content)) {
+              fail(p, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+            }
+            dir = p.value.content
+          } else if (key === 'v-if') {
+            if (!p.exp?.content?.trim()) fail(p, 'v-if 需要表达式', 'MISSING_BINDING')
+          } else if (!validateLayoutAttr(p, key)) {
+            fail(p, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+          }
+        }
+        if (!dir) fail(node, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+        const { line, column } = node.loc.start
+        visit(node, [...groups, { direction: dir, line, column }], inVirtualList)
+        continue
+      }
+      if (allowedContainers.includes(node.tag) && ['surface', 'modal', 'virtual-list', 'slot'].includes(node.tag)) {
+        const cAllowed = containerProps(node.tag)
+        const cSpec = schema.containers[node.tag]
+        const seenC = new Set()
+        for (const p of node.props) {
+          const key = p.type === 6 ? p.name : p.rawName
+          if (!cAllowed.includes(key)) fail(p, node.tag + ' 可用属性 ' + cAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
+          if (validateLayoutAttr(p, key)) { seenC.add(key); continue }
+          if (key === 'id') {
+            const val = p.value?.content
+            if (!val?.trim() || ids.has(val)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
+            ids.add(val)
+          } else if (cSpec.attrs[key]?.enum) {
+            if (p.type !== 6 || !cSpec.attrs[key].enum.includes(p.value?.content)) {
+              fail(p, key + ' 仅支持 ' + cSpec.attrs[key].enum.join(' | '), 'INVALID_TOKEN')
+            }
+          } else if (key === 'v-if' || /^[:@]/.test(key)) {
+            if (!p.exp?.content?.trim()) fail(p, key + ' 需要表达式', 'MISSING_BINDING')
+          }
+          seenC.add(key)
+        }
+        for (const [attr, attrSpec] of Object.entries(cSpec.attrs)) {
+          if (attrSpec.required && !seenC.has(attr)) fail(node, '缺少 ' + attr, 'MISSING_BINDING')
         }
         const { line, column } = node.loc.start
-        visit(node, [...groups, { direction: prop.value.content, line, column }])
+        visit(node, [...groups, { direction: node.tag, line, column }], inVirtualList || node.tag === 'virtual-list')
         continue
       }
       if (isHub && node.tag === 'grid') {
@@ -126,7 +245,7 @@ function compile(text, controls, file = filename) {
         }
         ids.add(prop.value.content)
         const { line, column } = node.loc.start
-        visit(node, [...groups, { direction: 'grid', line, column }])
+        visit(node, [...groups, { direction: 'grid', line, column }], inVirtualList)
         continue
       }
       if (!Object.hasOwn(props, node.tag)) fail(node, '可用标签 ' + Object.keys(props).join(', '), 'UNKNOWN_TAG')
@@ -141,10 +260,13 @@ function compile(text, controls, file = filename) {
         attributes: node.props.map(p => p.type === 6 ? p.name : p.rawName)
       })
       const allowed = props[node.tag]
+      const ctrlSpec = schema.controls[node.tag]
       const seen = new Set()
       for (const p of node.props) {
         const key = p.type === 6 ? p.name : p.rawName
+        if (inVirtualList && key === 'v-for') { seen.add(key); continue }
         if (!allowed.includes(key)) fail(p, '可用属性 ' + allowed.join(', '), 'UNKNOWN_ATTRIBUTE')
+        if (validateLayoutAttr(p, key)) { seen.add(key); continue }
         if (key === 'v-model') {
           if (!p.exp?.content.trim()) fail(p, 'v-model 需要 ref 名称', 'INVALID_MODEL')
           models.push({ prop: p, tag: node.tag, name: p.exp.content.trim() })
@@ -157,19 +279,30 @@ function compile(text, controls, file = filename) {
         if (key === 'role' && !allowedRoles.includes(p.value?.content)) {
           fail(p, '仅支持 ' + allowedRoles.map(r => 'role="' + r + '"').join(' / '))
         }
-        if (key === 'variant' && p.value?.content !== 'primary') fail(p, '仅支持 variant="primary"')
+        if (ctrlSpec.attrs[key]?.enum && key !== 'role') {
+          if (p.type !== 6 || !ctrlSpec.attrs[key].enum.includes(p.value?.content)) {
+            fail(p, '仅支持 ' + key + '="' + ctrlSpec.attrs[key].enum.join('" / "') + '"', 'INVALID_TOKEN')
+          }
+        }
+        if (key === 'v-if' && !p.exp?.content?.trim()) fail(p, 'v-if 需要表达式', 'MISSING_BINDING')
         if (/^[:@]/.test(key) && !p.exp?.content.trim()) fail(p, key + ' 需要表达式')
         seen.add(key)
       }
-      if (seen.has('v-model') && seen.size > 1 + Number(seen.has('id'))) {
+      if (seen.has('v-model') && seen.has(':value')) {
         fail(node, 'v-model 与显式绑定不能混用', 'MODEL_CONFLICT')
       }
-      for (const key of allowed) {
-        if (seen.has('v-model')) break
-        if (key !== ':disabled' && /^[:@]/.test(key) && !seen.has(key)) fail(node, '缺少 ' + key, 'MISSING_BINDING')
+      if (seen.has('v-model') && (seen.has('@input') || seen.has('@change'))) {
+        fail(node, 'v-model 与显式绑定不能混用', 'MODEL_CONFLICT')
+      }
+      for (const [key, attrSpec] of Object.entries(ctrlSpec.attrs)) {
+        if (attrSpec.roots && !attrSpec.roots.includes(root.tag)) continue
+        if (seen.has('v-model') && attrSpec.requiredWithoutModel) continue
+        if ((attrSpec.required || attrSpec.requiredWithoutModel) && !seen.has(key)) {
+          fail(node, '缺少 ' + key, 'MISSING_BINDING')
+        }
       }
       if (node.children.some(child => child.type === 1) ||
-          (['input', 'toggle', 'tabs', 'tool-card'].includes(node.tag) && node.children.length)) fail(node, '控件不支持嵌套')
+          (!ctrlSpec.allowChildren && node.children.length)) fail(node, '控件不支持嵌套')
     }
   }
   visit(root, [])
@@ -192,12 +325,16 @@ function compile(text, controls, file = filename) {
     for (const { prop, tag, name } of models.reverse()) {
       if (!refs.has(name)) fail(prop, 'v-model 需要直接声明的 const 变量并用 Vue ref 初始化', 'INVALID_MODEL')
       const initial = refs.get(name)
+      const modelSpec = schema.controls[tag].model
+      const expectedLit = modelSpec.type === 'string' ? 'StringLiteral'
+        : modelSpec.type === 'boolean' ? 'BooleanLiteral' : 'NumericLiteral'
       if (['StringLiteral', 'BooleanLiteral', 'NumericLiteral', 'NullLiteral'].includes(initial)
-          && initial !== (tag === 'input' ? 'StringLiteral' : 'BooleanLiteral')) {
-        fail(prop, tag === 'input' ? '输入框需要字符串 ref' : '开关需要布尔 ref', 'MODEL_TYPE')
+          && initial !== expectedLit) {
+        const msg = modelSpec.type === 'string' ? '输入框需要字符串 ref'
+          : modelSpec.type === 'boolean' ? '开关或选择框需要布尔 ref' : '滑块需要数值 ref'
+        fail(prop, msg, 'MODEL_TYPE')
       }
-      const event = tag === 'input' ? 'input' : 'change'
-      const binding = ':value="' + name + '" @' + event + '="' + name + ' = $event"'
+      const binding = ':value="' + name + '" @' + modelSpec.event + '="' + name + ' = $event"'
       text = text.slice(0, prop.loc.start.offset) + binding + text.slice(prop.loc.end.offset)
     }
     target = parse(text, { filename: file }).descriptor
@@ -266,7 +403,7 @@ async function main() {
   if (mode === '--preview' || mode === '--test') {
     // Only preview trusted local components. --check never evaluates user code.
     const Vue = require('@vue/runtime-core')
-    const renderer = fs.readFileSync(path.join(__dirname, 'resources/hiore-probe/form.js'), 'utf8')
+    const renderer = fs.readFileSync(path.join(exampleProbeDir, 'resources/hiore-probe/form.js'), 'utf8')
     const mount = Function('return ' + renderer)()
     const app = mount(Vue, Function('return ' + js)())
     try {
@@ -358,12 +495,12 @@ async function main() {
       }
 
       // Verify ModHub.vue incremental keyed card reuse, filter tabs, search, empty state and unmount.
-      const hubPath = path.join(__dirname, 'ModHub.vue')
+      const hubPath = path.join(exampleProbeDir, 'ModHub.vue')
       const hubSource = fs.readFileSync(hubPath, 'utf8')
       const hubControls = []
       const hubJs = compile(hubSource, hubControls, hubPath)
       assert.equal(hubControls.root, 'hub')
-      const hubRenderer = fs.readFileSync(path.join(__dirname, 'resources/hiore-probe/hub.js'), 'utf8')
+      const hubRenderer = fs.readFileSync(path.join(exampleProbeDir, 'resources/hiore-probe/hub.js'), 'utf8')
       const mountHub = Function('return ' + hubRenderer)()
       let mods = [
         { id: 'alpha-toolkit', name: 'Alpha Toolkit', detail: '打开界面 >', favorite: false, canOpen: true },

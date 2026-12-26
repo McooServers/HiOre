@@ -10,9 +10,12 @@ import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.SoundRole;
 import dev.hiore.theme.Space;
 
+import java.util.function.Consumer;
+
 public final class OreChoiceBox extends OreInteractive {
     private final ChoiceMode mode;
     private boolean selected;
+    private Consumer<Boolean> onChanged;
 
     public OreChoiceBox(ComponentContext context, ChoiceMode mode) {
         super(context);
@@ -28,12 +31,21 @@ public final class OreChoiceBox extends OreInteractive {
         this.selected = selected;
     }
 
+    /** Registers a callback fired with the new state after the user changes the control. */
+    public void setOnChanged(Consumer<Boolean> onChanged) {
+        this.onChanged = onChanged;
+    }
+
     @Override
     protected void activate() {
+        boolean previous = selected;
         if (mode == ChoiceMode.RADIO_SINGLE) {
             selected = true;
         } else {
             selected = !selected;
+        }
+        if (selected != previous && onChanged != null) {
+            onChanged.accept(selected);
         }
         context.sound().play(selected ? SoundRole.TOGGLE_ON : SoundRole.TOGGLE_OFF, Border.HAIRLINE.value(), Border.HAIRLINE.value());
     }

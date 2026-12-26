@@ -1,0 +1,67 @@
+// Reusable build-time Vue 3 SFC -> pure Java AOT toolchain configuration.
+// Zero production runtime JS dependency; only invoked when explicitly opted in.
+
+def hioreVueToolsDir = rootProject.file('tools/hiore-vue')
+def hioreVueSchemaFile = new File(hioreVueToolsDir, 'hiore-schema.json')
+def hioreVueSfcCompiler = new File(hioreVueToolsDir, 'compile-sfc.cjs')
+def hioreVueJavaCompiler = new File(hioreVueToolsDir, 'compile-java.cjs')
+def hioreVueNodeModules = providers.environmentVariable('NODE_PATH')
+        .getOrElse(rootProject.file('.gradle/vue-probe/node_modules').absolutePath)
+def hioreVueProbeDir = rootProject.file('hiore-official-example/src/vueProbe')
+
+ext.hioreVueToolsDir = hioreVueToolsDir
+ext.hioreVueSchemaFile = hioreVueSchemaFile
+ext.hioreVueSfcCompiler = hioreVueSfcCompiler
+ext.hioreVueJavaCompiler = hioreVueJavaCompiler
+ext.hioreVueNodeModules = hioreVueNodeModules
+ext.hioreVueProbeDir = hioreVueProbeDir
+
+ext.registerHiOreAotCompile = { String taskName, File vueFile, File outJava, String pkgName, String className ->
+    return tasks.register(taskName, Exec) {
+        inputs.files(vueFile, hioreVueSchemaFile, hioreVueJavaCompiler)
+        outputs.file(outJava)
+        environment 'NODE_PATH', hioreVueNodeModules
+        environment 'HIORE_PROBE_DIR', hioreVueProbeDir.absolutePath
+        commandLine 'node', hioreVueJavaCompiler.absolutePath,
+                vueFile.absolutePath,
+                outJava.absolutePath,
+                pkgName,
+                className
+    }
+}
+
+if (tasks.findByName('hioreEmitDts') == null) {
+    tasks.register('hioreEmitDts', Exec) {
+        group = 'hiore-vue'
+        description = 'Generates hiore-elements.d.ts from tools/hiore-vue/hiore-schema.json.'
+        def outPath = providers.gradleProperty('hioreDtsOut')
+                .map { file(it) }
+                .orElse(layout.buildDirectory.file('hiore-vue/hiore-elements.d.ts'))
+        inputs.files(hioreVueSchemaFile, hioreVueSfcCompiler)
+        outputs.file(outPath)
+        environment 'NODE_PATH', hioreVueNodeModules
+        environment 'HIORE_PROBE_DIR', hioreVueProbeDir.absolutePath
+        commandLine 'node', hioreVueSfcCompiler.absolutePath, '--emit-dts', outPath.get().asFile.absolutePath
+    }
+}
+
+if (providers.gradleProperty('hioreVueInput').isPresent() && tasks.findByName('hioreCompileAot') == null) {
+    def rawVueInput = providers.gradleProperty('hioreVueInput').get()
+    def vueInput = file(rawVueInput).exists() ? file(rawVueInput) : rootProject.file(rawVueInput)
+    def pkgName = providers.gradleProperty('hioreVuePackage').getOrElse('dev.hiore.generated')
+    def clsName = providers.gradleProperty('hioreVueClass').getOrElse('GeneratedAotScene')
+    def outDir = layout.buildDirectory.dir('hiore-vue/generated-java')
+    def outJava = outDir.map { it.file("${pkgName.replace('.', '/')}/${clsName}.java") }
+    def genTask = ext.registerHiOreAotCompile('hioreGenerateAotJava', vueInput, outJava.get().asFile, pkgName, clsName)
+    tasks.register('hioreCompileAot', JavaCompile) {
+        group = 'hiore-vue'
+        description = 'AOT-compiles an arbitrary restricted Vue 3 SFC into pure hiore-components Java bytecode.'
+        dependsOn genTask, project(':hiore-components').tasks.named('classes')
+        source outDir
+        classpath = project(':hiore-components').sourceSets.main.runtimeClasspath +
+                project(':hiore-components').sourceSets.main.output
+        destinationDirectory = layout.buildDirectory.dir('hiore-vue/classes')
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-Xlint:all', '-Werror']
+    }
+}

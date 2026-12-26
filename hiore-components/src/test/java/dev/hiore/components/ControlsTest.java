@@ -30,6 +30,18 @@ class ControlsTest {
         assertTrue(choice.isSelected());
         assertTrue(toggle.keyPressed(KeyCodes.ENTER, 0));
         assertEquals(false, toggle.isOn());
+
+        boolean[] callbackValue = new boolean[1];
+        int[] callbackCount = new int[1];
+        choice.setOnChanged(v -> {
+            callbackValue[0] = v;
+            callbackCount[0]++;
+        });
+        choice.setSelected(false);
+        assertEquals(0, callbackCount[0], "setSelected must remain silent");
+        assertTrue(choice.keyPressed(KeyCodes.SPACE, 0));
+        assertEquals(1, callbackCount[0]);
+        assertTrue(callbackValue[0]);
     }
 
     @Test

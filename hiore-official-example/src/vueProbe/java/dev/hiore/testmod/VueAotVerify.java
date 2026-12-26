@@ -5,11 +5,17 @@ import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ComponentTree;
 import dev.hiore.components.KeyCodes;
 import dev.hiore.components.OreButton;
+import dev.hiore.components.OreChoiceBox;
+import dev.hiore.components.OreDropdown;
 import dev.hiore.components.OreLabel;
+import dev.hiore.components.OreModal;
+import dev.hiore.components.OreSlider;
+import dev.hiore.components.OreSurface;
 import dev.hiore.components.OreTabs;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreToggle;
 import dev.hiore.components.OreToolCard;
+import dev.hiore.components.OreVirtualList;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IClipboard;
 import dev.hiore.components.platform.IInputEvent;
@@ -21,6 +27,7 @@ import dev.hiore.components.platform.ITimeSource;
 import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.testmod.generated.AllControlsAotScene;
 import dev.hiore.testmod.generated.ModHubAotScene;
 import dev.hiore.testmod.generated.PresetAotScene;
 import dev.hiore.theme.Border;
@@ -60,6 +67,7 @@ public final class VueAotVerify {
         verifyHubBehavior();
         verifyHubDiagnostics();
         reportHubBenchmarks();
+        verifyAllControls();
     }
 
     private static void assertNoGraalJs() {
@@ -535,6 +543,53 @@ public final class VueAotVerify {
                         + "\"pinCreated\":%d,\"pinReused\":%d}",
                 mounts[49] / 1e6, mounts[94] / 1e6, pins[49] / 1e6, pins[94] / 1e6,
                 tabs[49] / 1e6, tabs[94] / 1e6, steadyNs, pinCreated, pinReused);
+    }
+
+    private static void verifyAllControls() {
+        AllControlsAotScene aot = new AllControlsAotScene();
+        if (aot.theme() != OreTokens.MODERN) {
+            throw new AssertionError("Expected OreTokens.MODERN for AllControls.vue");
+        }
+        boolean[] slotUsed = {false};
+        aot.slot("header", ctx -> {
+            slotUsed[0] = true;
+            return new OreLabel(ctx, new dev.hiore.components.LiteralText("自定义插槽标题"),
+                    TypeRole.TITLE, dev.hiore.components.LabelOverflow.ELLIPSIS, 220);
+        });
+        ComponentContext ctx = offlineContext(aot.theme());
+        ComponentTree tree = aot.scene().instantiate(ctx).tree();
+        Rect2f viewport = new Rect2f(0f, 0f, 720f, 450f);
+        tree.layout(viewport);
+        tree.update(0.016f);
+        aot.sync(tree);
+
+        if (!slotUsed[0]) throw new AssertionError("Expected custom slot factory to be invoked");
+        if (!(aot.control("panel") instanceof OreSurface)) throw new AssertionError("Expected OreSurface");
+        OreSlider slider = (OreSlider) aot.control("vol");
+        OreChoiceBox choice = (OreChoiceBox) aot.control("agree");
+        OreDropdown dropdown = (OreDropdown) aot.control("qual");
+        OreVirtualList<?> vlist = (OreVirtualList<?>) aot.control("vlist");
+        OreModal modal = (OreModal) aot.control("confirm");
+        if (vlist == null || dropdown.selected() != 1 || choice.isSelected() || Math.abs(slider.value() - 0.5f) > 0.01f) {
+            throw new AssertionError("Unexpected initial state in AllControlsAotScene");
+        }
+        choice.keyPressed(KeyCodes.SPACE, 0);
+        if (!choice.isSelected()) throw new AssertionError("Choice toggle failed");
+        slider.keyPressed(KeyCodes.RIGHT, 0);
+        if (slider.value() <= 0.5f) throw new AssertionError("Slider step failed");
+        dropdown.select(2);
+        aot.sync(tree);
+        aot.button(true).keyPressed(KeyCodes.SPACE, 0);
+        aot.sync(tree);
+        if (!modal.isOpen() || tree.overlayManager().topModal() != modal) {
+            throw new AssertionError("Modal did not open via OverlayManager");
+        }
+        modal.setOpen(false);
+        aot.sync(tree);
+        if (tree.overlayManager().topModal() != null) {
+            throw new AssertionError("Modal did not detach from OverlayManager on close");
+        }
+        System.out.println("{\"protocol\":\"hiore.aot.controls/1\",\"ok\":true,\"graalJsPresent\":false}");
     }
 
     private static Rect2f layoutViewport(FitPolicy policy, float width, float height, Rect2f viewport) {

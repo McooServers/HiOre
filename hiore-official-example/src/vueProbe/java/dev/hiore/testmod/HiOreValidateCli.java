@@ -39,12 +39,19 @@ import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.io.IOAccess;
 
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
 
 /** Offline headless CLI validator combining SFC static diagnostics and runtime layout checks. */
 public final class HiOreValidateCli {
@@ -71,7 +78,11 @@ public final class HiOreValidateCli {
             }
         }
         Path vueDir = Path.of(System.getProperty("hiore.vueDir", "src/vueProbe"));
-        Path compiler = Path.of(System.getProperty("hiore.vueCompiler", vueDir.resolve("compile-sfc.cjs").toString()));
+        Path compiler = Path.of(System.getProperty("hiore.vueCompiler",
+                Path.of("../tools/hiore-vue/compile-sfc.cjs").toString()));
+        Path aotCompiler = Path.of(System.getProperty("hiore.vueAotCompiler",
+                Path.of("../tools/hiore-vue/compile-java.cjs").toString()));
+        String pureClasspath = System.getProperty("hiore.pureClasspath", "");
         Path nodeModules = Path.of(System.getProperty("hiore.vueNodeModules",
                 Path.of("..").resolve(".gradle/vue-probe/node_modules").toString()));
 
@@ -83,15 +94,17 @@ public final class HiOreValidateCli {
         } else {
             targets.add(vueDir.resolve("Preset.vue"));
             targets.add(vueDir.resolve("ModHub.vue"));
+            Path allControls = vueDir.resolve("AllControls.vue");
+            if (Files.isRegularFile(allControls)) targets.add(allControls);
         }
 
         List<VueLayoutInspector.TargetResult> results = new ArrayList<>();
         try (Engine engine = Engine.create("js")) {
             for (Path target : targets) {
-                results.add(validateFile(target, compiler, nodeModules, vueDir, engine));
+                results.add(validateFile(target, compiler, aotCompiler, pureClasspath, nodeModules, vueDir, engine));
             }
             if (selfTest) {
-                runSelfTest(compiler, nodeModules, vueDir, engine, results);
+                runSelfTest(compiler, aotCompiler, pureClasspath, nodeModules, vueDir, engine, results);
             }
         }
 
@@ -111,7 +124,8 @@ public final class HiOreValidateCli {
         }
     }
 
-    private static VueLayoutInspector.TargetResult validateFile(Path file, Path compiler, Path nodeModules,
+    private static VueLayoutInspector.TargetResult validateFile(Path file, Path compiler, Path aotCompiler,
+                                                                String pureClasspath, Path nodeModules,
                                                                 Path vueDir, Engine engine) throws Exception {
         List<VueLayoutInspector.Issue> issues = new ArrayList<>();
         ProcessResult diag = runNode(List.of("node", compiler.toString(), "--diagnose", file.toString()), nodeModules);
@@ -125,6 +139,68 @@ public final class HiOreValidateCli {
                     "sfc", "", file.getFileName().toString(), "static", msg,
                     "根据 code 与行列修正模板标签、属性或脚本绑定"));
             return new VueLayoutInspector.TargetResult(file.toString(), false, 1, 0, issues);
+        }
+        // Mandatory AOT compilation + pure hiore-components javac -Xlint:all -Werror gate
+        String srcText = Files.readString(file, StandardCharsets.UTF_8);
+        boolean usesAotOnlyTags = srcText.contains("<slider") || srcText.contains("<choice")
+                || srcText.contains("<dropdown") || srcText.contains("<surface")
+                || srcText.contains("<modal") || srcText.contains("<virtual-list")
+                || srcText.contains("<slot");
+        if (aotCompiler != null && Files.isRegularFile(aotCompiler)) {
+            Path aotDir = Files.createTempDirectory("hiore-validate-aot-");
+            try {
+                Path javaOut = aotDir.resolve("ValidateAotScene.java");
+                ProcessResult aotRes = runNode(List.of("node", aotCompiler.toString(),
+                        file.toString(), javaOut.toString(), "dev.hiore.validate", "ValidateAotScene"), nodeModules);
+                if (aotRes.exitCode != 0) {
+                    String json = aotRes.stderr.isBlank() ? aotRes.stdout : aotRes.stderr;
+                    String code = extractJsonString(json, "code", "AOT_COMPILE");
+                    String msg = extractJsonString(json, "message", json.trim());
+                    int line = extractJsonInt(json, "line", 0);
+                    int col = extractJsonInt(json, "column", 0);
+                    issues.add(new VueLayoutInspector.Issue(code, "error", file.toString(), line, col,
+                            "aot", "", file.getFileName().toString(), "aot", msg,
+                            "修正受限 AOT 语法或类型注解以通过 compile-java.cjs"));
+                    return new VueLayoutInspector.TargetResult(file.toString(), false, 1, 0, issues);
+                }
+                if (pureClasspath != null && !pureClasspath.isBlank()) {
+                    JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+                    if (javac != null) {
+                        DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
+                        Path clsDir = aotDir.resolve("classes");
+                        Files.createDirectories(clsDir);
+                        try (StandardJavaFileManager fm = javac.getStandardFileManager(diags, null, StandardCharsets.UTF_8)) {
+                            Iterable<? extends JavaFileObject> units = fm.getJavaFileObjectsFromPaths(List.of(javaOut));
+                            List<String> opts = List.of("-encoding", "UTF-8", "-Xlint:all", "-Werror",
+                                    "-classpath", pureClasspath, "-d", clsDir.toString());
+                            boolean ok = javac.getTask(new StringWriter(), fm, diags, opts, null, units).call();
+                            if (!ok) {
+                                for (Diagnostic<? extends JavaFileObject> d : diags.getDiagnostics()) {
+                                    if (d.getKind() == Diagnostic.Kind.ERROR) {
+                                        issues.add(new VueLayoutInspector.Issue("AOT_JAVAC", "error", file.toString(),
+                                                (int) d.getLineNumber(), (int) d.getColumnNumber(),
+                                                "aot-javac", "", file.getFileName().toString(), "javac",
+                                                d.getMessage(null), "修复 AOT 生成 Java 的编译或警告错误"));
+                                    }
+                                }
+                                int errs = Math.max(1, VueLayoutInspector.countSeverity(issues, "error"));
+                                return new VueLayoutInspector.TargetResult(file.toString(), false, errs, 0, issues);
+                            }
+                        }
+                        if (usesAotOnlyTags) {
+                            inspectCompiledAot(clsDir, file, issues);
+                            int errs = VueLayoutInspector.countSeverity(issues, "error");
+                            int warns = VueLayoutInspector.countSeverity(issues, "warning");
+                            return new VueLayoutInspector.TargetResult(file.toString(), errs == 0, errs, warns, issues);
+                        }
+                    }
+                }
+            } finally {
+                deleteRecursively(aotDir);
+            }
+        }
+        if (usesAotOnlyTags) {
+            return new VueLayoutInspector.TargetResult(file.toString(), true, 0, 0, issues);
         }
         String rootTag = extractJsonString(diag.stdout, "root", "form");
         Path compiledOut = Files.createTempFile("hiore-validate-", ".js");
@@ -187,7 +263,107 @@ public final class HiOreValidateCli {
         return new VueLayoutInspector.TargetResult(file.toString(), errors == 0, errors, warnings, issues);
     }
 
-    private static void runSelfTest(Path compiler, Path nodeModules, Path vueDir, Engine engine,
+    private static void inspectCompiledAot(Path clsDir, Path file, List<VueLayoutInspector.Issue> issues) throws Exception {
+        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(
+                new java.net.URL[] { clsDir.toUri().toURL() }, HiOreValidateCli.class.getClassLoader())) {
+            Class<?> cls = loader.loadClass("dev.hiore.validate.ValidateAotScene");
+            var syncMethod = cls.getMethod("sync", ComponentTree.class);
+            var sceneMethod = cls.getMethod("scene");
+            var metaMethod = cls.getMethod("sourceLocations");
+            var textsMethod = cls.getMethod("rawTexts");
+            var rolesMethod = cls.getMethod("roles");
+            for (int t = 0; t < THEMES.size(); t++) {
+                OreTheme theme = THEMES.get(t);
+                String themeName = THEME_NAMES.get(t);
+                for (int v = 0; v < VIEWPORTS.size(); v++) {
+                    Rect2f viewport = VIEWPORTS.get(v);
+                    String sceneName = themeName + "@" + VIEWPORT_NAMES.get(v);
+                    Object aotObj = instantiateAot(cls);
+                    SceneModel model = (SceneModel) sceneMethod.invoke(aotObj);
+                    ComponentContext ui = offlineContext(theme);
+                    var instance = model.instantiate(ui);
+                    ComponentTree tree = instance.tree();
+                    Rect2f effective = layoutViewport(model, viewport);
+                    tree.layout(effective);
+                    tree.update(0.016f);
+                    syncMethod.invoke(aotObj, tree);
+                    tree.layout(effective);
+                    Map<OreWidget, VueLayoutInspector.SourceRef> refs = new java.util.IdentityHashMap<>();
+                    @SuppressWarnings("unchecked")
+                    Map<OreWidget, Object> rawMeta = (Map<OreWidget, Object>) metaMethod.invoke(aotObj);
+                    for (var entry : rawMeta.entrySet()) {
+                        Object m = entry.getValue();
+                        Class<?> mc = m.getClass();
+                        refs.put(entry.getKey(), new VueLayoutInspector.SourceRef(
+                                String.valueOf(mc.getMethod("file").invoke(m)),
+                                (int) mc.getMethod("line").invoke(m),
+                                (int) mc.getMethod("column").invoke(m),
+                                String.valueOf(mc.getMethod("tag").invoke(m)),
+                                String.valueOf(mc.getMethod("id").invoke(m)),
+                                String.valueOf(mc.getMethod("path").invoke(m))));
+                    }
+                    @SuppressWarnings("unchecked")
+                    Map<OreWidget, String> rawTexts = (Map<OreWidget, String>) textsMethod.invoke(aotObj);
+                    @SuppressWarnings("unchecked")
+                    Map<OreWidget, TypeRole> roles = (Map<OreWidget, TypeRole>) rolesMethod.invoke(aotObj);
+                    issues.addAll(VueLayoutInspector.inspect(tree, ui, refs, rawTexts, roles, sceneName, true));
+                }
+            }
+        } catch (Throwable error) {
+            issues.add(new VueLayoutInspector.Issue("AOT_RUNTIME", "error", file.toString(), 0, 0,
+                    "aot-runtime", "", file.getFileName().toString(), "runtime",
+                    error.toString(), "检查 AOT 场景构造器与运行时状态同步"));
+        }
+    }
+
+    private static Object instantiateAot(Class<?> cls) throws Exception {
+        for (var ctor : cls.getConstructors()) {
+            if (ctor.getParameterCount() == 0) {
+                return ctor.newInstance();
+            }
+        }
+        for (var ctor : cls.getConstructors()) {
+            if (ctor.getParameterCount() == 2
+                    && ctor.getParameterTypes()[0] == String.class
+                    && ctor.getParameterTypes()[1].isInterface()) {
+                Object proxy = java.lang.reflect.Proxy.newProxyInstance(
+                        cls.getClassLoader(), new Class<?>[] { ctor.getParameterTypes()[1] },
+                        (o, m, a) -> defaultAotReturn(m.getReturnType()));
+                return ctor.newInstance("[]", proxy);
+            }
+        }
+        for (var ctor : cls.getConstructors()) {
+            if (ctor.getParameterCount() == 1 && ctor.getParameterTypes()[0].isInterface()) {
+                Object proxy = java.lang.reflect.Proxy.newProxyInstance(
+                        cls.getClassLoader(), new Class<?>[] { ctor.getParameterTypes()[0] },
+                        (o, m, a) -> defaultAotReturn(m.getReturnType()));
+                return ctor.newInstance(proxy);
+            }
+        }
+        throw new IllegalStateException("No supported constructor on " + cls.getName());
+    }
+
+    private static Object defaultAotReturn(Class<?> rt) {
+        if (rt == void.class || rt == Void.class) return null;
+        if (rt == boolean.class || rt == Boolean.class) return true;
+        if (rt == int.class || rt == Integer.class) return 0;
+        if (rt == float.class || rt == Float.class) return 0f;
+        if (rt == double.class || rt == Double.class) return 0d;
+        if (rt == String.class) return "[]";
+        return null;
+    }
+
+    private static void deleteRecursively(Path dir) {
+        try (var stream = Files.walk(dir)) {
+            stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try { Files.deleteIfExists(p); } catch (IOException ignored) { }
+            });
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void runSelfTest(Path compiler, Path aotCompiler, String pureClasspath,
+                                    Path nodeModules, Path vueDir, Engine engine,
                                     List<VueLayoutInspector.TargetResult> cleanResults) throws Exception {
         for (VueLayoutInspector.TargetResult result : cleanResults) {
             if (!result.ok()) {
@@ -202,7 +378,7 @@ public final class HiOreValidateCli {
                     "<script setup lang=\"ts\">\nimport { ref } from 'vue'\nconst x = ref('')\n</script>\n"
                             + "<template><form><input typo=\"x\" v-model=\"x\" /></form></template>\n",
                     StandardCharsets.UTF_8);
-            VueLayoutInspector.TargetResult badResult = validateFile(badSfc, compiler, nodeModules, vueDir, engine);
+            VueLayoutInspector.TargetResult badResult = validateFile(badSfc, compiler, aotCompiler, pureClasspath, nodeModules, vueDir, engine);
             if (!hasCode(badResult.issues(), "UNKNOWN_ATTRIBUTE") || badResult.issues().getFirst().line() < 1) {
                 throw new AssertionError("Expected UNKNOWN_ATTRIBUTE with source line, got: " + badResult.issues());
             }

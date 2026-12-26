@@ -36,6 +36,7 @@ public final class VueProbeScreen extends Screen {
     private static final boolean HUB = Boolean.getBoolean("hiore.vueHub");
     private static final boolean AOT = Boolean.getBoolean("hiore.vueAot");
     private Object aotInstance;
+    private dev.hiore.theme.OreTheme aotTheme;
     private java.lang.reflect.Method aotSync;
     private VueFormProbe form;
     private VueHubProbe hub;
@@ -455,46 +456,71 @@ public final class VueProbeScreen extends Screen {
         }
         Class<?> cls = Class.forName(className);
         java.lang.reflect.Constructor<?> ctor = null;
+        Object aotObj = null;
         for (var candidate : cls.getConstructors()) {
-            if (candidate.getParameterCount() == 2
-                    && candidate.getParameterTypes()[0] == String.class
-                    && candidate.getParameterTypes()[1].isInterface()) {
+            if (candidate.getParameterCount() == 0) {
                 ctor = candidate;
+                aotObj = ctor.newInstance();
                 break;
             }
         }
-        if (ctor == null) {
-            throw new IllegalStateException("Expected (String, HostInterface) ctor on " + className);
+        if (aotObj == null) {
+            for (var candidate : cls.getConstructors()) {
+                if (candidate.getParameterCount() == 2
+                        && candidate.getParameterTypes()[0] == String.class
+                        && candidate.getParameterTypes()[1].isInterface()) {
+                    ctor = candidate;
+                    Class<?> hostIface = ctor.getParameterTypes()[1];
+                    Object proxy = java.lang.reflect.Proxy.newProxyInstance(
+                            cls.getClassLoader(),
+                            new Class<?>[] { hostIface },
+                            (obj, method, args) -> switch (method.getName()) {
+                                case "toggleFavorite" -> {
+                                    String id = String.valueOf(args[0]);
+                                    if (sample) {
+                                        if (!sampleFavs.remove(id)) sampleFavs.add(id);
+                                    } else {
+                                        dev.hiore.adapter262.HiOreModCatalog.toggleFavorite(id);
+                                    }
+                                    yield aotSnapshotJson(sample, sampleItems, sampleFavs);
+                                }
+                                case "openMod" -> {
+                                    String id = String.valueOf(args[0]);
+                                    if (sample) {
+                                        yield sampleItems.stream().anyMatch(it -> it.id().equals(id) && it.canOpen());
+                                    }
+                                    yield dev.hiore.adapter262.HiOreModCatalog.open(id);
+                                }
+                                case "closeHub" -> {
+                                    onClose();
+                                    yield null;
+                                }
+                                default -> defaultProxyReturn(method.getReturnType());
+                            });
+                    String initialJson = aotSnapshotJson(sample, sampleItems, sampleFavs);
+                    aotObj = ctor.newInstance(initialJson, proxy);
+                    break;
+                }
+            }
         }
-        Class<?> hostIface = ctor.getParameterTypes()[1];
-        Object proxy = java.lang.reflect.Proxy.newProxyInstance(
-                cls.getClassLoader(),
-                new Class<?>[] { hostIface },
-                (obj, method, args) -> switch (method.getName()) {
-                    case "toggleFavorite" -> {
-                        String id = String.valueOf(args[0]);
-                        if (sample) {
-                            if (!sampleFavs.remove(id)) sampleFavs.add(id);
-                        } else {
-                            dev.hiore.adapter262.HiOreModCatalog.toggleFavorite(id);
-                        }
-                        yield aotSnapshotJson(sample, sampleItems, sampleFavs);
-                    }
-                    case "openMod" -> {
-                        String id = String.valueOf(args[0]);
-                        if (sample) {
-                            yield sampleItems.stream().anyMatch(it -> it.id().equals(id) && it.canOpen());
-                        }
-                        yield dev.hiore.adapter262.HiOreModCatalog.open(id);
-                    }
-                    case "closeHub" -> {
-                        onClose();
-                        yield null;
-                    }
-                    default -> throw new UnsupportedOperationException(method.getName());
-                });
-        String initialJson = aotSnapshotJson(sample, sampleItems, sampleFavs);
-        aotInstance = ctor.newInstance(initialJson, proxy);
+        if (aotObj == null) {
+            for (var candidate : cls.getConstructors()) {
+                if (candidate.getParameterCount() == 1 && candidate.getParameterTypes()[0].isInterface()) {
+                    ctor = candidate;
+                    Class<?> hostIface = ctor.getParameterTypes()[0];
+                    Object proxy = java.lang.reflect.Proxy.newProxyInstance(
+                            cls.getClassLoader(),
+                            new Class<?>[] { hostIface },
+                            (obj, method, args) -> defaultProxyReturn(method.getReturnType()));
+                    aotObj = ctor.newInstance(proxy);
+                    break;
+                }
+            }
+        }
+        if (aotObj == null) {
+            throw new IllegalStateException("No supported constructor (0-arg, Host, or (String, Host)) on " + className);
+        }
+        aotInstance = aotObj;
         aotSync = cls.getMethod("sync", dev.hiore.components.ComponentTree.class);
         var scene = (dev.hiore.components.scene.SceneModel) cls.getMethod("scene").invoke(aotInstance);
         var theme = (dev.hiore.theme.OreTheme) cls.getMethod("theme").invoke(aotInstance);
@@ -506,9 +532,36 @@ public final class VueProbeScreen extends Screen {
         } else if ("ore".equalsIgnoreCase(themeOverride)) {
             theme = OreTokens.DARK;
         }
+        aotTheme = theme;
         host = HiOreHost.mount(this, scene, theme);
         System.out.printf(Locale.ROOT, "[AOT] mounted %s sample=%s theme=%s graalLoaded=false%n",
                 className, sample, themeOverride.isEmpty() ? "default" : themeOverride);
+    }
+
+    private static Object defaultProxyReturn(Class<?> rt) {
+        if (rt == void.class || rt == Void.class) return null;
+        if (rt == boolean.class || rt == Boolean.class) return true;
+        if (rt == int.class || rt == Integer.class) return 0;
+        if (rt == float.class || rt == Float.class) return 0f;
+        if (rt == double.class || rt == Double.class) return 0d;
+        if (rt == String.class) return "";
+        return null;
+    }
+
+    @Override
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        // F6 (GLFW 295) cycles Ore -> Modern -> Soft during zero-GraalJS AOT preview.
+        if (AOT && host != null && event.key() == 295) {
+            dev.hiore.theme.OreTheme cur = aotTheme != null ? aotTheme : OreTokens.DARK;
+            dev.hiore.theme.OreTheme next = cur == OreTokens.DARK ? OreTokens.MODERN
+                    : cur == OreTokens.MODERN ? OreTokens.SOFT : OreTokens.DARK;
+            aotTheme = next;
+            host.setTheme(next);
+            System.out.println("[AOT] theme switched -> " + (next == OreTokens.DARK ? "ore"
+                    : next == OreTokens.MODERN ? "modern" : "soft"));
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     private record AotItem(String id, String name, boolean canOpen) {

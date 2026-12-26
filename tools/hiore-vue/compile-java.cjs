@@ -4,19 +4,68 @@ const assert = require('node:assert/strict')
 const { parse, parseCache, version } = require('@vue/compiler-sfc')
 const babel = require('@babel/parser')
 
+const exampleProbeDir = process.env.HIORE_PROBE_DIR
+  ? path.resolve(process.env.HIORE_PROBE_DIR)
+  : path.resolve(__dirname, '../../hiore-official-example/src/vueProbe')
 const schema = JSON.parse(fs.readFileSync(path.join(__dirname, 'hiore-schema.json'), 'utf8'))
 const validThemes = schema.themes
+const layoutAttrs = schema.layoutAttrs || {}
+const layoutAttrNames = Object.keys(layoutAttrs)
+
+const SPACE_MAP = {
+  none: 'Space.NONE', xxs: 'Space.XXS', xs: 'Space.XS', sm: 'Space.SM',
+  md: 'Space.MD', lg: 'Space.LG', xl: 'Space.XL'
+}
+const ALIGN_MAP = {
+  start: 'LayoutStyle.Align.START', center: 'LayoutStyle.Align.CENTER',
+  end: 'LayoutStyle.Align.END', stretch: 'LayoutStyle.Align.STRETCH'
+}
+const WIDTH_MAP = {
+  auto: null,
+  sm: 'SizeToken.TAB_WIDTH_SM',
+  md: 'SizeToken.TAB_WIDTH_MD',
+  lg: 'SizeToken.TAB_WIDTH_LG',
+  slider: 'SizeToken.SLIDER_WIDTH',
+  dropdown: 'SizeToken.TAB_WIDTH_LG',
+  sidebar: 'SizeToken.TAB_STRIP_WIDTH',
+  'modal-sm': 'SizeToken.MODAL_W_SM',
+  'modal-md': 'SizeToken.MODAL_W_MD'
+}
+const ROW_HEIGHT_MAP = {
+  sm: 'SizeToken.CONTROL_HEIGHT_SM',
+  md: 'SizeToken.CONTROL_HEIGHT_MD',
+  lg: 'SizeToken.CONTROL_HEIGHT_LG',
+  card: 'SizeToken.TOOL_HEIGHT'
+}
 
 function propsForRoot(rootTag) {
   const rootSpec = schema.roots[rootTag]
   return Object.fromEntries(
-    rootSpec.controls.map(tag => [
-      tag,
-      Object.entries(schema.controls[tag].attrs)
+    rootSpec.controls.map(tag => {
+      const ctrl = schema.controls[tag]
+      const attrs = Object.entries(ctrl.attrs)
         .filter(([, spec]) => !spec.roots || spec.roots.includes(rootTag))
         .map(([name]) => name)
-    ])
+      if (ctrl.allowLayoutAttrs) {
+        for (const la of layoutAttrNames) {
+          if (!attrs.includes(la)) attrs.push(la)
+        }
+      }
+      return [tag, attrs]
+    })
   )
+}
+
+function containerProps(tag) {
+  const spec = schema.containers[tag]
+  if (!spec) return []
+  const attrs = Object.keys(spec.attrs || {})
+  if (spec.allowLayoutAttrs) {
+    for (const la of layoutAttrNames) {
+      if (!attrs.includes(la)) attrs.push(la)
+    }
+  }
+  return attrs
 }
 
 function javaString(value) {
@@ -56,6 +105,7 @@ function javaTypeOf(kind) {
   if (kind === 'string') return 'String'
   if (kind === 'boolean') return 'boolean'
   if (kind === 'int') return 'int'
+  if (kind === 'float') return 'float'
   if (kind === 'double') return 'double'
   if (kind === 'void') return 'void'
   if (isListType(kind)) return 'List<' + javaTypeOf(listElemType(kind)) + '>'
@@ -175,7 +225,7 @@ function compileToJava(text, file, pkgName, className) {
       case 'NumericLiteral':
         return Number.isInteger(node.value)
           ? { code: String(node.value), type: 'int' }
-          : { code: String(node.value) + 'd', type: 'double' }
+          : { code: String(node.value) + 'f', type: 'float' }
       case 'ParenthesizedExpression':
         return transpileExpr(node.expression, scopeTypes, expectedType)
       case 'TSAsExpression': {
@@ -298,7 +348,8 @@ function compileToJava(text, file, pkgName, className) {
         const right = transpileExpr(node.right, scopeTypes)
         if (node.operator === '+') {
           const type = left.type === 'string' || right.type === 'string' ? 'string'
-            : left.type === 'double' || right.type === 'double' ? 'double' : 'int'
+            : left.type === 'double' || right.type === 'double' ? 'double'
+            : left.type === 'float' || right.type === 'float' ? 'float' : 'int'
           return { code: '(' + left.code + ' + ' + right.code + ')', type }
         }
         if (node.operator === '===' || node.operator === '==') {
@@ -643,7 +694,48 @@ function compileToJava(text, file, pkgName, className) {
   const ids = new Set()
   const controls = []
   const grids = []
+  const surfaces = []
+  const modals = []
+  const virtualLists = []
+  const slotNodes = []
   let nextSlot = 0
+  let usesInsets = false
+
+  function isNumericKind(k) {
+    return k === 'int' || k === 'float' || k === 'double'
+  }
+
+  function readLayoutAttrs(p, key, layout) {
+    const spec = layoutAttrs[key]
+    if (!spec) return false
+    const val = p.value?.content
+    if (p.type !== 6 || !val || !spec.enum.includes(val)) {
+      fail(p, key + ' 仅支持 Token: ' + spec.enum.join(' | '), 'INVALID_TOKEN')
+    }
+    layout[key] = val
+    if (key === 'padding') usesInsets = true
+    return true
+  }
+
+  function emitLayoutStmts(linesOut, varName, layout, indent, supportsGroup) {
+    if (!layout) return
+    if (supportsGroup && layout.gap) {
+      linesOut.push(indent + varName + '.gap(' + SPACE_MAP[layout.gap] + ');')
+    }
+    if (layout.padding) {
+      const sp = SPACE_MAP[layout.padding] + '.value()'
+      linesOut.push(indent + varName + '.style().padding(new Insets(' + sp + ', ' + sp + ', ' + sp + ', ' + sp + '));')
+    }
+    if (layout.align) {
+      linesOut.push(indent + varName + '.style().alignItems(' + ALIGN_MAP[layout.align] + ');')
+    }
+    if (layout.grow !== undefined) {
+      linesOut.push(indent + varName + '.style().flexGrow(' + layout.grow + ');')
+    }
+    if (layout.width && WIDTH_MAP[layout.width]) {
+      linesOut.push(indent + varName + '.style().width(' + WIDTH_MAP[layout.width] + '.value());')
+    }
+  }
 
   function extractTextExpr(node, scopeTypes = null) {
     const parts = []
@@ -766,20 +858,267 @@ function compileToJava(text, file, pkgName, className) {
     return { kind: 'grid', grid }
   }
 
+  function visitVirtualList(vlNode, groups) {
+    const allowed = containerProps('virtual-list')
+    let id = null
+    let itemsExpr = null
+    let rowHeight = null
+    let policy = 'fixed'
+    const layout = {}
+    for (const p of vlNode.props) {
+      const key = p.type === 6 ? p.name : p.rawName
+      if (!allowed.includes(key)) fail(p, 'virtual-list 可用属性 ' + allowed.join(', '), 'UNKNOWN_ATTRIBUTE')
+      if (readLayoutAttrs(p, key, layout)) continue
+      if (key === 'id') {
+        id = p.value?.content ?? ''
+        if (!id.trim() || ids.has(id)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
+        ids.add(id)
+      } else if (key === ':items') {
+        const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+        itemsExpr = transpileExpr(ast)
+        if (!isListType(itemsExpr.type)) fail(p, 'virtual-list :items 必须是列表', 'UNSUPPORTED_SYNTAX')
+      } else if (key === 'row-height') {
+        const v = p.value?.content
+        if (p.type !== 6 || !Object.hasOwn(ROW_HEIGHT_MAP, v)) {
+          fail(p, 'row-height 仅支持 sm | md | lg | card', 'INVALID_TOKEN')
+        }
+        rowHeight = v
+      } else if (key === 'policy') {
+        const v = p.value?.content
+        if (p.type !== 6 || !['fixed', 'estimated'].includes(v)) {
+          fail(p, 'policy 仅支持 fixed | estimated', 'INVALID_TOKEN')
+        }
+        policy = v
+      }
+    }
+    if (!id) fail(vlNode, 'virtual-list 缺少静态 id', 'MISSING_BINDING')
+    if (!itemsExpr) fail(vlNode, 'virtual-list 缺少 :items', 'MISSING_BINDING')
+    if (!rowHeight) fail(vlNode, 'virtual-list 缺少 row-height', 'MISSING_BINDING')
+    const elemChildren = vlNode.children.filter(c => c.type === 1)
+    if (elemChildren.length !== 1) {
+      fail(vlNode, 'virtual-list 需要恰好 1 个带 v-for 的行模板子元素', 'UNSUPPORTED_SYNTAX')
+    }
+    const rowEl = elemChildren[0]
+    const vForProp = rowEl.props.find(p => p.rawName === 'v-for')
+    if (!vForProp?.exp?.content) fail(rowEl, 'virtual-list 行模板需要 v-for', 'MISSING_BINDING')
+    const m = vForProp.exp.content.trim().match(/^([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)$/)
+      || vForProp.exp.content.trim().match(/^\(\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\)\s+in\s+([A-Za-z_$][\w$]*)$/)
+    if (!m) fail(vForProp, 'v-for 仅支持 "item in list" 或 "(item, idx) in list"', 'UNSUPPORTED_SYNTAX')
+    const itemVar = m[1]
+    const idxVar = m.length === 4 ? m[2] : null
+    const elemType = listElemType(itemsExpr.type)
+    const rowScope = new Map([[itemVar, elemType]])
+    if (idxVar) rowScope.set(idxVar, 'int')
+
+    function lowerRowNode(rn) {
+      if (rn.tag === 'label') {
+        const textInfo = extractTextExpr(rn, rowScope)
+        return { kind: 'label', textCode: textInfo.code }
+      }
+      if (rn.tag === 'button') {
+        const textInfo = extractTextExpr(rn, rowScope)
+        const variantProp = rn.props.find(p => p.type === 6 && p.name === 'variant')
+        const clickProp = rn.props.find(p => p.rawName === '@click')
+        const actionCall = clickProp ? parseInlineCall(clickProp.exp.content.trim(), clickProp, rowScope) : null
+        return { kind: 'button', textCode: textInfo.code, variant: variantProp?.value?.content ?? 'secondary', actionCall }
+      }
+      if (rn.tag === 'tool-card') {
+        const binds = {}
+        const events = {}
+        for (const p of rn.props) {
+          const key = p.type === 6 ? p.name : p.rawName
+          if (key === 'v-for') continue
+          if (key.startsWith(':')) {
+            const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+            binds[key] = transpileExpr(ast, rowScope)
+          } else if (key.startsWith('@')) {
+            const call = parseInlineCall(p.exp.content.trim(), p, rowScope)
+            if (call) events[key] = call
+          }
+        }
+        return { kind: 'tool-card', binds, events }
+      }
+      if (rn.tag === 'div') {
+        const dirProp = rn.props.find(p => p.type === 6 && p.name === 'direction')
+        const direction = dirProp?.value?.content ?? 'row'
+        const kids = rn.children.filter(c => c.type === 1).map(lowerRowNode)
+        return { kind: 'div', direction, children: kids }
+      }
+      fail(rn, 'virtual-list 行模板暂不支持标签: ' + rn.tag, 'UNKNOWN_TAG')
+    }
+
+    const rowTemplate = lowerRowNode(rowEl)
+    const slot = nextSlot++
+    const vl = {
+      slot, id, itemsExpr, elemType, rowHeight, policy, layout, itemVar, idxVar: idxVar || '__rowIdx',
+      rowTemplate,
+      line: vlNode.loc.start.line, column: vlNode.loc.start.column,
+      path: [rootTag, ...groups, 'virtual-list#' + id].join(' > ')
+    }
+    virtualLists.push(vl)
+    return { kind: 'virtual-list', vl }
+  }
+
   function visit(parent, groups) {
-    if (!parent.children.some(n => n.type === 1)) fail(parent, '容器至少需要一个控件', 'EMPTY_GROUP')
+    const allowEmpty = parent.tag === 'slot'
+    if (!allowEmpty && !parent.children.some(n => n.type === 1)) {
+      fail(parent, '容器至少需要一个控件', 'EMPTY_GROUP')
+    }
     const out = []
     for (const node of parent.children) {
       if (node.type === 3) continue
       if (node.tag === 'div') {
-        const [prop] = node.props
-        if (node.props.length !== 1 || prop.type !== 6 || prop.name !== 'direction'
-            || !['row', 'column'].includes(prop.value?.content)) {
-          fail(prop ?? node, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+        let direction = null
+        let vIfCode = null
+        const layout = {}
+        const dAllowed = containerProps('div')
+        for (const p of node.props) {
+          const key = p.type === 6 ? p.name : p.rawName
+          if (!dAllowed.includes(key)) fail(p, 'div 可用属性 ' + dAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
+          if (readLayoutAttrs(p, key, layout)) continue
+          if (key === 'direction') {
+            if (p.type !== 6 || !['row', 'column'].includes(p.value?.content)) {
+              fail(p, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+            }
+            direction = p.value.content
+          } else if (key === 'v-if') {
+            if (!p.exp?.content?.trim()) fail(p, 'v-if 需要表达式', 'MISSING_BINDING')
+            const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+            vIfCode = toBooleanExpr(transpileExpr(ast))
+          }
         }
-        const direction = prop.value.content
+        if (!direction) fail(node, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
         const children = visit(node, [...groups, direction])
-        out.push({ kind: 'div', direction, children })
+        out.push({ kind: 'div', direction, children, layout, vIfCode, slot: vIfCode ? nextSlot++ : undefined })
+        continue
+      }
+      if (node.tag === 'surface') {
+        if (!schema.roots[rootTag].containers.includes('surface')) fail(node, '当前根节点不支持 surface', 'UNKNOWN_TAG')
+        const sAllowed = containerProps('surface')
+        let id = null
+        let variant = 'card'
+        let direction = 'column'
+        let vIfCode = null
+        const layout = {}
+        for (const p of node.props) {
+          const key = p.type === 6 ? p.name : p.rawName
+          if (!sAllowed.includes(key)) fail(p, 'surface 可用属性 ' + sAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
+          if (readLayoutAttrs(p, key, layout)) continue
+          if (key === 'id') {
+            id = p.value?.content ?? ''
+            if (!id.trim() || ids.has(id)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
+            ids.add(id)
+          } else if (key === 'variant') {
+            const v = p.value?.content
+            if (p.type !== 6 || !['panel', 'card', 'well', 'toolbar'].includes(v)) {
+              fail(p, 'variant 仅支持 panel | card | well | toolbar', 'INVALID_TOKEN')
+            }
+            variant = v
+          } else if (key === 'direction') {
+            const v = p.value?.content
+            if (p.type !== 6 || !['row', 'column'].includes(v)) {
+              fail(p, 'direction 仅支持 row | column', 'INVALID_TOKEN')
+            }
+            direction = v
+          } else if (key === 'v-if') {
+            if (!p.exp?.content?.trim()) fail(p, 'v-if 需要表达式', 'MISSING_BINDING')
+            const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+            vIfCode = toBooleanExpr(transpileExpr(ast))
+          }
+        }
+        const children = visit(node, [...groups, 'surface' + (id ? '#' + id : '')])
+        const slot = nextSlot++
+        const sf = {
+          slot, id, variant, direction, children, layout, vIfCode,
+          line: node.loc.start.line, column: node.loc.start.column,
+          path: [rootTag, ...groups, 'surface#' + (id ?? slot)].join(' > ')
+        }
+        surfaces.push(sf)
+        out.push({ kind: 'surface', sf, vIfCode, slot })
+        continue
+      }
+      if (node.tag === 'modal') {
+        if (!schema.roots[rootTag].containers.includes('modal')) fail(node, '当前根节点不支持 modal', 'UNKNOWN_TAG')
+        const mAllowed = containerProps('modal')
+        let id = null
+        let titleCode = '""'
+        let titleDynamic = false
+        let size = 'md'
+        let openExpr = null
+        let closeHandler = null
+        for (const p of node.props) {
+          const key = p.type === 6 ? p.name : p.rawName
+          if (!mAllowed.includes(key)) fail(p, 'modal 可用属性 ' + mAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
+          if (key === 'id') {
+            id = p.value?.content ?? ''
+            if (!id.trim() || ids.has(id)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
+            ids.add(id)
+          } else if (key === 'title') {
+            titleCode = javaString(p.value?.content ?? '')
+          } else if (key === ':title') {
+            const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+            titleCode = transpileExpr(ast).code
+            titleDynamic = true
+          } else if (key === 'size') {
+            const v = p.value?.content
+            if (p.type !== 6 || !['sm', 'md', 'lg'].includes(v)) {
+              fail(p, 'size 仅支持 sm | md | lg', 'INVALID_TOKEN')
+            }
+            size = v
+          } else if (key === ':open') {
+            const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+            openExpr = transpileExpr(ast)
+          } else if (key === '@close') {
+            const raw = p.exp?.content?.trim() ?? ''
+            const ast = parseExpr(raw, file, p.loc.start.line - 1, p.loc.start.column - 1)
+            if (ast.type === 'AssignmentExpression' && ast.operator === '='
+                && ast.left.type === 'Identifier' && refs.has(ast.left.name)) {
+              const rhs = transpileExpr(ast.right)
+              closeHandler = { kind: 'assign', refName: ast.left.name, rhsCode: rhs.code }
+            } else {
+              const call = parseInlineCall(raw, p, null)
+              if (!call) fail(p, '@close 仅支持 ref = expr 或具名函数调用', 'UNSUPPORTED_SYNTAX')
+              closeHandler = { kind: 'call', call }
+            }
+          }
+        }
+        if (!openExpr) fail(node, 'modal 缺少 :open', 'MISSING_BINDING')
+        if (!closeHandler) fail(node, 'modal 缺少 @close', 'MISSING_BINDING')
+        const children = visit(node, [...groups, 'modal' + (id ? '#' + id : '')])
+        const slot = nextSlot++
+        const mdl = {
+          slot, id, titleCode, titleDynamic, size, openExpr, closeHandler, children,
+          line: node.loc.start.line, column: node.loc.start.column,
+          path: [rootTag, ...groups, 'modal#' + (id ?? slot)].join(' > ')
+        }
+        modals.push(mdl)
+        out.push({ kind: 'modal', mdl })
+        continue
+      }
+      if (node.tag === 'virtual-list') {
+        if (!schema.roots[rootTag].containers.includes('virtual-list')) fail(node, '当前根节点不支持 virtual-list', 'UNKNOWN_TAG')
+        out.push(visitVirtualList(node, groups))
+        continue
+      }
+      if (node.tag === 'slot') {
+        if (!schema.roots[rootTag].containers.includes('slot')) fail(node, '当前根节点不支持 slot', 'UNKNOWN_TAG')
+        let slotName = 'default'
+        for (const p of node.props) {
+          const key = p.type === 6 ? p.name : p.rawName
+          if (key !== 'name' || p.type !== 6 || !p.value?.content?.trim()) {
+            fail(p, 'slot 仅支持静态 name="槽名"', 'UNKNOWN_ATTRIBUTE')
+          }
+          slotName = p.value.content.trim()
+        }
+        const children = node.children.some(c => c.type === 1) ? visit(node, [...groups, 'slot#' + slotName]) : []
+        const slot = nextSlot++
+        const sl = {
+          slot, slotName, children,
+          line: node.loc.start.line, column: node.loc.start.column,
+          path: [rootTag, ...groups, 'slot#' + slotName].join(' > ')
+        }
+        slotNodes.push(sl)
+        out.push({ kind: 'slot', sl })
         continue
       }
       if (node.tag === 'grid') {
@@ -793,20 +1132,27 @@ function compileToJava(text, file, pkgName, className) {
         fail(node, '可用标签 ' + Object.keys(allowedProps).join(', '), 'UNKNOWN_TAG')
       }
       const allowed = allowedProps[node.tag]
+      const ctrlSpec = schema.controls[node.tag]
       const seen = new Set()
       let id = null
       let role = null
       let variant = null
+      let modeAttr = null
+      let sizeAttr = null
       let modelRef = null
+      let valueExpr = null
+      let changeHandler = null
       let disabledExpr = null
       let actionCall = null
       let itemsExpr = null
       let selectedExpr = null
       let selectHandler = null
       let vIfCode = null
+      const layout = {}
       for (const p of node.props) {
         const key = p.type === 6 ? p.name : p.rawName
         if (!allowed.includes(key)) fail(p, '可用属性 ' + allowed.join(', '), 'UNKNOWN_ATTRIBUTE')
+        if (readLayoutAttrs(p, key, layout)) { seen.add(key); continue }
         if (key === 'id') {
           id = p.value?.content ?? ''
           if (!id.trim() || ids.has(id)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
@@ -817,8 +1163,23 @@ function compileToJava(text, file, pkgName, className) {
           }
           role = p.value.content
         } else if (key === 'variant') {
-          if (p.value?.content !== 'primary') fail(p, '仅支持 variant="primary"')
+          const allowedVariants = ctrlSpec.attrs.variant.enum
+          if (p.type !== 6 || !allowedVariants.includes(p.value?.content)) {
+            fail(p, '仅支持 variant=' + allowedVariants.map(v => '"' + v + '"').join(' / '), 'INVALID_TOKEN')
+          }
           variant = p.value.content
+        } else if (key === 'mode') {
+          const allowedModes = ctrlSpec.attrs.mode.enum
+          if (p.type !== 6 || !allowedModes.includes(p.value?.content)) {
+            fail(p, '仅支持 mode=' + allowedModes.map(v => '"' + v + '"').join(' / '), 'INVALID_TOKEN')
+          }
+          modeAttr = p.value.content
+        } else if (key === 'size') {
+          const allowedSizes = ctrlSpec.attrs.size.enum
+          if (p.type !== 6 || !allowedSizes.includes(p.value?.content)) {
+            fail(p, '仅支持 size=' + allowedSizes.map(v => '"' + v + '"').join(' / '), 'INVALID_TOKEN')
+          }
+          sizeAttr = p.value.content
         } else if (key === 'v-if') {
           if (!p.exp?.content?.trim()) fail(p, 'v-if 需要表达式', 'MISSING_BINDING')
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
@@ -826,13 +1187,19 @@ function compileToJava(text, file, pkgName, className) {
         } else if (key === 'v-model') {
           const name = p.exp?.content.trim()
           if (!name || !refs.has(name)) fail(p, 'v-model 需要直接声明的 const 变量并用 Vue ref 初始化', 'INVALID_MODEL')
-          const expected = schema.controls[node.tag].model.type
-          if (refs.get(name).type !== expected) {
-            fail(p, node.tag === 'input' ? '输入框需要字符串 ref' : '开关需要布尔 ref', 'MODEL_TYPE')
+          const expected = ctrlSpec.model.type
+          const actual = refs.get(name).type
+          const okType = expected === 'number' ? isNumericKind(actual) : actual === expected
+          if (!okType) {
+            const msg = expected === 'string' ? '输入框需要字符串 ref'
+              : expected === 'boolean' ? '开关或选择框需要布尔 ref' : '滑块需要数值 ref'
+            fail(p, msg, 'MODEL_TYPE')
           }
           modelRef = name
         } else if (key === ':value') {
           if (!p.exp?.content.trim()) fail(p, ':value 需要表达式')
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          valueExpr = transpileExpr(ast)
         } else if (key === ':disabled') {
           if (!p.exp?.content.trim()) fail(p, ':disabled 需要表达式')
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
@@ -876,22 +1243,39 @@ function compileToJava(text, file, pkgName, className) {
           const call = parseInlineCall(p.exp?.content?.trim() ?? '', p, null)
           if (!call) fail(p, 'AOT @click 当前仅支持具名函数调用: ' + (p.exp?.content ?? ''), 'UNSUPPORTED_SYNTAX')
           actionCall = call
-        } else if ((key === '@input' || key === '@change') && !p.exp?.content.trim()) {
-          fail(p, key + ' 需要表达式')
+        } else if (key === '@input' || key === '@change') {
+          const raw = p.exp?.content?.trim() ?? ''
+          if (!raw) fail(p, key + ' 需要表达式')
+          const evType = ctrlSpec.attrs[key].payload === 'number' ? 'float'
+            : ctrlSpec.attrs[key].payload === 'boolean' ? 'boolean' : 'string'
+          const ast = parseExpr(raw, file, p.loc.start.line - 1, p.loc.start.column - 1)
+          if (ast.type === 'AssignmentExpression' && ast.operator === '='
+              && ast.left.type === 'Identifier' && refs.has(ast.left.name)) {
+            const rhs = transpileExpr(ast.right, new Map([['$event', evType]]))
+            changeHandler = { kind: 'assign', refName: ast.left.name, rhsCode: rhs.code, evType }
+          } else if (ast.type === 'Identifier' && functions.some(f => f.name === ast.name)) {
+            const fn = functions.find(f => f.name === ast.name)
+            changeHandler = { kind: 'call', callName: fn.name, argsCode: fn.params.length ? 'val' : '', evType }
+          } else {
+            const call = parseInlineCall(raw, p, new Map([['$event', evType]]))
+            if (!call) fail(p, key + ' 仅支持 ref = $event 或具名函数调用', 'UNSUPPORTED_SYNTAX')
+            changeHandler = { kind: 'call', callName: call.name, argsCode: call.argsCode.replace(/\$event/g, 'val'), evType }
+          }
         }
         seen.add(key)
       }
-      if (seen.has('v-model') && seen.size > 1 + Number(seen.has('id'))) {
+      if (seen.has('v-model') && (seen.has(':value') || seen.has('@input') || seen.has('@change'))) {
         fail(node, 'v-model 与显式绑定不能混用', 'MODEL_CONFLICT')
       }
-      for (const key of allowed) {
-        if (seen.has('v-model')) break
-        if (key !== ':disabled' && key !== 'v-if' && /^[:@]/.test(key) && !seen.has(key)) {
+      for (const [key, attrSpec] of Object.entries(ctrlSpec.attrs)) {
+        if (attrSpec.roots && !attrSpec.roots.includes(rootTag)) continue
+        if (seen.has('v-model') && attrSpec.requiredWithoutModel) continue
+        if ((attrSpec.required || attrSpec.requiredWithoutModel) && !seen.has(key)) {
           fail(node, '缺少 ' + key, 'MISSING_BINDING')
         }
       }
       if (node.children.some(child => child.type === 1)
-          || (['input', 'toggle', 'tabs'].includes(node.tag) && node.children.length)) {
+          || (!ctrlSpec.allowChildren && node.children.length)) {
         fail(node, '控件不支持嵌套')
       }
 
@@ -904,13 +1288,18 @@ function compileToJava(text, file, pkgName, className) {
         id,
         role,
         variant,
+        modeAttr,
+        sizeAttr,
         modelRef,
+        valueExpr,
+        changeHandler,
         disabledExpr,
         actionCall,
         itemsExpr,
         selectedExpr,
         selectHandler,
         vIfCode,
+        layout,
         textCode: textInfo.code,
         textDynamic: textInfo.dynamic,
         line: node.loc.start.line,
@@ -924,16 +1313,33 @@ function compileToJava(text, file, pkgName, className) {
   }
 
   const layoutTree = visit(root, [])
-  const hasRootCond = layoutTree.some(n => n.kind === 'control' && n.item.vIfCode)
+  function isCondNode(n) {
+    return (n.kind === 'control' && !!n.item.vIfCode)
+      || ((n.kind === 'div' || n.kind === 'surface') && !!n.vIfCode)
+  }
+  function nodeVisSlot(n) {
+    return n.kind === 'control' ? n.item.slot : n.slot
+  }
+  const hasRootCond = layoutTree.some(isCondNode)
   const condDivs = []
   function markCondDivs(nodes) {
     for (const n of nodes) {
       if (n.kind === 'div') {
-        if (n.children.some(ch => ch.kind === 'control' && ch.item.vIfCode)) {
+        if (n.children.some(isCondNode)) {
           n.condSlot = nextSlot++
           condDivs.push(n)
         }
         markCondDivs(n.children)
+      } else if (n.kind === 'surface') {
+        if (n.sf.children.some(isCondNode)) {
+          n.sf.condSlot = nextSlot++
+          condDivs.push(n.sf)
+        }
+        markCondDivs(n.sf.children)
+      } else if (n.kind === 'modal') {
+        markCondDivs(n.mdl.children)
+      } else if (n.kind === 'slot') {
+        markCondDivs(n.sl.children)
       }
     }
   }
@@ -944,6 +1350,18 @@ function compileToJava(text, file, pkgName, className) {
   const hasToggle = controls.some(c => c.tag === 'toggle')
   const hasInput = controls.some(c => c.tag === 'input')
   const hasButton = controls.some(c => c.tag === 'button')
+  const hasSlider = controls.some(c => c.tag === 'slider')
+  const hasChoice = controls.some(c => c.tag === 'choice')
+  const hasDropdown = controls.some(c => c.tag === 'dropdown')
+  const hasSurface = surfaces.length > 0
+  const hasModal = modals.length > 0
+  const hasVirtualList = virtualLists.length > 0
+  const hasSlot = slotNodes.length > 0
+  const hasVLCard = virtualLists.some(vl => containsRowKind(vl.rowTemplate, 'tool-card'))
+  const hasVLButton = virtualLists.some(vl => containsRowKind(vl.rowTemplate, 'button'))
+  function containsRowKind(node, kind) {
+    return node.kind === kind || (node.children && node.children.some(ch => containsRowKind(ch, kind)))
+  }
 
   const imports = new Set([
     'dev.hiore.components.ComponentContext',
@@ -968,8 +1386,9 @@ function compileToJava(text, file, pkgName, className) {
     'java.util.Objects'
   ])
   if (usesLocale) imports.add('java.util.Locale')
+  if (usesInsets) imports.add('dev.hiore.core.geom.Insets')
   if (isHub) imports.add('dev.hiore.api.FitPolicy')
-  if (hasButton) {
+  if (hasButton || hasVLButton) {
     imports.add('dev.hiore.components.ControlSize')
     imports.add('dev.hiore.components.OreButton')
     imports.add('dev.hiore.theme.ButtonVariant')
@@ -979,10 +1398,42 @@ function compileToJava(text, file, pkgName, className) {
     imports.add('dev.hiore.components.OreTextField')
   }
   if (hasToggle) imports.add('dev.hiore.components.OreToggle')
+  if (hasSlider) {
+    imports.add('dev.hiore.components.OreSlider')
+    imports.add('dev.hiore.components.SliderMode')
+  }
+  if (hasChoice) {
+    imports.add('dev.hiore.components.ChoiceMode')
+    imports.add('dev.hiore.components.OreChoiceBox')
+  }
+  if (hasDropdown) {
+    imports.add('dev.hiore.components.DropdownSize')
+    imports.add('dev.hiore.components.OreDropdown')
+    imports.add('dev.hiore.components.platform.IText')
+  }
   if (hasTabs) {
     imports.add('dev.hiore.components.OreTabs')
     imports.add('dev.hiore.components.Orientation')
     imports.add('dev.hiore.components.platform.IText')
+  }
+  if (hasSurface) {
+    imports.add('dev.hiore.components.OreSurface')
+    imports.add('dev.hiore.components.SurfaceVariant')
+  }
+  if (hasModal) {
+    imports.add('dev.hiore.components.OreModal')
+    imports.add('dev.hiore.components.OverlayManager')
+  }
+  if (hasVirtualList) {
+    imports.add('dev.hiore.components.OreVirtualList')
+    imports.add('dev.hiore.components.RowHeightPolicy')
+    imports.add('java.util.Objects')
+  }
+  if (hasSlot) {
+    imports.add('java.util.HashMap')
+  }
+  if (hasVLCard) {
+    imports.add('dev.hiore.components.OreToolCard')
   }
   if (hasGrid) {
     imports.add('dev.hiore.components.OreScrollPane')
@@ -1037,16 +1488,33 @@ function compileToJava(text, file, pkgName, className) {
   }
   lines.push('    private ComponentContext context;')
   lines.push('    private ComponentTree activeTree;')
+  if (hasSlot) {
+    lines.push('    private final Map<String, IWidgetFactory<? extends OreWidget>> slots = new HashMap<>();')
+  }
   for (const c of controls) {
     const cls = c.tag === 'label' ? 'OreLabel'
       : c.tag === 'input' ? 'OreTextField'
       : c.tag === 'toggle' ? 'OreToggle'
+      : c.tag === 'slider' ? 'OreSlider'
+      : c.tag === 'choice' ? 'OreChoiceBox'
+      : c.tag === 'dropdown' ? 'OreDropdown'
       : c.tag === 'tabs' ? 'OreTabs'
       : 'OreButton'
     lines.push('    private ' + cls + ' w' + c.slot + ';')
     if (c.tag === 'label' || c.tag === 'button' || c.tag === 'input') {
       lines.push('    private String lastText' + c.slot + ' = "";')
     }
+  }
+  for (const sf of surfaces) {
+    lines.push('    private OreSurface sf' + sf.slot + ';')
+  }
+  for (const mdl of modals) {
+    lines.push('    private OreModal modal' + mdl.slot + ';')
+    lines.push('    private boolean lastOpen' + mdl.slot + ';')
+  }
+  for (const vl of virtualLists) {
+    lines.push('    private OreVirtualList<' + javaTypeOf(vl.elemType) + '> vl' + vl.slot + ';')
+    lines.push('    private List<' + javaTypeOf(vl.elemType) + '> lastItems' + vl.slot + ' = List.of();')
   }
   for (const g of grids) {
     lines.push('    private OreScrollPane scroll' + g.slot + ';')
@@ -1077,6 +1545,16 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('    private boolean lastVis' + c.slot + ';')
     }
   }
+  for (const dNode of condDivs) {
+    if (dNode.vIfCode) {
+      lines.push('    private boolean lastVis' + dNode.slot + ';')
+    }
+  }
+  for (const n of layoutTree) {
+    if ((n.kind === 'div' || n.kind === 'surface') && n.vIfCode && !condDivs.includes(n) && !condDivs.includes(n.sf)) {
+      lines.push('    private boolean lastVis' + nodeVisSlot(n) + ';')
+    }
+  }
   lines.push('    private final List<OreWidget> widgets = new ArrayList<>(' + controls.length + ');')
   lines.push('    private final Map<OreWidget, SourceMeta> meta = new IdentityHashMap<>();')
   lines.push('    private final Map<OreWidget, String> rawTexts = new IdentityHashMap<>();')
@@ -1094,6 +1572,13 @@ function compileToJava(text, file, pkgName, className) {
   lines.push('    }')
   lines.push('')
 
+  if (hasSlot) {
+    lines.push('    public ' + className + ' slot(String name, IWidgetFactory<? extends OreWidget> factory) {')
+    lines.push('        this.slots.put(name, factory);')
+    lines.push('        return this;')
+    lines.push('    }')
+    lines.push('')
+  }
   lines.push('    public OreTheme theme() {')
   lines.push('        return ' + themeExpr(theme) + ';')
   lines.push('    }')
@@ -1178,10 +1663,26 @@ function compileToJava(text, file, pkgName, className) {
           + node.children.map(ch => emitNodeExpr(ch, node.direction === 'row')).join(', ')
           + '))'
       }
-      return 'buildGroup' + (node.direction === 'row' ? 'Row' : 'Column')
+      const baseExpr = 'buildGroup' + (node.direction === 'row' ? 'Row' : 'Column')
         + '(ctx, ' + inRow + ', ' + fRole + ', List.of('
         + node.children.map(ch => emitNodeExpr(ch, node.direction === 'row')).join(', ')
         + '))'
+      if (node.layout && Object.keys(node.layout).length > 0) {
+        return 'buildStyledDiv' + (node.slot ?? nextSlot++) + '(ctx, ' + baseExpr + ')'
+      }
+      return baseExpr
+    }
+    if (node.kind === 'surface') {
+      return 'buildSurface' + node.sf.slot + '(ctx, ' + inRow + ')'
+    }
+    if (node.kind === 'modal') {
+      return 'buildModal' + node.mdl.slot + '(ctx)'
+    }
+    if (node.kind === 'virtual-list') {
+      return 'buildVirtualList' + node.vl.slot + '(ctx)'
+    }
+    if (node.kind === 'slot') {
+      return 'buildSlot' + node.sl.slot + '(ctx)'
     }
     if (node.kind === 'grid') {
       return 'buildGrid' + node.grid.slot + '(ctx)'
@@ -1189,12 +1690,18 @@ function compileToJava(text, file, pkgName, className) {
     return 'buildControl' + node.item.slot + '(ctx, ' + inRow + ')'
   }
 
-  const needsRow = layoutTree.some(hasDivDir('row'))
-  const needsCol = layoutTree.some(hasDivDir('column'))
   function hasDivDir(dir) {
-    const check = n => n.kind === 'div' && (n.direction === dir || n.children.some(check))
+    const check = n => {
+      if (n.kind === 'div') return n.direction === dir || n.children.some(check)
+      if (n.kind === 'surface') return n.sf.children.some(check)
+      if (n.kind === 'modal') return n.mdl.children.some(check)
+      if (n.kind === 'slot') return n.sl.children.some(check)
+      return false
+    }
     return check
   }
+  const needsRow = layoutTree.some(hasDivDir('row'))
+  const needsCol = layoutTree.some(hasDivDir('column'))
 
   if (needsRow) {
     lines.push('    private OreLayoutGroup buildGroupRow(ComponentContext ctx, boolean inRow, String firstRole, List<OreWidget> children) {')
@@ -1220,6 +1727,162 @@ function compileToJava(text, file, pkgName, className) {
     lines.push('')
   }
 
+  // Emit container layout helpers for styled divs, surfaces, modals, virtual lists, and slots.
+  const styledDivs = []
+  function collectStyledDivs(nodes) {
+    for (const n of nodes) {
+      if (n.kind === 'div') {
+        if (n.layout && Object.keys(n.layout).length > 0 && n.condSlot === undefined) {
+          if (n.slot === undefined) n.slot = nextSlot++
+          styledDivs.push(n)
+        }
+        collectStyledDivs(n.children)
+      } else if (n.kind === 'surface') {
+        collectStyledDivs(n.sf.children)
+      } else if (n.kind === 'modal') {
+        collectStyledDivs(n.mdl.children)
+      } else if (n.kind === 'slot') {
+        collectStyledDivs(n.sl.children)
+      }
+    }
+  }
+  collectStyledDivs(layoutTree)
+  for (const dNode of styledDivs) {
+    lines.push('    private OreLayoutGroup buildStyledDiv' + dNode.slot + '(ComponentContext ctx, OreLayoutGroup group) {')
+    emitLayoutStmts(lines, 'group', dNode.layout, '        ', true)
+    lines.push('        return group;')
+    lines.push('    }')
+    lines.push('')
+  }
+
+  for (const sf of surfaces) {
+    const vEnum = 'SurfaceVariant.' + sf.variant.toUpperCase()
+    const dEnum = 'LayoutStyle.Direction.' + (sf.direction === 'row' ? 'ROW' : 'COLUMN')
+    lines.push('    private OreWidget buildSurface' + sf.slot + '(ComponentContext ctx, boolean inRow) {')
+    lines.push('        OreSurface surface = new OreSurface(ctx, ' + vEnum + ');')
+    lines.push('        surface.style().direction(' + dEnum + ').gap(Space.SM.value());')
+    if (sf.layout && Object.keys(sf.layout).length > 0) {
+      if (sf.layout.gap) lines.push('        surface.style().gap(' + SPACE_MAP[sf.layout.gap] + '.value());')
+      emitLayoutStmts(lines, 'surface', sf.layout, '        ', false)
+    }
+    lines.push('        if (inRow && surface.style().flexGrow() == 0f) surface.style().flexGrow(1);')
+    lines.push('        this.sf' + sf.slot + ' = surface;')
+    if (sf.condSlot !== undefined) {
+      lines.push('        this.condGroup' + sf.condSlot + ' = new OreLayoutGroup(ctx, ' + dEnum + ').gap(' + (sf.layout?.gap ? SPACE_MAP[sf.layout.gap] : 'Space.SM') + ');')
+      lines.push('        this.condSlots' + sf.condSlot + '.clear();')
+      for (const ch of sf.children) {
+        lines.push('        this.condSlots' + sf.condSlot + '.add(' + emitNodeExpr(ch, sf.direction === 'row') + ');')
+      }
+      lines.push('        surface.addChild(this.condGroup' + sf.condSlot + ');')
+    } else {
+      for (const ch of sf.children) {
+        lines.push('        surface.addChild(' + emitNodeExpr(ch, sf.direction === 'row') + ');')
+      }
+    }
+    lines.push('        return surface;')
+    lines.push('    }')
+    lines.push('')
+  }
+
+  for (const mdl of modals) {
+    const wTok = mdl.size === 'sm' ? 'SizeToken.MODAL_W_SM'
+      : mdl.size === 'lg' ? 'SizeToken.SCENE_WIDE' : 'SizeToken.MODAL_W_MD'
+    const hTok = mdl.size === 'sm' ? 'SizeToken.SCROLL_HEIGHT'
+      : mdl.size === 'lg' ? 'SizeToken.HUB_HEIGHT' : 'SizeToken.TAB_STRIP_WIDTH'
+    lines.push('    private OreWidget buildModal' + mdl.slot + '(ComponentContext ctx) {')
+    lines.push('        OreLayoutGroup body = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.SM).padding(Space.SM);')
+    for (const ch of mdl.children) {
+      lines.push('        body.addChild(' + emitNodeExpr(ch, false) + ');')
+    }
+    lines.push('        this.modal' + mdl.slot + ' = new OreModal(ctx, new LiteralText(' + mdl.titleCode + '), body, ' + wTok + '.value(), ' + hTok + '.value());')
+    lines.push('        this.modal' + mdl.slot + '.setOnClose(() -> {')
+    if (mdl.closeHandler.kind === 'assign') {
+      lines.push('            this.' + mdl.closeHandler.refName + ' = ' + mdl.closeHandler.rhsCode + ';')
+      lines.push('            syncBindings();')
+    } else {
+      lines.push('            ' + mdl.closeHandler.call.name + '(' + mdl.closeHandler.call.argsCode + ');')
+    }
+    lines.push('        });')
+    lines.push('        this.lastOpen' + mdl.slot + ' = false;')
+    lines.push('        return this.modal' + mdl.slot + ';')
+    lines.push('    }')
+    lines.push('')
+  }
+
+  function emitVLRowNode(rn, ctxVar, indent) {
+    if (rn.kind === 'label') {
+      return 'new OreLabel(' + ctxVar + ', new LiteralText(' + rn.textCode + '), TypeRole.LABEL, LabelOverflow.ELLIPSIS, SizeToken.TOOL_WIDTH.value())'
+    }
+    if (rn.kind === 'button') {
+      const vExpr = rn.variant === 'primary' ? 'ButtonVariant.PRIMARY'
+        : rn.variant === 'danger' ? 'ButtonVariant.DANGER'
+        : rn.variant === 'ghost' ? 'ButtonVariant.GHOST' : 'ButtonVariant.SECONDARY'
+      const body = rn.actionCall ? '() -> { flushInputs(); ' + rn.actionCall.name + '(' + rn.actionCall.argsCode + '); }' : '() -> {}'
+      return 'new OreButton(' + ctxVar + ', ' + vExpr + ', ControlSize.SM, new LiteralText(' + rn.textCode + '), ' + body + ')'
+    }
+    if (rn.kind === 'tool-card') {
+      const evOpen = rn.events['@open'] ? '() -> { flushInputs(); ' + rn.events['@open'].name + '(' + rn.events['@open'].argsCode + '); }' : 'null'
+      const evToggle = rn.events['@toggle'] ? '() -> { flushInputs(); ' + rn.events['@toggle'].name + '(' + rn.events['@toggle'].argsCode + '); }' : 'null'
+      return 'new OreToolCard(' + ctxVar + ', ' + rn.binds[':id'].code + ', new LiteralText(' + rn.binds[':name'].code + '), new LiteralText(' + rn.binds[':detail'].code + '), null, ' + rn.binds[':can-open'].code + ', ' + evOpen + ', ' + evToggle + ')'
+    }
+    if (rn.kind === 'div') {
+      const dir = rn.direction === 'row' ? 'ROW' : 'COLUMN'
+      return 'new OreLayoutGroup(' + ctxVar + ', LayoutStyle.Direction.' + dir + ').gap(Space.SM)'
+    }
+    return 'new OreLayoutGroup(' + ctxVar + ', LayoutStyle.Direction.ROW)'
+  }
+
+  for (const vl of virtualLists) {
+    const policyEnum = vl.policy === 'estimated' ? 'RowHeightPolicy.ESTIMATED' : 'RowHeightPolicy.FIXED'
+    const rhTok = ROW_HEIGHT_MAP[vl.rowHeight]
+    const elemJava = javaTypeOf(vl.elemType)
+    lines.push('    private OreWidget buildVirtualList' + vl.slot + '(ComponentContext ctx) {')
+    lines.push('        List<' + elemJava + '> initial = List.copyOf(' + vl.itemsExpr.code + ');')
+    lines.push('        this.lastItems' + vl.slot + ' = initial;')
+    lines.push('        this.vl' + vl.slot + ' = new OreVirtualList<' + elemJava + '>(ctx, ' + policyEnum + ', ' + rhTok + '.value(), initial, (rowCtx, ' + vl.itemVar + ') -> {')
+    if (vl.rowTemplate.kind === 'div') {
+      const dir = vl.rowTemplate.direction === 'row' ? 'ROW' : 'COLUMN'
+      lines.push('            OreLayoutGroup row = new OreLayoutGroup(rowCtx, LayoutStyle.Direction.' + dir + ').gap(Space.SM);')
+      for (const ch of vl.rowTemplate.children) {
+        lines.push('            row.addChild(' + emitVLRowNode(ch, 'rowCtx', '            ') + ');')
+      }
+      lines.push('            return row;')
+    } else if (vl.rowTemplate.kind === 'label') {
+      lines.push('            OreLayoutGroup row = new OreLayoutGroup(rowCtx, LayoutStyle.Direction.ROW).padding(Space.XS);')
+      lines.push('            row.style().alignItems(LayoutStyle.Align.CENTER);')
+      lines.push('            row.addChild(' + emitVLRowNode(vl.rowTemplate, 'rowCtx', '            ') + ');')
+      lines.push('            return row;')
+    } else {
+      lines.push('            return ' + emitVLRowNode(vl.rowTemplate, 'rowCtx', '            ') + ';')
+    }
+    lines.push('        });')
+    lines.push('        this.vl' + vl.slot + '.style().height(SizeToken.SCROLL_HEIGHT.value()).flexGrow(1);')
+    emitLayoutStmts(lines, 'this.vl' + vl.slot, vl.layout, '        ', false)
+    lines.push('        return this.vl' + vl.slot + ';')
+    lines.push('    }')
+    lines.push('')
+  }
+
+  for (const sl of slotNodes) {
+    lines.push('    private OreWidget buildSlot' + sl.slot + '(ComponentContext ctx) {')
+    lines.push('        IWidgetFactory<? extends OreWidget> factory = this.slots.get(' + javaString(sl.slotName) + ');')
+    lines.push('        if (factory != null) {')
+    lines.push('            OreWidget provided = factory.create(ctx);')
+    lines.push('            if (provided != null) return provided;')
+    lines.push('        }')
+    if (sl.children.length === 1) {
+      lines.push('        return ' + emitNodeExpr(sl.children[0], false) + ';')
+    } else {
+      lines.push('        OreLayoutGroup fallback = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.SM);')
+      for (const ch of sl.children) {
+        lines.push('        fallback.addChild(' + emitNodeExpr(ch, false) + ');')
+      }
+      lines.push('        return fallback;')
+    }
+    lines.push('    }')
+    lines.push('')
+  }
+
   for (const dNode of condDivs) {
     const dir = dNode.direction === 'row' ? 'ROW' : 'COLUMN'
     lines.push('    private OreLayoutGroup buildCondGroup' + dNode.condSlot + '(ComponentContext ctx, boolean inRow, String firstRole, String dirName, List<OreWidget> children) {')
@@ -1230,6 +1893,7 @@ function compileToJava(text, file, pkgName, className) {
     } else {
       lines.push('        if (inRow) group.style().flexGrow(1);')
     }
+    emitLayoutStmts(lines, 'group', dNode.layout, '        ', true)
     lines.push('        this.condGroup' + dNode.condSlot + ' = group;')
     lines.push('        this.condSlots' + dNode.condSlot + '.clear();')
     lines.push('        this.condSlots' + dNode.condSlot + '.addAll(children);')
@@ -1241,10 +1905,23 @@ function compileToJava(text, file, pkgName, className) {
   if (hasConditionals) {
     lines.push('    private void syncConditionals(boolean force) {')
     lines.push('        boolean changed = force;')
+    const emittedVis = new Set()
+    function emitVisCheck(slotNum, code) {
+      if (emittedVis.has(slotNum)) return
+      emittedVis.add(slotNum)
+      lines.push('        boolean vis' + slotNum + ' = ' + code + ';')
+      lines.push('        if (vis' + slotNum + ' != this.lastVis' + slotNum + ') { changed = true; this.lastVis' + slotNum + ' = vis' + slotNum + '; }')
+    }
     for (const c of controls) {
-      if (c.vIfCode) {
-        lines.push('        boolean vis' + c.slot + ' = ' + c.vIfCode + ';')
-        lines.push('        if (vis' + c.slot + ' != this.lastVis' + c.slot + ') { changed = true; this.lastVis' + c.slot + ' = vis' + c.slot + '; }')
+      if (c.vIfCode) emitVisCheck(c.slot, c.vIfCode)
+    }
+    for (const n of layoutTree) {
+      if ((n.kind === 'div' || n.kind === 'surface') && n.vIfCode) emitVisCheck(nodeVisSlot(n), n.vIfCode)
+    }
+    for (const dNode of condDivs) {
+      if (dNode.vIfCode) emitVisCheck(dNode.slot, dNode.vIfCode)
+      for (const ch of dNode.children || []) {
+        if ((ch.kind === 'div' || ch.kind === 'surface') && ch.vIfCode) emitVisCheck(nodeVisSlot(ch), ch.vIfCode)
       }
     }
     lines.push('        if (!changed) return;')
@@ -1252,8 +1929,8 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('        if (this.rootBody != null) {')
       lines.push('            for (OreWidget existing : List.copyOf(this.rootBody.children())) this.rootBody.removeChild(existing);')
       layoutTree.forEach((n, idx) => {
-        if (n.kind === 'control' && n.item.vIfCode) {
-          lines.push('            if (vis' + n.item.slot + ') this.rootBody.addChild(this.rootSlots.get(' + idx + '));')
+        if (isCondNode(n)) {
+          lines.push('            if (vis' + nodeVisSlot(n) + ') this.rootBody.addChild(this.rootSlots.get(' + idx + '));')
         } else {
           lines.push('            this.rootBody.addChild(this.rootSlots.get(' + idx + '));')
         }
@@ -1265,8 +1942,8 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('        if (this.condGroup' + dNode.condSlot + ' != null) {')
       lines.push('            for (OreWidget existing : List.copyOf(this.condGroup' + dNode.condSlot + '.children())) this.condGroup' + dNode.condSlot + '.removeChild(existing);')
       dNode.children.forEach((n, idx) => {
-        if (n.kind === 'control' && n.item.vIfCode) {
-          lines.push('            if (vis' + n.item.slot + ') this.condGroup' + dNode.condSlot + '.addChild(this.condSlots' + dNode.condSlot + '.get(' + idx + '));')
+        if (isCondNode(n)) {
+          lines.push('            if (vis' + nodeVisSlot(n) + ') this.condGroup' + dNode.condSlot + '.addChild(this.condSlots' + dNode.condSlot + '.get(' + idx + '));')
         } else {
           lines.push('            this.condGroup' + dNode.condSlot + '.addChild(this.condSlots' + dNode.condSlot + '.get(' + idx + '));')
         }
@@ -1339,11 +2016,105 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('        return this.w' + c.slot + ';')
     } else if (c.tag === 'toggle') {
       lines.push('        this.w' + c.slot + ' = new OreToggle(ctx);')
-      lines.push('        this.w' + c.slot + '.setOn(this.' + c.modelRef + ');')
-      lines.push('        this.w' + c.slot + '.setOnChanged(on -> {')
-      lines.push('            this.' + c.modelRef + ' = on;')
-      lines.push('            syncBindings();')
+      if (c.modelRef) {
+        lines.push('        this.w' + c.slot + '.setOn(this.' + c.modelRef + ');')
+        lines.push('        this.w' + c.slot + '.setOnChanged(on -> {')
+        lines.push('            this.' + c.modelRef + ' = on;')
+        lines.push('            syncBindings();')
+        lines.push('        });')
+      } else {
+        lines.push('        this.w' + c.slot + '.setOn(' + toBooleanExpr(c.valueExpr) + ');')
+        lines.push('        this.w' + c.slot + '.setOnChanged(val -> {')
+        lines.push('            flushInputs();')
+        if (c.changeHandler.kind === 'assign') {
+          lines.push('            this.' + c.changeHandler.refName + ' = ' + c.changeHandler.rhsCode.replace(/\$event/g, 'val') + ';')
+          lines.push('            syncBindings();')
+        } else {
+          lines.push('            ' + c.changeHandler.callName + '(' + c.changeHandler.argsCode + ');')
+        }
+        lines.push('        });')
+      }
+      if (c.disabledExpr) {
+        lines.push('        this.w' + c.slot + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
+      }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'slider') {
+      const modeExpr = c.modeAttr === 'discrete' ? 'SliderMode.DISCRETE_TICKS' : 'SliderMode.CONTINUOUS'
+      lines.push('        this.w' + c.slot + ' = new OreSlider(ctx, ' + modeExpr + ');')
+      const initVal = c.modelRef ? 'this.' + c.modelRef : c.valueExpr.code
+      const initKind = c.modelRef ? refs.get(c.modelRef).type : c.valueExpr.type
+      const toFloat = expr => initKind === 'float' ? expr : '(float) (' + expr + ')'
+      lines.push('        this.w' + c.slot + '.setValue(' + toFloat(initVal) + ');')
+      lines.push('        this.w' + c.slot + '.setOnChanged(val -> {')
+      lines.push('            flushInputs();')
+      if (c.modelRef) {
+        const refKind = refs.get(c.modelRef).type
+        const cast = refKind === 'int' ? 'Math.round(val)' : refKind === 'double' ? '(double) val' : 'val'
+        lines.push('            this.' + c.modelRef + ' = ' + cast + ';')
+        lines.push('            syncBindings();')
+      } else if (c.changeHandler.kind === 'assign') {
+        lines.push('            this.' + c.changeHandler.refName + ' = ' + c.changeHandler.rhsCode.replace(/\$event/g, 'val') + ';')
+        lines.push('            syncBindings();')
+      } else {
+        lines.push('            ' + c.changeHandler.callName + '(' + c.changeHandler.argsCode + ');')
+      }
       lines.push('        });')
+      if (c.disabledExpr) {
+        lines.push('        this.w' + c.slot + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
+      }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'choice') {
+      const modeExpr = c.modeAttr === 'radio' ? 'ChoiceMode.RADIO_SINGLE' : 'ChoiceMode.CHECKBOX_MULTI'
+      lines.push('        this.w' + c.slot + ' = new OreChoiceBox(ctx, ' + modeExpr + ');')
+      const initVal = c.modelRef ? 'this.' + c.modelRef : toBooleanExpr(c.valueExpr)
+      lines.push('        this.w' + c.slot + '.setSelected(' + initVal + ');')
+      lines.push('        this.w' + c.slot + '.setOnChanged(val -> {')
+      lines.push('            flushInputs();')
+      if (c.modelRef) {
+        lines.push('            this.' + c.modelRef + ' = val;')
+        lines.push('            syncBindings();')
+      } else if (c.changeHandler.kind === 'assign') {
+        lines.push('            this.' + c.changeHandler.refName + ' = ' + c.changeHandler.rhsCode.replace(/\$event/g, 'val') + ';')
+        lines.push('            syncBindings();')
+      } else {
+        lines.push('            ' + c.changeHandler.callName + '(' + c.changeHandler.argsCode + ');')
+      }
+      lines.push('        });')
+      if (c.disabledExpr) {
+        lines.push('        this.w' + c.slot + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
+      }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'dropdown') {
+      const sizeExpr = c.sizeAttr === 'compact' ? 'DropdownSize.COMPACT'
+        : c.sizeAttr === 'full' ? 'DropdownSize.FULL_WIDTH' : 'DropdownSize.STANDARD'
+      lines.push('        List<String> items = ' + c.itemsExpr.code + ';')
+      lines.push('        List<IText> labels = new ArrayList<>(items.size());')
+      lines.push('        for (String item : items) labels.add(new LiteralText(item));')
+      lines.push('        this.w' + c.slot + ' = new OreDropdown(ctx, ' + sizeExpr + ', labels);')
+      lines.push('        int sel = ' + c.selectedExpr.code + ';')
+      lines.push('        if (sel >= 0 && sel < labels.size()) this.w' + c.slot + '.select(sel);')
+      lines.push('        this.w' + c.slot + '.setOnSelect(idx -> {')
+      lines.push('            flushInputs();')
+      if (c.selectHandler.kind === 'assign') {
+        lines.push('            this.' + c.selectHandler.refName + ' = ' + c.selectHandler.rhsCode.replace(/\$event/g, 'idx') + ';')
+        lines.push('            syncBindings();')
+      } else {
+        lines.push('            ' + c.selectHandler.callName + '(' + c.selectHandler.argsCode + ');')
+      }
+      lines.push('        });')
+      if (c.disabledExpr) {
+        lines.push('        this.w' + c.slot + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
+      }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
       lines.push('        return this.w' + c.slot + ';')
@@ -1369,7 +2140,10 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
       lines.push('        return this.w' + c.slot + ';')
     } else if (c.tag === 'button') {
-      const variantExpr = c.variant === 'primary' ? 'ButtonVariant.PRIMARY' : 'ButtonVariant.SECONDARY'
+      const variantExpr = c.variant === 'primary' ? 'ButtonVariant.PRIMARY'
+        : c.variant === 'danger' ? 'ButtonVariant.DANGER'
+        : c.variant === 'ghost' ? 'ButtonVariant.GHOST'
+        : 'ButtonVariant.SECONDARY'
       lines.push('        String initText = ' + c.textCode + ';')
       lines.push('        this.lastText' + c.slot + ' = initText;')
       lines.push('        this.w' + c.slot + ' = new OreButton(ctx, ' + variantExpr
@@ -1385,6 +2159,7 @@ function compileToJava(text, file, pkgName, className) {
       } else {
         lines.push('        if (inRow) this.w' + c.slot + '.style().flexGrow(1);')
       }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.rawTexts.put(this.w' + c.slot + ', initText);')
       lines.push('        this.roles.put(this.w' + c.slot + ', TypeRole.LABEL);')
@@ -1426,6 +2201,40 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('        if (this.w' + c.slot + ' != null && this.w' + c.slot + '.isOn() != this.' + c.modelRef + ') {')
       lines.push('            this.w' + c.slot + '.setOn(this.' + c.modelRef + ');')
       lines.push('        }')
+    } else if (c.tag === 'slider') {
+      const valExpr = c.modelRef ? 'this.' + c.modelRef : c.valueExpr.code
+      const valKind = c.modelRef ? refs.get(c.modelRef).type : c.valueExpr.type
+      const valFloat = valKind === 'float' ? valExpr : '(float) (' + valExpr + ')'
+      lines.push('        if (this.w' + c.slot + ' != null && Math.abs(this.w' + c.slot + '.value() - ' + valFloat + ') > 0.0001f) {')
+      lines.push('            this.w' + c.slot + '.setValue(' + valFloat + ');')
+      lines.push('        }')
+      if (c.disabledExpr) {
+        lines.push('        if (this.w' + c.slot + ' != null) {')
+        lines.push('            boolean active = !(' + toBooleanExpr(c.disabledExpr) + ');')
+        lines.push('            if (this.w' + c.slot + '.isEnabled() != active) this.w' + c.slot + '.setEnabled(active);')
+        lines.push('        }')
+      }
+    } else if (c.tag === 'choice') {
+      const valExpr = c.modelRef ? 'this.' + c.modelRef : toBooleanExpr(c.valueExpr)
+      lines.push('        if (this.w' + c.slot + ' != null && this.w' + c.slot + '.isSelected() != (' + valExpr + ')) {')
+      lines.push('            this.w' + c.slot + '.setSelected(' + valExpr + ');')
+      lines.push('        }')
+      if (c.disabledExpr) {
+        lines.push('        if (this.w' + c.slot + ' != null) {')
+        lines.push('            boolean active = !(' + toBooleanExpr(c.disabledExpr) + ');')
+        lines.push('            if (this.w' + c.slot + '.isEnabled() != active) this.w' + c.slot + '.setEnabled(active);')
+        lines.push('        }')
+      }
+    } else if (c.tag === 'dropdown') {
+      lines.push('        if (this.w' + c.slot + ' != null && this.w' + c.slot + '.selected() != ' + c.selectedExpr.code + ') {')
+      lines.push('            this.w' + c.slot + '.select(' + c.selectedExpr.code + ');')
+      lines.push('        }')
+      if (c.disabledExpr) {
+        lines.push('        if (this.w' + c.slot + ' != null) {')
+        lines.push('            boolean active = !(' + toBooleanExpr(c.disabledExpr) + ');')
+        lines.push('            if (this.w' + c.slot + '.isEnabled() != active) this.w' + c.slot + '.setEnabled(active);')
+        lines.push('        }')
+      }
     } else if (c.tag === 'tabs') {
       lines.push('        if (this.w' + c.slot + ' != null && this.w' + c.slot + '.selected() != ' + c.selectedExpr.code + ') {')
       lines.push('            this.w' + c.slot + '.select(' + c.selectedExpr.code + ');')
@@ -1463,6 +2272,30 @@ function compileToJava(text, file, pkgName, className) {
       }
     }
   }
+  for (const mdl of modals) {
+    lines.push('        if (this.modal' + mdl.slot + ' != null) {')
+    lines.push('            boolean shouldOpen = ' + toBooleanExpr(mdl.openExpr) + ';')
+    lines.push('            if (shouldOpen != this.lastOpen' + mdl.slot + ') {')
+    lines.push('                this.lastOpen' + mdl.slot + ' = shouldOpen;')
+    lines.push('                if (shouldOpen) {')
+    lines.push('                    if (this.activeTree != null) this.activeTree.overlayManager().push(this.modal' + mdl.slot + ', OverlayManager.Layer.MODAL);')
+    lines.push('                    this.modal' + mdl.slot + '.setOpen(true);')
+    lines.push('                } else {')
+    lines.push('                    this.modal' + mdl.slot + '.setOpen(false);')
+    lines.push('                    if (this.activeTree != null) this.activeTree.overlayManager().remove(this.modal' + mdl.slot + ');')
+    lines.push('                }')
+    lines.push('            }')
+    lines.push('        }')
+  }
+  for (const vl of virtualLists) {
+    lines.push('        if (this.vl' + vl.slot + ' != null) {')
+    lines.push('            List<' + javaTypeOf(vl.elemType) + '> nextItems = ' + vl.itemsExpr.code + ';')
+    lines.push('            if (!Objects.equals(nextItems, this.lastItems' + vl.slot + ')) {')
+    lines.push('                this.lastItems' + vl.slot + ' = List.copyOf(nextItems);')
+    lines.push('                this.vl' + vl.slot + '.setItems(this.lastItems' + vl.slot + ');')
+    lines.push('            }')
+    lines.push('        }')
+  }
   for (const g of grids) {
     lines.push('        syncGrid' + g.slot + '(false);')
   }
@@ -1480,6 +2313,15 @@ function compileToJava(text, file, pkgName, className) {
   }
   for (const g of grids) {
     lines.push('        if (' + javaString(g.id) + '.equals(id)) return this.scroll' + g.slot + ';')
+  }
+  for (const vl of virtualLists) {
+    lines.push('        if (' + javaString(vl.id) + '.equals(id)) return this.vl' + vl.slot + ';')
+  }
+  for (const sf of surfaces) {
+    if (sf.id) lines.push('        if (' + javaString(sf.id) + '.equals(id)) return this.sf' + sf.slot + ';')
+  }
+  for (const mdl of modals) {
+    if (mdl.id) lines.push('        if (' + javaString(mdl.id) + '.equals(id)) return this.modal' + mdl.slot + ';')
   }
   lines.push('        throw new IllegalArgumentException("Unknown control id: " + id);')
   lines.push('    }')
@@ -1863,7 +2705,7 @@ function main() {
   assert.equal(version, '3.5.22')
   const arg1 = process.argv[2]
   if (arg1 === '--test') {
-    const presetPath = path.join(__dirname, 'Preset.vue')
+    const presetPath = path.join(exampleProbeDir, 'Preset.vue')
     const presetSrc = fs.readFileSync(presetPath, 'utf8')
     const java = compileToJava(presetSrc, presetPath, 'dev.hiore.testmod.generated', 'PresetAotScene')
     assert.ok(java.includes('private String name;'))
@@ -1875,7 +2717,7 @@ function main() {
     assert.ok(!java.includes('org.graalvm'))
     assert.ok(!/\b0x[0-9a-fA-F]+/.test(java))
 
-    const hubPath = path.join(__dirname, 'ModHub.vue')
+    const hubPath = path.join(exampleProbeDir, 'ModHub.vue')
     const hubSrc = fs.readFileSync(hubPath, 'utf8')
     const hubJava = compileToJava(hubSrc, hubPath, 'dev.hiore.testmod.generated', 'ModHubAotScene')
     assert.ok(hubJava.includes('public record ModEntry('))
@@ -1956,6 +2798,70 @@ function onClose() { props.host.closeHub() }
     assert.ok(blindFixJava.includes('private OreLayoutGroup rootBody;'))
     assert.ok(!blindFixJava.includes('org.graalvm'))
     assert.ok(!/\b0x[0-9a-fA-F]+/.test(blindFixJava))
+
+    // Stage 1 regression: slider, choice, dropdown, modal, surface, virtual-list, slot, layout tokens
+    const allControlsSfc = `<script setup lang="ts">
+import { ref } from 'vue'
+const rows = ['Alpha', 'Beta', 'Gamma']
+const opts = ['低', '中', '高']
+const volume = ref(0.5)
+const agreed = ref(false)
+const quality = ref(1)
+const modalOpen = ref(false)
+const status = ref('就绪')
+function onOpenModal() { modalOpen.value = true }
+function onCloseModal() { modalOpen.value = false }
+function onPick(i: number) { quality.value = i; status.value = '档位 ' + i }
+function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1; status.value = '已重置' }
+</script>
+<template>
+  <form theme="modern">
+    <surface id="panel" variant="card" direction="column" gap="sm" padding="md">
+      <slot name="header">
+        <label role="title">扩展控件回归</label>
+      </slot>
+      <div direction="row" align="center" gap="sm">
+        <label>音量</label>
+        <slider id="vol" mode="discrete" v-model="volume" width="slider" />
+      </div>
+      <div direction="row" align="center" gap="sm">
+        <choice id="agree" mode="checkbox" v-model="agreed" />
+        <label>同意协议</label>
+      </div>
+      <dropdown id="qual" size="standard" :items="opts" :selected="quality" @select="onPick" width="dropdown" />
+      <virtual-list id="vlist" :items="rows" row-height="md" policy="fixed">
+        <label v-for="item in rows">{{ item }}</label>
+      </virtual-list>
+      <div direction="row" gap="sm">
+        <button variant="primary" @click="onOpenModal">打开弹窗</button>
+        <button variant="secondary" @click="onReset">重置</button>
+      </div>
+      <label>{{ status }}</label>
+    </surface>
+    <modal id="confirm" title="确认操作" size="sm" :open="modalOpen" @close="onCloseModal">
+      <label>确定继续吗？</label>
+      <button variant="danger" @click="onCloseModal">关闭</button>
+    </modal>
+  </form>
+</template>`
+    const allJava = compileToJava(allControlsSfc, 'all-controls.vue', 'dev.hiore.testmod.generated', 'AllControlsAotScene')
+    assert.ok(allJava.includes('new OreSurface(ctx, SurfaceVariant.CARD)'))
+    assert.ok(allJava.includes('new OreSlider(ctx, SliderMode.DISCRETE_TICKS)'))
+    assert.ok(allJava.includes('new OreChoiceBox(ctx, ChoiceMode.CHECKBOX_MULTI)'))
+    assert.ok(allJava.includes('new OreDropdown(ctx, DropdownSize.STANDARD'))
+    assert.ok(allJava.includes('new OreModal(ctx,'))
+    assert.ok(allJava.includes('new OreVirtualList<String>('))
+    assert.ok(allJava.includes('public AllControlsAotScene slot(String name,'))
+    assert.ok(allJava.includes('SizeToken.SLIDER_WIDTH.value()'))
+    assert.ok(allJava.includes('OverlayManager.Layer.MODAL'))
+    assert.ok(!allJava.includes('org.graalvm'))
+    assert.ok(!/\b0x[0-9a-fA-F]+/.test(allJava))
+
+    // Bad token rejected with INVALID_TOKEN
+    const badToken = '<script setup lang="ts">import { ref } from \'vue\'; const x = ref(\'\')</script>'
+      + '<template><form><div direction="row" gap="huge"><input v-model="x" /></div></form></template>'
+    assert.throws(() => compileToJava(badToken, 'bad-token.vue', 'p', 'C'), { code: 'INVALID_TOKEN' })
+
     console.log('compile-java.cjs --test passed')
     return
   }

@@ -1,0 +1,195 @@
+{
+  "protocol": "hiore.schema/1",
+  "themes": ["ore", "modern", "soft"],
+  "defaultTheme": "modern",
+  "layoutAttrs": {
+    "gap": { "kind": "static", "enum": ["none", "xxs", "xs", "sm", "md", "lg", "xl"] },
+    "padding": { "kind": "static", "enum": ["none", "xxs", "xs", "sm", "md", "lg", "xl"] },
+    "align": { "kind": "static", "enum": ["start", "center", "end", "stretch"] },
+    "grow": { "kind": "static", "enum": ["0", "1", "2", "3"] },
+    "width": { "kind": "static", "enum": ["auto", "sm", "md", "lg", "slider", "dropdown", "sidebar", "modal-sm", "modal-md"] }
+  },
+  "roots": {
+    "form": {
+      "roles": ["title", "heading", "label"],
+      "containers": ["div", "surface", "modal", "virtual-list", "slot"],
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button"]
+    },
+    "hub": {
+      "roles": ["title", "heading", "label"],
+      "containers": ["div", "grid", "surface", "modal", "virtual-list", "slot"],
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "tool-card"]
+    }
+  },
+  "containers": {
+    "div": {
+      "attrs": {
+        "direction": { "kind": "static", "enum": ["row", "column"], "required": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      },
+      "allowLayoutAttrs": true
+    },
+    "grid": {
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true, "required": true }
+      }
+    },
+    "surface": {
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "variant": { "kind": "static", "enum": ["panel", "card", "well", "toolbar"], "default": "card" },
+        "direction": { "kind": "static", "enum": ["row", "column"], "default": "column" },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      },
+      "allowLayoutAttrs": true
+    },
+    "modal": {
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "title": { "kind": "static", "type": "string" },
+        ":title": { "kind": "bind", "type": "string" },
+        "size": { "kind": "static", "enum": ["sm", "md", "lg"], "default": "md" },
+        ":open": { "kind": "bind", "type": "boolean", "required": true },
+        "@close": { "kind": "event", "payload": "void", "required": true }
+      },
+      "allowLayoutAttrs": false
+    },
+    "virtual-list": {
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true, "required": true },
+        ":items": { "kind": "bind", "type": "unknown[]", "required": true },
+        "row-height": { "kind": "static", "enum": ["sm", "md", "lg", "card"], "required": true },
+        "policy": { "kind": "static", "enum": ["fixed", "estimated"], "default": "fixed" }
+      },
+      "allowLayoutAttrs": true
+    },
+    "slot": {
+      "attrs": {
+        "name": { "kind": "static", "type": "string", "default": "default" }
+      },
+      "allowLayoutAttrs": false
+    }
+  },
+  "controls": {
+    "label": {
+      "roots": ["form", "hub"],
+      "allowChildren": true,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "role": { "kind": "static", "type": "string", "enumByRoot": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "input": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "model": { "type": "string", "event": "input" },
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "v-model": { "kind": "directive", "type": "string" },
+        ":value": { "kind": "bind", "type": "string", "requiredWithoutModel": true },
+        "@input": { "kind": "event", "payload": "string", "requiredWithoutModel": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "toggle": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "model": { "type": "boolean", "event": "change" },
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "v-model": { "kind": "directive", "type": "boolean" },
+        ":value": { "kind": "bind", "type": "boolean", "requiredWithoutModel": true },
+        "@change": { "kind": "event", "payload": "boolean", "requiredWithoutModel": true },
+        ":disabled": { "kind": "bind", "type": "boolean", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "slider": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "model": { "type": "number", "event": "change" },
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "mode": { "kind": "static", "enum": ["continuous", "discrete"], "default": "continuous" },
+        "v-model": { "kind": "directive", "type": "number" },
+        ":value": { "kind": "bind", "type": "number", "requiredWithoutModel": true },
+        "@change": { "kind": "event", "payload": "number", "requiredWithoutModel": true },
+        ":disabled": { "kind": "bind", "type": "boolean", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "choice": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "model": { "type": "boolean", "event": "change" },
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "mode": { "kind": "static", "enum": ["checkbox", "radio"], "default": "checkbox" },
+        "v-model": { "kind": "directive", "type": "boolean" },
+        ":value": { "kind": "bind", "type": "boolean", "requiredWithoutModel": true },
+        "@change": { "kind": "event", "payload": "boolean", "requiredWithoutModel": true },
+        ":disabled": { "kind": "bind", "type": "boolean", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "dropdown": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "size": { "kind": "static", "enum": ["compact", "standard", "full"], "default": "standard" },
+        ":items": { "kind": "bind", "type": "string[]", "required": true },
+        ":selected": { "kind": "bind", "type": "number", "required": true },
+        "@select": { "kind": "event", "payload": "number", "required": true },
+        ":disabled": { "kind": "bind", "type": "boolean", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "button": {
+      "roots": ["form", "hub"],
+      "allowChildren": true,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "variant": { "kind": "static", "enum": ["primary", "secondary", "danger", "ghost"] },
+        ":disabled": { "kind": "bind", "type": "boolean", "optional": true },
+        "@click": { "kind": "event", "payload": "void", "required": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "tabs": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":items": { "kind": "bind", "type": "string[]", "required": true },
+        ":selected": { "kind": "bind", "type": "number", "required": true },
+        "@select": { "kind": "event", "payload": "number", "required": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "tool-card": {
+      "roots": ["hub"],
+      "allowChildren": false,
+      "attrs": {
+        "v-for": { "kind": "directive", "type": "loop" },
+        ":key": { "kind": "bind", "type": "string", "required": true },
+        ":id": { "kind": "bind", "type": "string", "required": true },
+        ":name": { "kind": "bind", "type": "string", "required": true },
+        ":detail": { "kind": "bind", "type": "string", "required": true },
+        ":pinned": { "kind": "bind", "type": "boolean", "required": true },
+        ":can-open": { "kind": "bind", "type": "boolean", "required": true },
+        "@open": { "kind": "event", "payload": "void", "required": true },
+        "@toggle": { "kind": "event", "payload": "void", "required": true }
+      }
+    }
+  }
+}
