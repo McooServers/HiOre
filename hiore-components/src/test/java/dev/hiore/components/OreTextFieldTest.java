@@ -128,21 +128,22 @@ class OreTextFieldTest {
         assertEquals("", field.text());
         assertEquals(0, field.caret());
 
-        // Undo restores previous value and collapses selection.
+        // Undo restores previous value, moves caret back to end, and collapses selection.
         assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
         assertEquals("abcX", field.text());
-        assertFalse(field.hasSelection());
-
-        // Shift+End / Shift+Home and collapse with unmodified arrow keys.
-        assertTrue(field.keyPressed(KeyCodes.END, SHIFT));
-        assertEquals("abcX", field.selectedText());
-        assertTrue(field.keyPressed(KeyCodes.RIGHT, 0));
         assertEquals(4, field.caret());
         assertFalse(field.hasSelection());
+
+        // Shift+Home / Shift+End and collapse with unmodified arrow keys.
         assertTrue(field.keyPressed(KeyCodes.HOME, SHIFT));
         assertEquals("abcX", field.selectedText());
         assertTrue(field.keyPressed(KeyCodes.LEFT, 0));
         assertEquals(0, field.caret());
+        assertFalse(field.hasSelection());
+        assertTrue(field.keyPressed(KeyCodes.END, SHIFT));
+        assertEquals("abcX", field.selectedText());
+        assertTrue(field.keyPressed(KeyCodes.RIGHT, 0));
+        assertEquals(4, field.caret());
         assertFalse(field.hasSelection());
     }
 
@@ -256,6 +257,62 @@ class OreTextFieldTest {
         assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
         assertEquals("", field.text());
         assertEquals("", host.value());
+
+        // Deletion followed by Ctrl+Z must advance caret forward to follow restored characters.
+        host.setValue("a");
+        tree.update(0f);
+        host.setValue("ab");
+        tree.update(0f);
+        host.setValue("abc");
+        tree.update(0f);
+        assertEquals(3, field.caret());
+
+        host.setValue("ab");
+        tree.update(0f);
+        host.setValue("a");
+        tree.update(0f);
+        host.setValue("");
+        tree.update(0f);
+        assertEquals(0, field.caret());
+
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("a", field.text());
+        assertEquals("a", host.value());
+        assertEquals(1, field.caret());
+        assertEquals(1, host.cursor);
+        assertEquals(1, host.anchor);
+
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("ab", field.text());
+        assertEquals("ab", host.value());
+        assertEquals(2, field.caret());
+        assertEquals(2, host.cursor);
+        assertEquals(2, host.anchor);
+
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("abc", field.text());
+        assertEquals("abc", host.value());
+        assertEquals(3, field.caret());
+        assertEquals(3, host.cursor);
+        assertEquals(3, host.anchor);
+
+        // Right-to-left Shift+Left selection (anchor=3, cursor=1) + delete, then Ctrl+Z restores caret to 3.
+        host.anchor = 3;
+        host.cursor = 1;
+        tree.update(0f);
+        host.value = "a";
+        host.cursor = 1;
+        host.anchor = 1;
+        tree.update(0f);
+        assertEquals("a", field.text());
+        assertEquals(1, field.caret());
+
+        assertTrue(field.keyPressed(KeyCodes.Z, CTRL));
+        assertEquals("abc", field.text());
+        assertEquals("abc", host.value());
+        assertEquals(3, field.caret());
+        assertEquals(3, host.cursor);
+        assertEquals(3, host.anchor);
     }
 
     private static final class MockHost implements ITextInputHost {

@@ -22,7 +22,7 @@ public final class OreTextField extends OreInteractive {
     private final StringBuilder value = new StringBuilder();
     private final int maxLength;
     private final InputValidation validation;
-    private final Deque<String> undo = new ArrayDeque<>();
+    private final Deque<UndoEntry> undo = new ArrayDeque<>();
     private final ITextInputHost inputHost;
     private int caret;
     private int selectionAnchor;
@@ -407,10 +407,11 @@ public final class OreTextField extends OreInteractive {
 
     private void pushUndo() {
         String snapshot = value.toString();
-        if (!undo.isEmpty() && undo.peek().equals(snapshot)) {
+        int snapshotCaret = Math.clamp(Math.max(caret, selectionAnchor), 0, snapshot.length());
+        if (!undo.isEmpty() && undo.peek().text().equals(snapshot)) {
             return;
         }
-        undo.push(snapshot);
+        undo.push(new UndoEntry(snapshot, snapshotCaret));
         if (undo.size() > MAX_UNDO) {
             undo.removeLast();
         }
@@ -420,17 +421,20 @@ public final class OreTextField extends OreInteractive {
         if (undo.isEmpty()) {
             return;
         }
-        String previous = undo.pop();
+        UndoEntry previous = undo.pop();
         value.setLength(0);
-        value.append(previous);
-        caret = Math.min(caret, value.length());
+        value.append(previous.text());
+        caret = Math.clamp(previous.caret(), 0, value.length());
         selectionAnchor = caret;
         blinkElapsed = 0f;
         if (inputHost != null) {
-            inputHost.setValue(previous);
+            inputHost.setValue(previous.text());
             inputHost.setSelection(caret, caret);
         }
         markDirty();
+    }
+
+    private record UndoEntry(String text, int caret) {
     }
 
     @Override
