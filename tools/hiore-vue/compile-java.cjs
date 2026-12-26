@@ -522,11 +522,20 @@ function compileToJava(text, file, pkgName, className) {
   }
 
   for (const [, comp] of computeds) {
-    if (comp.bodyNode.type === 'BlockStatement') {
+    const bodyNode = comp.bodyNode.type === 'BlockStatement'
+      ? comp.bodyNode
+      : (comp.bodyNode.type === 'CallExpression'
+          && comp.bodyNode.callee.type === 'MemberExpression'
+          && !comp.bodyNode.callee.computed
+          && comp.bodyNode.callee.property.type === 'Identifier'
+          && comp.bodyNode.callee.property.name === 'filter')
+        ? { type: 'BlockStatement', body: [{ type: 'ReturnStatement', argument: comp.bodyNode, loc: comp.bodyNode.loc }] }
+        : comp.bodyNode
+    if (bodyNode.type === 'BlockStatement') {
       const scope = new Map()
       const linesOut = []
       let retType = null
-      for (const s of comp.bodyNode.body) {
+      for (const s of bodyNode.body) {
         if (s.type === 'VariableDeclaration' && s.kind === 'const') {
           for (const decl of s.declarations) {
             if (decl.id.type !== 'Identifier' || !decl.init) scriptFail(decl, '不支持的局部变量')
@@ -1668,7 +1677,8 @@ function compileToJava(text, file, pkgName, className) {
         + node.children.map(ch => emitNodeExpr(ch, node.direction === 'row')).join(', ')
         + '))'
       if (node.layout && Object.keys(node.layout).length > 0) {
-        return 'buildStyledDiv' + (node.slot ?? nextSlot++) + '(ctx, ' + baseExpr + ')'
+        if (node.slot === undefined) node.slot = nextSlot++
+        return 'buildStyledDiv' + node.slot + '(ctx, ' + baseExpr + ')'
       }
       return baseExpr
     }
@@ -2861,6 +2871,39 @@ function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1
     const badToken = '<script setup lang="ts">import { ref } from \'vue\'; const x = ref(\'\')</script>'
       + '<template><form><div direction="row" gap="huge"><input v-model="x" /></div></form></template>'
     assert.throws(() => compileToJava(badToken, 'bad-token.vue', 'p', 'C'), { code: 'INVALID_TOKEN' })
+
+    // Concise computed arrow .filter() regression (Stage 3 Blind Test Round 2)
+    const conciseFilterSfc = `<script setup lang="ts">
+import { ref, computed } from 'vue'
+interface Pack { id: string; name: string; ok: boolean }
+const props = defineProps<{ initialJson: string }>()
+const packs = ref<Pack[]>(JSON.parse(props.initialJson) as Pack[])
+const q = ref<string>('')
+const filtered = computed(() =>
+  packs.value.filter(item => {
+    const k = q.value.trim().toLowerCase()
+    if (!k) return true
+    return item.name.toLowerCase().includes(k)
+  })
+)
+</script>
+<template>
+  <hub theme="modern">
+    <div direction="row" gap="md" align="center">
+      <div direction="column" gap="xxs" grow="1">
+        <input id="q" v-model="q" />
+        <label>{{ filtered.length }}</label>
+      </div>
+    </div>
+  </hub>
+</template>`
+    const conciseJava = compileToJava(conciseFilterSfc, 'concise.vue', 'p', 'ConciseScene')
+    assert.ok(conciseJava.includes('List<Pack> __out = new ArrayList<>();'))
+    // Every referenced buildStyledDivN must have a matching method definition
+    const called = [...conciseJava.matchAll(/\b(buildStyledDiv\d+)\(/g)].map(m => m[1])
+    for (const fn of new Set(called)) {
+      assert.ok(conciseJava.includes('private OreLayoutGroup ' + fn + '('), 'missing method ' + fn)
+    }
 
     console.log('compile-java.cjs --test passed')
     return

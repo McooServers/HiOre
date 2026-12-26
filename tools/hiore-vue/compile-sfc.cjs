@@ -63,6 +63,17 @@ const customTags = new Set([
 function emitDts() {
   const lines = [
     '// Generated from hiore-schema.json (' + schema.protocol + '). Do not edit manually.',
+    '/**',
+    ' * HiOre AOT <script setup lang="ts"> restricted subset:',
+    ' * - Imports: named imports from \'vue\' only (ref, computed).',
+    ' * - Types: interface for records (properties only) or host callbacks (methods only); inline defineProps<{ ... }>() supported.',
+    ' * - State: const x = ref<T>(init) / const arr = [lit, ...] / const c = computed(() => expr or filter block).',
+    ' * - JSON: parse directly via JSON.parse(str) as MyRecord[] (no custom try/catch or Array.isArray wrappers).',
+    ' * - Filter: list.value.filter(item => { const k = ...; if (...) return false/true; return boolExpr }).',
+    ' * - Handlers: function name(p: Type) { local const/let; if/else; ref.value = expr; props.host.method(...); return; }.',
+    ' * - Unsupported in AOT: try/catch, Array.isArray, .find(), .map(), object spread, eval().',
+    ' * - Template: pass entry.id (not whole record) if host/handler expects string; <label> inside <grid> requires v-if.',
+    ' */',
     'export type HiOreTheme = ' + validThemes.map(t => JSON.stringify(t)).join(' | ') + ';',
     '',
     'export interface HiOreLayoutAttrs {'
