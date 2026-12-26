@@ -133,6 +133,19 @@ tasks.register('verifyDocs') {
 }
 
 check.dependsOn verifyDocs
+
+tasks.register('verifyVuePlugin') {
+    group = 'verification'
+    description = 'Checks and tests the standalone dev.hiore.vue Gradle plugin via Gradle TestKit.'
+    dependsOn ':hiore-core:jar', ':hiore-layout:jar', ':hiore-theme:jar', ':hiore-components:jar',
+            gradle.includedBuild('hiore-vue-plugin').task(':check')
+}
+
+tasks.register('publishVuePluginToMavenLocal') {
+    group = 'publishing'
+    description = 'Publishes the standalone dev.hiore.vue Gradle plugin and marker to Maven local.'
+    dependsOn gradle.includedBuild('hiore-vue-plugin').task(':publishToMavenLocal')
+}
 def repoGroup = group.toString().replace('.', '/')
 def repoVersion = version.toString()
 def publishableProjects = [':hiore-core', ':hiore-layout', ':hiore-theme', ':hiore-components', ':hiore-adapter-262'].collect { project(it) }

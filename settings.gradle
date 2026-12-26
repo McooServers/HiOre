@@ -17,3 +17,4 @@ include 'hiore-components'
 include 'hiore-adapter-262'
 include 'hiore-official-example'
 include 'hiore-consumer-test'
+includeBuild('tools/hiore-vue-plugin')

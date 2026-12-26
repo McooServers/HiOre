@@ -1,0 +1,168 @@
+plugins {
+    id 'java-gradle-plugin'
+    id 'maven-publish'
+    id 'checkstyle'
+}
+
+def rootProps = new Properties()
+file('../../gradle.properties').withInputStream { rootProps.load(it) }
+
+def hioreVersion = rootProps.getProperty('mod_version')
+def hioreGroup = rootProps.getProperty('maven_group')
+def hioreJavaVersion = rootProps.getProperty('java_version') as int
+def repoRoot = file('../..')
+
+group = hioreGroup
+version = hioreVersion
+
+repositories {
+    mavenCentral()
+    gradlePluginPortal()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(hioreJavaVersion)
+    }
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = hioreJavaVersion
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+checkstyle {
+    toolVersion = '10.21.4'
+    configFile = new File(repoRoot, 'config/checkstyle/checkstyle.xml')
+    configDirectory = new File(repoRoot, 'config/checkstyle')
+}
+
+tasks.withType(Checkstyle).configureEach {
+    configDirectory = new File(repoRoot, 'config/checkstyle')
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+def bundledToolsDir = new File(repoRoot, 'tools/hiore-vue')
+def toolFiles = ['hiore-schema.json', 'compile-sfc.cjs', 'compile-java.cjs']
+
+processResources {
+    from(bundledToolsDir) {
+        include toolFiles
+        into 'dev/hiore/vue/gradle/tools'
+    }
+}
+
+tasks.withType(Jar).configureEach {
+    from(new File(repoRoot, 'LICENSE'))
+    from(new File(repoRoot, 'NOTICE'))
+}
+
+gradlePlugin {
+    plugins {
+        hioreVue {
+            id = 'dev.hiore.vue'
+            implementationClass = 'dev.hiore.vue.gradle.HiOreVuePlugin'
+            displayName = 'HiOre Vue AOT Plugin'
+            description = 'Build-time AOT compiler from restricted Vue 3 SFCs to pure HiOre Java scenes (zero runtime JS).'
+        }
+    }
+}
+
+publishing {
+    publications.withType(MavenPublication).configureEach {
+        pom {
+            licenses {
+                license {
+                    name = 'GNU Lesser General Public License v3.0 only'
+                    url = 'https://www.gnu.org/licenses/lgpl-3.0.txt'
+                    distribution = 'repo'
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.4'
+    testImplementation gradleTestKit()
+}
+
+def pureModuleJars = ['hiore-core', 'hiore-layout', 'hiore-theme', 'hiore-components']
+        .collect { mod -> new File(repoRoot, "${mod}/build/libs/${mod}-${hioreVersion}.jar").absolutePath }
+def defaultNodeModules = providers.environmentVariable('NODE_PATH')
+        .getOrElse(new File(repoRoot, '.gradle/vue-probe/node_modules').absolutePath)
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    inputs.files(pureModuleJars.collect { file(it) }).optional()
+    systemProperty 'hiore.pureJars', pureModuleJars.join(File.pathSeparator)
+    systemProperty 'hiore.nodeModules', defaultNodeModules
+}
+
+def verifyPluginMetadata = tasks.register('verifyPluginMetadata') {
+    group = 'verification'
+    description = 'Asserts plugin archives carry LICENSE/NOTICE, bundled Vue AOT tools, and LGPL-3.0-only POMs.'
+    dependsOn 'jar', 'sourcesJar',
+            'generateMetadataFileForPluginMavenPublication',
+            'generatePomFileForPluginMavenPublication',
+            'generatePomFileForHioreVuePluginMarkerMavenPublication'
+    doLast {
+        def violations = []
+        ['jar', 'sourcesJar'].each { taskName ->
+            def archive = tasks.named(taskName, Jar).get().archiveFile.get().asFile
+            if (!archive.exists()) {
+                violations << "${taskName}: archive missing"
+                return
+            }
+            new java.util.zip.ZipFile(archive).withCloseable { zip ->
+                ['LICENSE', 'NOTICE'].each { entry ->
+                    if (zip.getEntry(entry) == null) {
+                        violations << "${archive.name}: missing ${entry}"
+                    }
+                }
+                if (taskName == 'jar') {
+                    toolFiles.each { tool ->
+                        def entry = "dev/hiore/vue/gradle/tools/${tool}"
+                        if (zip.getEntry(entry) == null) {
+                            violations << "${archive.name}: missing bundled ${entry}"
+                        }
+                    }
+                }
+            }
+        }
+        [
+                layout.buildDirectory.file('publications/pluginMaven/pom-default.xml').get().asFile,
+                layout.buildDirectory.file('publications/hioreVuePluginMarkerMaven/pom-default.xml').get().asFile
+        ].each { pom ->
+            if (!pom.exists()) {
+                violations << "Missing POM: ${pom.name}"
+                return
+            }
+            def metadata = new groovy.xml.XmlSlurper().parse(pom)
+            if (metadata.version.text() != hioreVersion) {
+                violations << "${pom.name}: version mismatch (${metadata.version.text()} != ${hioreVersion})"
+            }
+            boolean hasLgpl = metadata.licenses.license.any {
+                it.name.text() == 'GNU Lesser General Public License v3.0 only'
+                        && it.url.text() == 'https://www.gnu.org/licenses/lgpl-3.0.txt'
+            }
+            if (!hasLgpl) {
+                violations << "${pom.name}: missing LGPL-3.0-only license"
+            }
+        }
+        if (!violations.isEmpty()) {
+            throw new GradleException("Plugin metadata violations: ${violations}")
+        }
+        logger.lifecycle('verifyPluginMetadata: OK')
+    }
+}
+
+tasks.named('check') {
+    dependsOn verifyPluginMetadata
+}
