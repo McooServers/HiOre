@@ -48,6 +48,7 @@ class HiOreVuePluginFunctionalTest {
         assertTrue(Files.isRegularFile(consumerJar));
         try (ZipFile zip = new ZipFile(consumerJar.toFile())) {
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/SamplePresetAotScene.class"));
+            assertNotNull(zip.getEntry("com/example/thirdparty/ui/StyledCardAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/catalog/PackBrowserAotScene.class"));
             List<String> leaks = zip.stream()
                     .map(ZipEntry::getName)
@@ -85,6 +86,31 @@ class HiOreVuePluginFunctionalTest {
                 """);
         BuildResult failResult = runner(projectDir, "hioreValidateVue").buildAndFail();
         assertTrue(failResult.getOutput().contains("Broken.vue"), failResult.getOutput());
+
+        // 6. Hardcoded pixel CSS fails hioreValidateVue with CSS_HARDCODED_VALUE and token suggestion.
+        Files.delete(projectDir.resolve("src/main/vue/Broken.vue"));
+        writeFile(projectDir.resolve("src/main/vue/BadStyle.vue"), """
+                <template>
+                  <form theme="modern">
+                    <div class="box">
+                      <label>Bad</label>
+                    </div>
+                  </form>
+                </template>
+                <script setup lang="ts">
+                const ok = true
+                </script>
+                <style scoped>
+                .box {
+                  flex-direction: row;
+                  padding: 12px;
+                }
+                </style>
+                """);
+        BuildResult cssFail = runner(projectDir, "hioreValidateVue").buildAndFail();
+        assertTrue(cssFail.getOutput().contains("BadStyle.vue"), cssFail.getOutput());
+        assertTrue(cssFail.getOutput().contains("CSS_HARDCODED_VALUE"), cssFail.getOutput());
+        assertTrue(cssFail.getOutput().contains("var(--space-md)"), cssFail.getOutput());
     }
 
     @Test
@@ -224,6 +250,42 @@ class HiOreVuePluginFunctionalTest {
                 </template>
                 """);
 
+        writeFile(vueRoot.resolve("StyledCard.vue"), """
+                <script setup lang="ts">
+                import { ref } from 'vue'
+                const value = ref('Styled OK')
+                </script>
+
+                <template>
+                  <form theme="soft">
+                    <surface variant="card" class="card">
+                      <div class="row">
+                        <input id="styled" v-model="value" class="field" />
+                        <label>CSS</label>
+                      </div>
+                    </surface>
+                  </form>
+                </template>
+
+                <style scoped>
+                .card {
+                  padding: var(--space-md);
+                  gap: var(--space-sm);
+                }
+                .row {
+                  display: flex;
+                  flex-direction: row;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: var(--space-xs);
+                }
+                .field {
+                  width: var(--size-lg);
+                  flex-grow: 1;
+                }
+                </style>
+                """);
+
         writeFile(vueRoot.resolve("catalog/PackBrowser.vue"), """
                 <script setup lang="ts">
                 import { ref, computed } from 'vue'
@@ -308,6 +370,7 @@ class HiOreVuePluginFunctionalTest {
                 package com.example.thirdparty;
 
                 import com.example.thirdparty.ui.SamplePresetAotScene;
+                import com.example.thirdparty.ui.StyledCardAotScene;
                 import com.example.thirdparty.ui.catalog.PackBrowserAotScene;
                 import dev.hiore.components.ComponentContext;
                 import dev.hiore.components.ComponentTree;
@@ -335,6 +398,13 @@ class HiOreVuePluginFunctionalTest {
                         nameInput.setText("HiOre Plugin");
                         presetTree.update(0.016f);
                         preset.sync(presetTree);
+
+                        StyledCardAotScene styled = new StyledCardAotScene();
+                        ComponentContext styledCtx = offlineContext(styled.theme());
+                        ComponentTree styledTree = styled.scene().instantiate(styledCtx).tree();
+                        styledTree.layout(new Rect2f(0f, 0f, 720f, 450f));
+                        styledTree.update(0.016f);
+                        styled.sync(styledTree);
 
                         String json = "[{\\"id\\":\\"p1\\",\\"name\\":\\"Alpha\\",\\"detail\\":\\"OK\\",\\"favorite\\":false,\\"canOpen\\":true}]";
                         PackBrowserAotScene.PackHost host = new PackBrowserAotScene.PackHost() {

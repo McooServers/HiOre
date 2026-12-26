@@ -3,11 +3,54 @@
   "themes": ["ore", "modern", "soft"],
   "defaultTheme": "modern",
   "layoutAttrs": {
-    "gap": { "kind": "static", "enum": ["none", "xxs", "xs", "sm", "md", "lg", "xl"] },
-    "padding": { "kind": "static", "enum": ["none", "xxs", "xs", "sm", "md", "lg", "xl"] },
+    "class": { "kind": "static", "type": "string" },
+    "gap": { "kind": "static", "enum": ["none", "xxs", "xs", "sm", "md", "lg", "xl", "xxl"] },
+    "padding": { "kind": "static", "enum": ["none", "xxs", "xs", "sm", "md", "lg", "xl", "xxl"] },
     "align": { "kind": "static", "enum": ["start", "center", "end", "stretch"] },
     "grow": { "kind": "static", "enum": ["0", "1", "2", "3"] },
     "width": { "kind": "static", "enum": ["auto", "sm", "md", "lg", "slider", "dropdown", "sidebar", "modal-sm", "modal-md"] }
+  },
+  "css": {
+    "spaceTokens": {
+      "--space-none": "Space.NONE",
+      "--space-xxs": "Space.XXS",
+      "--space-xs": "Space.XS",
+      "--space-sm": "Space.SM",
+      "--space-md": "Space.MD",
+      "--space-lg": "Space.LG",
+      "--space-xl": "Space.XL",
+      "--space-xxl": "Space.XXL"
+    },
+    "sizeTokens": {
+      "--size-sm": "SizeToken.TAB_WIDTH_SM",
+      "--size-md": "SizeToken.TAB_WIDTH_MD",
+      "--size-lg": "SizeToken.TAB_WIDTH_LG",
+      "--size-slider": "SizeToken.SLIDER_WIDTH",
+      "--size-dropdown": "SizeToken.TAB_WIDTH_LG",
+      "--size-sidebar": "SizeToken.TAB_STRIP_WIDTH",
+      "--size-modal-sm": "SizeToken.MODAL_W_SM",
+      "--size-modal-md": "SizeToken.MODAL_W_MD",
+      "--size-panel-min": "SizeToken.PANEL_MIN_WIDTH",
+      "--size-scene-wide": "SizeToken.SCENE_WIDE",
+      "--size-scene-extra-wide": "SizeToken.SCENE_EXTRA_WIDE",
+      "--size-tool": "SizeToken.TOOL_WIDTH",
+      "--size-ok": "SizeToken.MODAL_OK_W",
+      "--size-control-sm": "SizeToken.CONTROL_HEIGHT_SM",
+      "--size-control-md": "SizeToken.CONTROL_HEIGHT_MD",
+      "--size-control-lg": "SizeToken.CONTROL_HEIGHT_LG",
+      "--size-scroll": "SizeToken.SCROLL_HEIGHT",
+      "--size-tool-h": "SizeToken.TOOL_HEIGHT",
+      "--size-tab": "SizeToken.TAB_HEIGHT",
+      "--size-tab-md": "SizeToken.TAB_HEIGHT_MD",
+      "--size-tab-lg": "SizeToken.TAB_HEIGHT_LG"
+    },
+    "properties": [
+      "display", "flex-direction", "align-items", "justify-content", "flex-wrap",
+      "flex-grow", "flex-shrink", "gap", "row-gap", "column-gap",
+      "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+      "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+      "width", "min-width", "max-width", "height", "min-height", "max-height"
+    ]
   },
   "roots": {
     "form": {

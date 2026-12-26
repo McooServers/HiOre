@@ -48,7 +48,7 @@ tasks.withType(Checkstyle).configureEach {
 }
 
 def bundledToolsDir = new File(repoRoot, 'tools/hiore-vue')
-def toolFiles = ['hiore-schema.json', 'compile-sfc.cjs', 'compile-java.cjs']
+def toolFiles = ['hiore-schema.json', 'parse-css.cjs', 'compile-sfc.cjs', 'compile-java.cjs']
 
 processResources {
     from(bundledToolsDir) {

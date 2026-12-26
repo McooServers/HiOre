@@ -3,6 +3,7 @@
 
 def hioreVueToolsDir = rootProject.file('tools/hiore-vue')
 def hioreVueSchemaFile = new File(hioreVueToolsDir, 'hiore-schema.json')
+def hioreVueCssParser = new File(hioreVueToolsDir, 'parse-css.cjs')
 def hioreVueSfcCompiler = new File(hioreVueToolsDir, 'compile-sfc.cjs')
 def hioreVueJavaCompiler = new File(hioreVueToolsDir, 'compile-java.cjs')
 def hioreVueNodeModules = providers.environmentVariable('NODE_PATH')
@@ -11,6 +12,7 @@ def hioreVueProbeDir = rootProject.file('hiore-official-example/src/vueProbe')
 
 ext.hioreVueToolsDir = hioreVueToolsDir
 ext.hioreVueSchemaFile = hioreVueSchemaFile
+ext.hioreVueCssParser = hioreVueCssParser
 ext.hioreVueSfcCompiler = hioreVueSfcCompiler
 ext.hioreVueJavaCompiler = hioreVueJavaCompiler
 ext.hioreVueNodeModules = hioreVueNodeModules
@@ -18,7 +20,7 @@ ext.hioreVueProbeDir = hioreVueProbeDir
 
 ext.registerHiOreAotCompile = { String taskName, File vueFile, File outJava, String pkgName, String className ->
     return tasks.register(taskName, Exec) {
-        inputs.files(vueFile, hioreVueSchemaFile, hioreVueJavaCompiler)
+        inputs.files(vueFile, hioreVueSchemaFile, hioreVueCssParser, hioreVueJavaCompiler)
         outputs.file(outJava)
         environment 'NODE_PATH', hioreVueNodeModules
         environment 'HIORE_PROBE_DIR', hioreVueProbeDir.absolutePath
@@ -37,7 +39,7 @@ if (tasks.findByName('hioreEmitDts') == null) {
         def outPath = providers.gradleProperty('hioreDtsOut')
                 .map { file(it) }
                 .orElse(layout.buildDirectory.file('hiore-vue/hiore-elements.d.ts'))
-        inputs.files(hioreVueSchemaFile, hioreVueSfcCompiler)
+        inputs.files(hioreVueSchemaFile, hioreVueCssParser, hioreVueSfcCompiler)
         outputs.file(outPath)
         environment 'NODE_PATH', hioreVueNodeModules
         environment 'HIORE_PROBE_DIR', hioreVueProbeDir.absolutePath

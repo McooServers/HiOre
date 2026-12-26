@@ -3,6 +3,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const { parse, parseCache, version } = require('@vue/compiler-sfc')
 const babel = require('@babel/parser')
+const { parseStyles, resolveClassLayout, mergeLayout } = require('./parse-css.cjs')
 
 const exampleProbeDir = process.env.HIORE_PROBE_DIR
   ? path.resolve(process.env.HIORE_PROBE_DIR)
@@ -14,11 +15,25 @@ const layoutAttrNames = Object.keys(layoutAttrs)
 
 const SPACE_MAP = {
   none: 'Space.NONE', xxs: 'Space.XXS', xs: 'Space.XS', sm: 'Space.SM',
-  md: 'Space.MD', lg: 'Space.LG', xl: 'Space.XL'
+  md: 'Space.MD', lg: 'Space.LG', xl: 'Space.XL', xxl: 'Space.XXL'
+}
+const DIRECTION_MAP = {
+  row: 'LayoutStyle.Direction.ROW',
+  column: 'LayoutStyle.Direction.COLUMN',
+  'row-reverse': 'LayoutStyle.Direction.ROW_REVERSE',
+  'column-reverse': 'LayoutStyle.Direction.COLUMN_REVERSE'
 }
 const ALIGN_MAP = {
   start: 'LayoutStyle.Align.START', center: 'LayoutStyle.Align.CENTER',
   end: 'LayoutStyle.Align.END', stretch: 'LayoutStyle.Align.STRETCH'
+}
+const JUSTIFY_MAP = {
+  start: 'LayoutStyle.Justify.START', center: 'LayoutStyle.Justify.CENTER',
+  end: 'LayoutStyle.Justify.END', 'space-between': 'LayoutStyle.Justify.SPACE_BETWEEN'
+}
+const WRAP_MAP = {
+  nowrap: 'LayoutStyle.Wrap.NO_WRAP',
+  wrap: 'LayoutStyle.Wrap.WRAP'
 }
 const WIDTH_MAP = {
   auto: null,
@@ -169,7 +184,7 @@ function compileToJava(text, file, pkgName, className) {
     })
   }
 
-  if (d.styles.length) fail(d.styles[0], 'CSS 尚未接入，请使用内置主题')
+  const cssMap = parseStyles(d.styles, schema, file, fail)
   if (!d.template || !d.scriptSetup || d.script || d.scriptSetup.lang !== 'ts') {
     throw Object.assign(Error(file + ' 需要 template 和 script setup lang="ts"'), { code: 'TEMPLATE' })
   }
@@ -714,7 +729,27 @@ function compileToJava(text, file, pkgName, className) {
     return k === 'int' || k === 'float' || k === 'double'
   }
 
+  function resolveNodeClassLayout(props) {
+    let classLayout = {}
+    for (const p of props) {
+      const key = p.type === 6 ? p.name : p.rawName
+      if (key === ':class') {
+        fail(p, '暂不支持动态 :class 绑定，请使用静态 class="..."', 'UNSUPPORTED_SYNTAX')
+      }
+      if (key === 'class') {
+        if (p.type !== 6) fail(p, 'class 仅支持静态类名', 'UNSUPPORTED_SYNTAX')
+        classLayout = mergeLayout(classLayout, resolveClassLayout(p.value?.content ?? '', cssMap, p, fail))
+      }
+    }
+    if (classLayout.paddingInsets || classLayout.marginInsets) usesInsets = true
+    return classLayout
+  }
+
   function readLayoutAttrs(p, key, layout) {
+    if (key === 'class') return true
+    if (key === ':class') {
+      fail(p, '暂不支持动态 :class 绑定，请使用静态 class="..."', 'UNSUPPORTED_SYNTAX')
+    }
     const spec = layoutAttrs[key]
     if (!spec) return false
     const val = p.value?.content
@@ -726,23 +761,75 @@ function compileToJava(text, file, pkgName, className) {
     return true
   }
 
+  function isRowDir(dir) {
+    return dir === 'row' || dir === 'row-reverse'
+  }
+
+  function emitInsetsExpr(sides) {
+    return 'new Insets(' + sides.map(s => (s || 'Space.NONE') + '.value()').join(', ') + ')'
+  }
+
   function emitLayoutStmts(linesOut, varName, layout, indent, supportsGroup) {
     if (!layout) return
-    if (supportsGroup && layout.gap) {
-      linesOut.push(indent + varName + '.gap(' + SPACE_MAP[layout.gap] + ');')
+    if (layout.direction) {
+      linesOut.push(indent + varName + '.style().direction(' + DIRECTION_MAP[layout.direction] + ');')
+    }
+    if (layout.gap) {
+      if (supportsGroup) linesOut.push(indent + varName + '.gap(' + SPACE_MAP[layout.gap] + ');')
+      else linesOut.push(indent + varName + '.style().gap(' + SPACE_MAP[layout.gap] + '.value());')
+    } else if (layout.gapToken) {
+      if (supportsGroup) linesOut.push(indent + varName + '.gap(' + layout.gapToken + ');')
+      else linesOut.push(indent + varName + '.style().gap(' + layout.gapToken + '.value());')
+    }
+    if (layout.rowGapToken) {
+      linesOut.push(indent + varName + '.style().rowGap(' + layout.rowGapToken + '.value());')
+    }
+    if (layout.columnGapToken) {
+      linesOut.push(indent + varName + '.style().columnGap(' + layout.columnGapToken + '.value());')
     }
     if (layout.padding) {
       const sp = SPACE_MAP[layout.padding] + '.value()'
       linesOut.push(indent + varName + '.style().padding(new Insets(' + sp + ', ' + sp + ', ' + sp + ', ' + sp + '));')
+    } else if (layout.paddingInsets) {
+      linesOut.push(indent + varName + '.style().padding(' + emitInsetsExpr(layout.paddingInsets) + ');')
+    }
+    if (layout.marginInsets) {
+      linesOut.push(indent + varName + '.style().margin(' + emitInsetsExpr(layout.marginInsets) + ');')
     }
     if (layout.align) {
       linesOut.push(indent + varName + '.style().alignItems(' + ALIGN_MAP[layout.align] + ');')
     }
+    if (layout.justify) {
+      linesOut.push(indent + varName + '.style().justifyContent(' + JUSTIFY_MAP[layout.justify] + ');')
+    }
+    if (layout.wrap) {
+      linesOut.push(indent + varName + '.style().wrap(' + WRAP_MAP[layout.wrap] + ');')
+    }
     if (layout.grow !== undefined) {
       linesOut.push(indent + varName + '.style().flexGrow(' + layout.grow + ');')
     }
+    if (layout.shrink !== undefined) {
+      linesOut.push(indent + varName + '.style().flexShrink(' + layout.shrink + ');')
+    }
     if (layout.width && WIDTH_MAP[layout.width]) {
       linesOut.push(indent + varName + '.style().width(' + WIDTH_MAP[layout.width] + '.value());')
+    } else if (layout.widthToken) {
+      linesOut.push(indent + varName + '.style().width(' + layout.widthToken + '.value());')
+    }
+    if (layout.minWidthToken) {
+      linesOut.push(indent + varName + '.style().minWidth(' + layout.minWidthToken + '.value());')
+    }
+    if (layout.maxWidthToken) {
+      linesOut.push(indent + varName + '.style().maxWidth(' + layout.maxWidthToken + '.value());')
+    }
+    if (layout.heightToken) {
+      linesOut.push(indent + varName + '.style().height(' + layout.heightToken + '.value());')
+    }
+    if (layout.minHeightToken) {
+      linesOut.push(indent + varName + '.style().minHeight(' + layout.minHeightToken + '.value());')
+    }
+    if (layout.maxHeightToken) {
+      linesOut.push(indent + varName + '.style().maxHeight(' + layout.maxHeightToken + '.value());')
     }
   }
 
@@ -873,7 +960,7 @@ function compileToJava(text, file, pkgName, className) {
     let itemsExpr = null
     let rowHeight = null
     let policy = 'fixed'
-    const layout = {}
+    const layout = resolveNodeClassLayout(vlNode.props)
     for (const p of vlNode.props) {
       const key = p.type === 6 ? p.name : p.rawName
       if (!allowed.includes(key)) fail(p, 'virtual-list 可用属性 ' + allowed.join(', '), 'UNKNOWN_ATTRIBUTE')
@@ -979,15 +1066,15 @@ function compileToJava(text, file, pkgName, className) {
       if (node.tag === 'div') {
         let direction = null
         let vIfCode = null
-        const layout = {}
+        const layout = resolveNodeClassLayout(node.props)
         const dAllowed = containerProps('div')
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
           if (!dAllowed.includes(key)) fail(p, 'div 可用属性 ' + dAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
           if (readLayoutAttrs(p, key, layout)) continue
           if (key === 'direction') {
-            if (p.type !== 6 || !['row', 'column'].includes(p.value?.content)) {
-              fail(p, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+            if (p.type !== 6 || !Object.hasOwn(DIRECTION_MAP, p.value?.content)) {
+              fail(p, 'div 需要静态 direction="row"、"column"、"row-reverse" 或 "column-reverse"', 'INVALID_DIRECTION')
             }
             direction = p.value.content
           } else if (key === 'v-if') {
@@ -996,7 +1083,13 @@ function compileToJava(text, file, pkgName, className) {
             vIfCode = toBooleanExpr(transpileExpr(ast))
           }
         }
-        if (!direction) fail(node, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+        if (direction) {
+          layout.direction = direction
+        } else if (layout.direction) {
+          direction = layout.direction
+        } else {
+          fail(node, 'div 需要静态 direction="row" 或 "column"（或在 <style> 中指定 flex-direction）', 'INVALID_DIRECTION')
+        }
         const children = visit(node, [...groups, direction])
         out.push({ kind: 'div', direction, children, layout, vIfCode, slot: vIfCode ? nextSlot++ : undefined })
         continue
@@ -1006,9 +1099,9 @@ function compileToJava(text, file, pkgName, className) {
         const sAllowed = containerProps('surface')
         let id = null
         let variant = 'card'
-        let direction = 'column'
+        let direction = null
         let vIfCode = null
-        const layout = {}
+        const layout = resolveNodeClassLayout(node.props)
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
           if (!sAllowed.includes(key)) fail(p, 'surface 可用属性 ' + sAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
@@ -1025,8 +1118,8 @@ function compileToJava(text, file, pkgName, className) {
             variant = v
           } else if (key === 'direction') {
             const v = p.value?.content
-            if (p.type !== 6 || !['row', 'column'].includes(v)) {
-              fail(p, 'direction 仅支持 row | column', 'INVALID_TOKEN')
+            if (p.type !== 6 || !Object.hasOwn(DIRECTION_MAP, v)) {
+              fail(p, 'direction 仅支持 row | column | row-reverse | column-reverse', 'INVALID_TOKEN')
             }
             direction = v
           } else if (key === 'v-if') {
@@ -1035,10 +1128,12 @@ function compileToJava(text, file, pkgName, className) {
             vIfCode = toBooleanExpr(transpileExpr(ast))
           }
         }
+        const finalDir = direction || layout.direction || 'column'
+        if (direction) layout.direction = direction
         const children = visit(node, [...groups, 'surface' + (id ? '#' + id : '')])
         const slot = nextSlot++
         const sf = {
-          slot, id, variant, direction, children, layout, vIfCode,
+          slot, id, variant, direction: finalDir, children, layout, vIfCode,
           line: node.loc.start.line, column: node.loc.start.column,
           path: [rootTag, ...groups, 'surface#' + (id ?? slot)].join(' > ')
         }
@@ -1157,7 +1252,7 @@ function compileToJava(text, file, pkgName, className) {
       let selectedExpr = null
       let selectHandler = null
       let vIfCode = null
-      const layout = {}
+      const layout = resolveNodeClassLayout(node.props)
       for (const p of node.props) {
         const key = p.type === 6 ? p.name : p.rawName
         if (!allowed.includes(key)) fail(p, '可用属性 ' + allowed.join(', '), 'UNKNOWN_ATTRIBUTE')
@@ -1666,15 +1761,16 @@ function compileToJava(text, file, pkgName, className) {
   function emitNodeExpr(node, inRow) {
     if (node.kind === 'div') {
       const fRole = isHub ? javaString(firstRoleInDiv(node)) : '""'
+      const rowLike = isRowDir(node.direction)
       if (node.condSlot !== undefined) {
         return 'buildCondGroup' + node.condSlot + '(ctx, ' + inRow + ', ' + fRole + ', '
           + javaString(node.direction) + ', List.of('
-          + node.children.map(ch => emitNodeExpr(ch, node.direction === 'row')).join(', ')
+          + node.children.map(ch => emitNodeExpr(ch, rowLike)).join(', ')
           + '))'
       }
-      const baseExpr = 'buildGroup' + (node.direction === 'row' ? 'Row' : 'Column')
+      const baseExpr = 'buildGroup' + (rowLike ? 'Row' : 'Column')
         + '(ctx, ' + inRow + ', ' + fRole + ', List.of('
-        + node.children.map(ch => emitNodeExpr(ch, node.direction === 'row')).join(', ')
+        + node.children.map(ch => emitNodeExpr(ch, rowLike)).join(', ')
         + '))'
       if (node.layout && Object.keys(node.layout).length > 0) {
         if (node.slot === undefined) node.slot = nextSlot++
@@ -1700,9 +1796,9 @@ function compileToJava(text, file, pkgName, className) {
     return 'buildControl' + node.item.slot + '(ctx, ' + inRow + ')'
   }
 
-  function hasDivDir(dir) {
+  function hasDivDir(rowTarget) {
     const check = n => {
-      if (n.kind === 'div') return n.direction === dir || n.children.some(check)
+      if (n.kind === 'div') return (isRowDir(n.direction) === rowTarget) || n.children.some(check)
       if (n.kind === 'surface') return n.sf.children.some(check)
       if (n.kind === 'modal') return n.mdl.children.some(check)
       if (n.kind === 'slot') return n.sl.children.some(check)
@@ -1710,8 +1806,8 @@ function compileToJava(text, file, pkgName, className) {
     }
     return check
   }
-  const needsRow = layoutTree.some(hasDivDir('row'))
-  const needsCol = layoutTree.some(hasDivDir('column'))
+  const needsRow = layoutTree.some(hasDivDir(true))
+  const needsCol = layoutTree.some(hasDivDir(false))
 
   if (needsRow) {
     lines.push('    private OreLayoutGroup buildGroupRow(ComponentContext ctx, boolean inRow, String firstRole, List<OreWidget> children) {')
@@ -1767,26 +1863,26 @@ function compileToJava(text, file, pkgName, className) {
 
   for (const sf of surfaces) {
     const vEnum = 'SurfaceVariant.' + sf.variant.toUpperCase()
-    const dEnum = 'LayoutStyle.Direction.' + (sf.direction === 'row' ? 'ROW' : 'COLUMN')
+    const dEnum = DIRECTION_MAP[sf.direction] || 'LayoutStyle.Direction.COLUMN'
     lines.push('    private OreWidget buildSurface' + sf.slot + '(ComponentContext ctx, boolean inRow) {')
     lines.push('        OreSurface surface = new OreSurface(ctx, ' + vEnum + ');')
     lines.push('        surface.style().direction(' + dEnum + ').gap(Space.SM.value());')
     if (sf.layout && Object.keys(sf.layout).length > 0) {
-      if (sf.layout.gap) lines.push('        surface.style().gap(' + SPACE_MAP[sf.layout.gap] + '.value());')
       emitLayoutStmts(lines, 'surface', sf.layout, '        ', false)
     }
     lines.push('        if (inRow && surface.style().flexGrow() == 0f) surface.style().flexGrow(1);')
     lines.push('        this.sf' + sf.slot + ' = surface;')
     if (sf.condSlot !== undefined) {
-      lines.push('        this.condGroup' + sf.condSlot + ' = new OreLayoutGroup(ctx, ' + dEnum + ').gap(' + (sf.layout?.gap ? SPACE_MAP[sf.layout.gap] : 'Space.SM') + ');')
+      const sfGap = sf.layout?.gap ? SPACE_MAP[sf.layout.gap] : (sf.layout?.gapToken || 'Space.SM')
+      lines.push('        this.condGroup' + sf.condSlot + ' = new OreLayoutGroup(ctx, ' + dEnum + ').gap(' + sfGap + ');')
       lines.push('        this.condSlots' + sf.condSlot + '.clear();')
       for (const ch of sf.children) {
-        lines.push('        this.condSlots' + sf.condSlot + '.add(' + emitNodeExpr(ch, sf.direction === 'row') + ');')
+        lines.push('        this.condSlots' + sf.condSlot + '.add(' + emitNodeExpr(ch, isRowDir(sf.direction)) + ');')
       }
       lines.push('        surface.addChild(this.condGroup' + sf.condSlot + ');')
     } else {
       for (const ch of sf.children) {
-        lines.push('        surface.addChild(' + emitNodeExpr(ch, sf.direction === 'row') + ');')
+        lines.push('        surface.addChild(' + emitNodeExpr(ch, isRowDir(sf.direction)) + ');')
       }
     }
     lines.push('        return surface;')
@@ -1894,10 +1990,10 @@ function compileToJava(text, file, pkgName, className) {
   }
 
   for (const dNode of condDivs) {
-    const dir = dNode.direction === 'row' ? 'ROW' : 'COLUMN'
+    const dir = DIRECTION_MAP[dNode.direction] || 'LayoutStyle.Direction.COLUMN'
     lines.push('    private OreLayoutGroup buildCondGroup' + dNode.condSlot + '(ComponentContext ctx, boolean inRow, String firstRole, String dirName, List<OreWidget> children) {')
-    lines.push('        OreLayoutGroup group = new OreLayoutGroup(ctx, LayoutStyle.Direction.' + dir + ').gap(Space.SM);')
-    if (isHub && dNode.direction === 'row') {
+    lines.push('        OreLayoutGroup group = new OreLayoutGroup(ctx, ' + dir + ').gap(Space.SM);')
+    if (isHub && isRowDir(dNode.direction)) {
       lines.push('        group.style().alignItems(LayoutStyle.Align.CENTER);')
       lines.push('        group.style().height("title".equals(firstRole) ? Space.XXL.value() : SizeToken.TAB_HEIGHT_LG.value());')
     } else {
@@ -2009,6 +2105,7 @@ function compileToJava(text, file, pkgName, className) {
       if (isHub && c.role === 'heading') {
         lines.push('        this.w' + c.slot + '.style().flexGrow(1);')
       }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.rawTexts.put(this.w' + c.slot + ', initText);')
       lines.push('        this.roles.put(this.w' + c.slot + ', ' + roleExpr + ');')
@@ -2021,6 +2118,7 @@ function compileToJava(text, file, pkgName, className) {
       if (isHub) {
         lines.push('        this.w' + c.slot + '.style().width(0).flexGrow(1);')
       }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
       lines.push('        return this.w' + c.slot + ';')
@@ -2146,6 +2244,7 @@ function compileToJava(text, file, pkgName, className) {
         lines.push('            ' + c.selectHandler.callName + '(' + c.selectHandler.argsCode + ');')
       }
       lines.push('        });')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
       lines.push('        return this.w' + c.slot + ';')
@@ -2904,6 +3003,89 @@ const filtered = computed(() =>
     for (const fn of new Set(called)) {
       assert.ok(conciseJava.includes('private OreLayoutGroup ' + fn + '('), 'missing method ' + fn)
     }
+
+    // Restricted <style scoped> CSS subset regressions (B2)
+    const cssSfc = `<script setup lang="ts">
+import { ref } from 'vue'
+const name = ref('HiOre')
+</script>
+<template>
+  <form theme="soft">
+    <div class="toolbar">
+      <div class="pad-x pad-y grow">
+        <input id="n" v-model="name" class="field" gap="xs" />
+      </div>
+      <label class="grow">OK</label>
+    </div>
+  </form>
+</template>
+<style scoped>
+.toolbar {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: var(--space-xs);
+  column-gap: var(--space-md);
+}
+.pad-x {
+  flex-direction: column;
+  padding: 0 var(--space-lg);
+  margin-top: var(--space-sm);
+}
+.pad-y {
+  padding-top: var(--space-xs);
+  padding-bottom: var(--space-xxl);
+}
+.grow {
+  flex-grow: 2;
+  flex-shrink: 0;
+}
+.field {
+  width: var(--size-lg);
+  min-width: var(--size-sm);
+  max-width: var(--size-scene-wide);
+  height: var(--size-control-md);
+  min-height: 0;
+  max-height: var(--size-control-lg);
+}
+</style>`
+    const cssJava = compileToJava(cssSfc, 'css-ok.vue', 'p', 'CssOkScene')
+    assert.ok(cssJava.includes('LayoutStyle.Direction.ROW_REVERSE'))
+    assert.ok(cssJava.includes('LayoutStyle.Align.CENTER'))
+    assert.ok(cssJava.includes('LayoutStyle.Justify.SPACE_BETWEEN'))
+    assert.ok(cssJava.includes('LayoutStyle.Wrap.WRAP'))
+    assert.ok(cssJava.includes('.style().rowGap(Space.XS.value())'))
+    assert.ok(cssJava.includes('.style().columnGap(Space.MD.value())'))
+    assert.ok(cssJava.includes('new Insets(Space.XS.value(), Space.LG.value(), Space.XXL.value(), Space.LG.value())'))
+    assert.ok(cssJava.includes('new Insets(Space.SM.value(), Space.NONE.value(), Space.NONE.value(), Space.NONE.value())'))
+    assert.ok(cssJava.includes('.style().flexGrow(2)'))
+    assert.ok(cssJava.includes('.style().flexShrink(0)'))
+    assert.ok(cssJava.includes('.style().width(SizeToken.TAB_WIDTH_LG.value())'))
+    assert.ok(cssJava.includes('.style().minWidth(SizeToken.TAB_WIDTH_SM.value())'))
+    assert.ok(cssJava.includes('.style().maxWidth(SizeToken.SCENE_WIDE.value())'))
+    assert.ok(cssJava.includes('.style().height(SizeToken.CONTROL_HEIGHT_MD.value())'))
+    assert.ok(cssJava.includes('.style().minHeight(Space.NONE.value())'))
+    assert.ok(cssJava.includes('.style().maxHeight(SizeToken.CONTROL_HEIGHT_LG.value())'))
+    assert.ok(!/\b0x[0-9a-fA-F]+/.test(cssJava))
+
+    // CSS error codes with exact line/column
+    const cssErrCases = [
+      ['CSS_HARDCODED_VALUE', 8, '<style scoped>\n.a {\n  flex-direction: row;\n  gap: 8px;\n}\n</style>'],
+      ['CSS_FORBIDDEN_COLOR', 8, '<style scoped>\n.a {\n  flex-direction: row;\n  background-color: #112233;\n}\n</style>'],
+      ['CSS_UNSUPPORTED_PROPERTY', 8, '<style scoped>\n.a {\n  flex-direction: row;\n  position: fixed;\n}\n</style>'],
+      ['CSS_UNSUPPORTED_SELECTOR', 6, '<style scoped>\ndiv > .a {\n  gap: var(--space-sm);\n}\n</style>'],
+      ['CSS_UNSUPPORTED_LANG', 5, '<style lang="scss">\n.a { gap: var(--space-sm); }\n</style>']
+    ]
+    for (const [expectedCode, expectedLine, styleBlock] of cssErrCases) {
+      const badSfc = `<script setup lang="ts">\nimport { ref } from 'vue'; const x = ref('')\n</script>\n<template><form><div class="a"><input v-model="x" /></div></form></template>\n${styleBlock}`
+      assert.throws(() => compileToJava(badSfc, expectedCode + '.vue', 'p', 'Bad'), err => {
+        return err.code === expectedCode && err.loc?.line === expectedLine
+      }, 'Expected ' + expectedCode + ' at line ' + expectedLine)
+    }
+    const missingClassSfc = `<script setup lang="ts">\nimport { ref } from 'vue'; const x = ref('')\n</script>\n<template><form><div direction="row" class="nope"><input v-model="x" /></div></form></template>`
+    assert.throws(() => compileToJava(missingClassSfc, 'missing.vue', 'p', 'Bad'), { code: 'UNKNOWN_CSS_CLASS' })
 
     console.log('compile-java.cjs --test passed')
     return

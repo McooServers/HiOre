@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const { stripTypeScriptTypes } = require('node:module')
 const { parse, parseCache, compileScript, version } = require('@vue/compiler-sfc')
 const babel = require('@babel/parser')
+const { parseStyles, resolveClassLayout } = require('./parse-css.cjs')
 const exampleProbeDir = process.env.HIORE_PROBE_DIR
   ? path.resolve(process.env.HIORE_PROBE_DIR)
   : path.resolve(__dirname, '../../hiore-official-example/src/vueProbe')
@@ -72,6 +73,7 @@ function emitDts() {
     ' * - Filter: list.value.filter(item => { const k = ...; if (...) return false/true; return boolExpr }).',
     ' * - Handlers: function name(p: Type) { local const/let; if/else; ref.value = expr; props.host.method(...); return; }.',
     ' * - Unsupported in AOT: try/catch, Array.isArray, .find(), .map(), object spread, eval().',
+    ' * - Styles: optional <style scoped> or <style> restricted CSS subset (single class selectors .foo only; flexbox, gap, padding, margin, width/height via var(--space-*) and var(--size-*); zero px/hex colors).',
     ' * - Template: pass entry.id (not whole record) if host/handler expects string; <label> inside <grid> requires v-if.',
     ' */',
     'export type HiOreTheme = ' + validThemes.map(t => JSON.stringify(t)).join(' | ') + ';',
@@ -161,7 +163,7 @@ function compile(text, controls, file = filename) {
     const { line, column } = node.loc.start
     throw Object.assign(Error(file + ':' + line + ':' + column + ' ' + message), { code, loc: { line, column } })
   }
-  if (d.styles.length) fail(d.styles[0], 'CSS 尚未接入，请使用内置主题')
+  const cssMap = parseStyles(d.styles, schema, file, fail)
   if (!d.template || !d.scriptSetup || d.script || d.scriptSetup.lang !== 'ts') {
     throw Error(file + ' 需要 template 和 script setup lang="ts"')
   }
@@ -185,8 +187,16 @@ function compile(text, controls, file = filename) {
   const locs = []
   const allowedContainers = schema.roots[root.tag].containers
   function validateLayoutAttr(p, key) {
+    if (key === ':class') {
+      fail(p, '暂不支持动态 :class 绑定，请使用静态 class="..."', 'UNSUPPORTED_SYNTAX')
+    }
     const spec = layoutAttrs[key]
     if (!spec) return false
+    if (key === 'class') {
+      if (p.type !== 6) fail(p, 'class 仅支持静态类名', 'UNSUPPORTED_SYNTAX')
+      resolveClassLayout(p.value?.content ?? '', cssMap, p, fail)
+      return true
+    }
     const val = p.value?.content
     if (p.type !== 6 || !val || !spec.enum.includes(val)) {
       fail(p, key + ' 仅支持 Token: ' + spec.enum.join(' | '), 'INVALID_TOKEN')
@@ -202,22 +212,28 @@ function compile(text, controls, file = filename) {
       if (node.type === 3) continue
       if (node.tag === 'div') {
         let dir = null
+        let classDir = null
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
           if (key === 'direction') {
-            if (p.type !== 6 || !['row', 'column'].includes(p.value?.content)) {
-              fail(p, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+            if (p.type !== 6 || !['row', 'column', 'row-reverse', 'column-reverse'].includes(p.value?.content)) {
+              fail(p, 'div 需要静态 direction="row"、"column"、"row-reverse" 或 "column-reverse"', 'INVALID_DIRECTION')
             }
             dir = p.value.content
           } else if (key === 'v-if') {
             if (!p.exp?.content?.trim()) fail(p, 'v-if 需要表达式', 'MISSING_BINDING')
+          } else if (key === 'class') {
+            if (p.type !== 6) fail(p, 'class 仅支持静态类名', 'UNSUPPORTED_SYNTAX')
+            const resolved = resolveClassLayout(p.value?.content ?? '', cssMap, p, fail)
+            if (resolved.direction) classDir = resolved.direction
           } else if (!validateLayoutAttr(p, key)) {
-            fail(p, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+            fail(p, 'div 需要静态 direction="row" 或 "column"（或在 <style> 中指定 flex-direction）', 'INVALID_DIRECTION')
           }
         }
-        if (!dir) fail(node, 'div 需要静态 direction="row" 或 "column"', 'INVALID_DIRECTION')
+        const finalDir = dir || classDir
+        if (!finalDir) fail(node, 'div 需要静态 direction="row" 或 "column"（或在 <style> 中指定 flex-direction）', 'INVALID_DIRECTION')
         const { line, column } = node.loc.start
-        visit(node, [...groups, { direction: dir, line, column }], inVirtualList)
+        visit(node, [...groups, { direction: finalDir, line, column }], inVirtualList)
         continue
       }
       if (allowedContainers.includes(node.tag) && ['surface', 'modal', 'virtual-list', 'slot'].includes(node.tag)) {
@@ -620,6 +636,88 @@ async function main() {
       } finally {
         hubApp.close()
       }
+
+      // Verify restricted <style scoped> CSS subset and exact line-numbered diagnostics.
+      const styledSfc = `<script setup lang="ts">
+import { ref } from 'vue'
+const v = ref('')
+</script>
+<template>
+  <form theme="modern">
+    <div class="box">
+      <input id="s" v-model="v" />
+    </div>
+  </form>
+</template>
+<style scoped>
+.box {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+}
+</style>`
+      const styledControls = []
+      compile(styledSfc, styledControls, 'styled.vue')
+      assert.equal(styledControls.theme, 'modern')
+
+      const badPx = `<script setup lang="ts">
+import { ref } from 'vue'
+const v = ref('')
+</script>
+<template><form><div class="b"><input v-model="v" /></div></form></template>
+<style scoped>
+.b {
+  flex-direction: row;
+  padding: 12px;
+}
+</style>`
+      assert.throws(() => compile(badPx, null, 'bad-px.vue'), err => err.code === 'CSS_HARDCODED_VALUE' && err.loc?.line === 9)
+
+      const badColor = `<script setup lang="ts">
+import { ref } from 'vue'
+const v = ref('')
+</script>
+<template><form><div class="b"><input v-model="v" /></div></form></template>
+<style scoped>
+.b {
+  flex-direction: row;
+  color: #fff;
+}
+</style>`
+      assert.throws(() => compile(badColor, null, 'bad-color.vue'), err => err.code === 'CSS_FORBIDDEN_COLOR' && err.loc?.line === 9)
+
+      const badProp = `<script setup lang="ts">
+import { ref } from 'vue'
+const v = ref('')
+</script>
+<template><form><div class="b"><input v-model="v" /></div></form></template>
+<style scoped>
+.b {
+  flex-direction: row;
+  float: left;
+}
+</style>`
+      assert.throws(() => compile(badProp, null, 'bad-prop.vue'), err => err.code === 'CSS_UNSUPPORTED_PROPERTY' && err.loc?.line === 9)
+
+      const badSel = `<script setup lang="ts">
+import { ref } from 'vue'
+const v = ref('')
+</script>
+<template><form><div direction="row"><input v-model="v" /></div></form></template>
+<style scoped>
+#bad {
+  gap: var(--space-sm);
+}
+</style>`
+      assert.throws(() => compile(badSel, null, 'bad-sel.vue'), err => err.code === 'CSS_UNSUPPORTED_SELECTOR' && err.loc?.line === 7)
+
+      const unknownCls = `<script setup lang="ts">
+import { ref } from 'vue'
+const v = ref('')
+</script>
+<template><form><div direction="row" class="missing"><input v-model="v" /></div></form></template>`
+      assert.throws(() => compile(unknownCls, null, 'unknown-cls.vue'), { code: 'UNKNOWN_CSS_CLASS' })
     } finally {
       app.close()
     }

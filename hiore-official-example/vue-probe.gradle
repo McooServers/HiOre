@@ -58,14 +58,14 @@ def preset = layout.buildDirectory.file('vueProbe/generated/preset.js')
 def modhub = layout.buildDirectory.file('vueProbe/generated/modhub.js')
 
 def compileSfc = tasks.register('compileVueSfc', Exec) {
-    inputs.files('src/vueProbe/Preset.vue', hioreVueSfcCompiler, hioreVueSchemaFile)
+    inputs.files('src/vueProbe/Preset.vue', hioreVueSfcCompiler, hioreVueSchemaFile, hioreVueCssParser)
     outputs.file(preset)
     environment 'NODE_PATH', hioreVueNodeModules
     environment 'HIORE_PROBE_DIR', hioreVueProbeDir.absolutePath
     commandLine 'node', hioreVueSfcCompiler.absolutePath, preset.get().asFile.absolutePath
 }
 def compileHub = tasks.register('compileVueHub', Exec) {
-    inputs.files('src/vueProbe/ModHub.vue', hioreVueSfcCompiler, hioreVueSchemaFile)
+    inputs.files('src/vueProbe/ModHub.vue', hioreVueSfcCompiler, hioreVueSchemaFile, hioreVueCssParser)
     outputs.file(modhub)
     environment 'NODE_PATH', hioreVueNodeModules
     environment 'HIORE_PROBE_DIR', hioreVueProbeDir.absolutePath

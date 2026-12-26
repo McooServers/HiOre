@@ -145,7 +145,7 @@ public final class HiOreValidateCli {
         boolean usesAotOnlyTags = srcText.contains("<slider") || srcText.contains("<choice")
                 || srcText.contains("<dropdown") || srcText.contains("<surface")
                 || srcText.contains("<modal") || srcText.contains("<virtual-list")
-                || srcText.contains("<slot");
+                || srcText.contains("<slot") || srcText.contains("<style");
         if (aotCompiler != null && Files.isRegularFile(aotCompiler)) {
             Path aotDir = Files.createTempDirectory("hiore-validate-aot-");
             try {
@@ -452,7 +452,24 @@ public final class HiOreValidateCli {
                 throw new AssertionError("Expected SCROLL_DEAD_ZONE, got: " + issues);
             }
         }
-        System.err.println("[hioreValidate] self-test passed (5/5 counterexamples + " + cleanResults.size() + " clean targets)");
+        // 6. CSS_HARDCODED_VALUE counterexample
+        Path badCss = Files.createTempFile("hiore-bad-css-", ".vue");
+        try {
+            Files.writeString(badCss,
+                    "<script setup lang=\"ts\">\nimport { ref } from 'vue'\nconst x = ref('')\n</script>\n"
+                            + "<template><form><div class=\"box\"><input v-model=\"x\" /></div></form></template>\n"
+                            + "<style scoped>\n.box {\n  flex-direction: row;\n  padding: 12px;\n}\n</style>\n",
+                    StandardCharsets.UTF_8);
+            VueLayoutInspector.TargetResult badCssResult = validateFile(
+                    badCss, compiler, aotCompiler, pureClasspath, nodeModules, vueDir, engine);
+            if (!hasCode(badCssResult.issues(), "CSS_HARDCODED_VALUE")
+                    || badCssResult.issues().getFirst().line() != 9) {
+                throw new AssertionError("Expected CSS_HARDCODED_VALUE at line 9, got: " + badCssResult.issues());
+            }
+        } finally {
+            Files.deleteIfExists(badCss);
+        }
+        System.err.println("[hioreValidate] self-test passed (6/6 counterexamples + " + cleanResults.size() + " clean targets)");
     }
 
     static Rect2f layoutViewport(SceneModel model, Rect2f viewport) {

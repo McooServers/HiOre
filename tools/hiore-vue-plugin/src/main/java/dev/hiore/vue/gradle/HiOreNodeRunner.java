@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 final class HiOreNodeRunner {
-    static final List<String> TOOL_FILES = List.of("hiore-schema.json", "compile-sfc.cjs", "compile-java.cjs");
+    static final List<String> TOOL_FILES = List.of("hiore-schema.json", "parse-css.cjs", "compile-sfc.cjs", "compile-java.cjs");
     static final String RESOURCE_PREFIX = "dev/hiore/vue/gradle/tools/";
     private static final Set<String> JAVA_KEYWORDS = Set.of(
             "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class",
