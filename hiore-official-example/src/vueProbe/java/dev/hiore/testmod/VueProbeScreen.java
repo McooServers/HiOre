@@ -34,6 +34,9 @@ public final class VueProbeScreen extends Screen {
     private static final boolean MANUAL = Boolean.getBoolean("hiore.vueManual");
     private static final boolean SFC = Boolean.getBoolean("hiore.vueSfc");
     private static final boolean HUB = Boolean.getBoolean("hiore.vueHub");
+    private static final boolean AOT = Boolean.getBoolean("hiore.vueAot");
+    private Object aotInstance;
+    private java.lang.reflect.Method aotSync;
     private VueFormProbe form;
     private VueHubProbe hub;
     private boolean capturedPinned;
@@ -129,6 +132,14 @@ public final class VueProbeScreen extends Screen {
     protected void init() {
         if (host != null) return;
         try {
+            if (AOT) {
+                try {
+                    initAot();
+                } catch (Exception error) {
+                    throw new IllegalStateException("AOT init failed", error);
+                }
+                return;
+            }
             if (SFC) {
                 engine = Engine.create("js");
                 context = newContext();
@@ -428,8 +439,137 @@ public final class VueProbeScreen extends Screen {
                 .mapToLong(bean -> Math.max(0, bean.getCollectionCount())).sum();
     }
 
+    private void initAot() throws Exception {
+        net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterForeground(this)
+                .register((screen, extractor, mouseX, mouseY, delta) -> hubFrames++);
+        String className = System.getProperty("hiore.vueAotClass", "dev.hiore.testmod.generated.ModHubAotScene");
+        boolean sample = Boolean.getBoolean("hiore.vueAotSample");
+        List<AotItem> sampleItems = new ArrayList<>();
+        java.util.Set<String> sampleFavs = new java.util.HashSet<>();
+        if (sample) {
+            sampleItems.add(new AotItem("faithful-32x", "Faithful 32x", true));
+            sampleItems.add(new AotItem("hiore-dark-pack", "HiOre 暗色材质包", true));
+            sampleItems.add(new AotItem("classic-sound", "Classic 音效包", true));
+            sampleItems.add(new AotItem("legacy-shader", "Legacy 光影包", false));
+            sampleFavs.add("hiore-dark-pack");
+        }
+        Class<?> cls = Class.forName(className);
+        java.lang.reflect.Constructor<?> ctor = null;
+        for (var candidate : cls.getConstructors()) {
+            if (candidate.getParameterCount() == 2
+                    && candidate.getParameterTypes()[0] == String.class
+                    && candidate.getParameterTypes()[1].isInterface()) {
+                ctor = candidate;
+                break;
+            }
+        }
+        if (ctor == null) {
+            throw new IllegalStateException("Expected (String, HostInterface) ctor on " + className);
+        }
+        Class<?> hostIface = ctor.getParameterTypes()[1];
+        Object proxy = java.lang.reflect.Proxy.newProxyInstance(
+                cls.getClassLoader(),
+                new Class<?>[] { hostIface },
+                (obj, method, args) -> switch (method.getName()) {
+                    case "toggleFavorite" -> {
+                        String id = String.valueOf(args[0]);
+                        if (sample) {
+                            if (!sampleFavs.remove(id)) sampleFavs.add(id);
+                        } else {
+                            dev.hiore.adapter262.HiOreModCatalog.toggleFavorite(id);
+                        }
+                        yield aotSnapshotJson(sample, sampleItems, sampleFavs);
+                    }
+                    case "openMod" -> {
+                        String id = String.valueOf(args[0]);
+                        if (sample) {
+                            yield sampleItems.stream().anyMatch(it -> it.id().equals(id) && it.canOpen());
+                        }
+                        yield dev.hiore.adapter262.HiOreModCatalog.open(id);
+                    }
+                    case "closeHub" -> {
+                        onClose();
+                        yield null;
+                    }
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        String initialJson = aotSnapshotJson(sample, sampleItems, sampleFavs);
+        aotInstance = ctor.newInstance(initialJson, proxy);
+        aotSync = cls.getMethod("sync", dev.hiore.components.ComponentTree.class);
+        var scene = (dev.hiore.components.scene.SceneModel) cls.getMethod("scene").invoke(aotInstance);
+        var theme = (dev.hiore.theme.OreTheme) cls.getMethod("theme").invoke(aotInstance);
+        String themeOverride = System.getProperty("hiore.vueAotTheme", "");
+        if ("modern".equalsIgnoreCase(themeOverride)) {
+            theme = OreTokens.MODERN;
+        } else if ("soft".equalsIgnoreCase(themeOverride)) {
+            theme = OreTokens.SOFT;
+        } else if ("ore".equalsIgnoreCase(themeOverride)) {
+            theme = OreTokens.DARK;
+        }
+        host = HiOreHost.mount(this, scene, theme);
+        System.out.printf(Locale.ROOT, "[AOT] mounted %s sample=%s theme=%s graalLoaded=false%n",
+                className, sample, themeOverride.isEmpty() ? "default" : themeOverride);
+    }
+
+    private record AotItem(String id, String name, boolean canOpen) {
+    }
+
+    private static String aotSnapshotJson(boolean sample, List<AotItem> sampleItems, java.util.Set<String> sampleFavs) {
+        List<String[]> rows = new ArrayList<>();
+        if (sample) {
+            List<AotItem> sorted = new ArrayList<>(sampleItems);
+            sorted.sort(java.util.Comparator
+                    .comparing((AotItem it) -> sampleFavs.contains(it.id())).reversed()
+                    .thenComparing(AotItem::name, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(AotItem::id));
+            for (AotItem it : sorted) {
+                rows.add(new String[] { it.id(), it.name(), it.canOpen() ? "可启用  >" : "暂不可用",
+                        String.valueOf(sampleFavs.contains(it.id())), String.valueOf(it.canOpen()) });
+            }
+        } else {
+            for (var item : dev.hiore.adapter262.HiOreModCatalog.entries()) {
+                rows.add(new String[] { item.id(), item.displayName(),
+                        item.canOpen() ? "打开界面  >" : "未提供入口",
+                        String.valueOf(item.favorite()), String.valueOf(item.canOpen()) });
+            }
+        }
+        StringBuilder sb = new StringBuilder(256).append('[');
+        for (int i = 0; i < rows.size(); i++) {
+            if (i > 0) sb.append(',');
+            String[] r = rows.get(i);
+            sb.append("{\"id\":").append(VueLayoutInspector.json(r[0]))
+                    .append(",\"name\":").append(VueLayoutInspector.json(r[1]))
+                    .append(",\"detail\":").append(VueLayoutInspector.json(r[2]))
+                    .append(",\"favorite\":").append(r[3])
+                    .append(",\"canOpen\":").append(r[4])
+                    .append('}');
+        }
+        return sb.append(']').toString();
+    }
+
     @Override
     public void tick() {
+        if (AOT) {
+            try {
+                if (aotSync != null && aotInstance != null && host != null) {
+                    aotSync.invoke(aotInstance, host.scene().tree());
+                }
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("AOT sync failed", error);
+            }
+            String shot = System.getProperty("hiore.shot");
+            if (shot != null && !capturedPreview && hubFrames >= 3) {
+                capturedPreview = true;
+                Minecraft client = Minecraft.getInstance();
+                net.minecraft.client.Screenshot.grab(client.gameDirectory, shot,
+                        client.gameRenderer.mainRenderTarget(), 1,
+                        message -> {
+                            System.out.println("[AOT] shot: " + message);
+                            client.execute(client::stop);
+                        });
+            }
+            return;
+        }
         if (HUB) {
             hub.sync(host.scene().tree());
             if (!loggedInitialLayout && host.scene().tree().root().bounds().width() > 0f) {
@@ -610,6 +750,8 @@ public final class VueProbeScreen extends Screen {
             app = null;
             form = null;
             hub = null;
+            aotInstance = null;
+            aotSync = null;
             change = null;
             try {
                 if (host != null) host.unmount();

@@ -178,6 +178,12 @@ function compileToJava(text, file, pkgName, className) {
           : { code: String(node.value) + 'd', type: 'double' }
       case 'ParenthesizedExpression':
         return transpileExpr(node.expression, scopeTypes, expectedType)
+      case 'TSAsExpression': {
+        const targetType = tsTypeToKind(node.typeAnnotation, scriptFail)
+        return transpileExpr(node.expression, scopeTypes, targetType)
+      }
+      case 'TSNonNullExpression':
+        return transpileExpr(node.expression, scopeTypes, expectedType)
       case 'ArrayExpression': {
         const elems = node.elements.map(el => transpileExpr(el, scopeTypes))
         const elemType = elems.length ? elems[0].type : 'string'
@@ -562,28 +568,72 @@ function compileToJava(text, file, pkgName, className) {
     }
   }
 
+  function lowerFuncStmt(s, indent, scope, out) {
+    if (s.type === 'BlockStatement') {
+      const innerScope = new Map(scope)
+      for (const child of s.body) lowerFuncStmt(child, indent, innerScope, out)
+      return
+    }
+    if (s.type === 'VariableDeclaration' && (s.kind === 'const' || s.kind === 'let')) {
+      for (const decl of s.declarations) {
+        if (decl.id.type !== 'Identifier' || !decl.init) {
+          scriptFail(decl, '函数体局部变量仅支持简单标识符声明')
+        }
+        const declaredType = decl.id.typeAnnotation ? tsTypeToKind(decl.id.typeAnnotation, scriptFail) : null
+        const rhs = transpileExpr(decl.init, scope, declaredType)
+        const finalType = declaredType || rhs.type
+        scope.set(decl.id.name, finalType)
+        out.push(indent + javaTypeOf(finalType) + ' ' + decl.id.name + ' = ' + rhs.code + ';')
+      }
+      return
+    }
+    if (s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression'
+        && s.expression.operator === '=') {
+      const left = s.expression.left
+      if (left.type === 'MemberExpression' && !left.computed && left.property.type === 'Identifier'
+          && left.property.name === 'value' && left.object.type === 'Identifier' && refs.has(left.object.name)) {
+        const expected = refs.get(left.object.name).type
+        const rhs = transpileExpr(s.expression.right, scope, expected)
+        out.push(indent + 'this.' + left.object.name + ' = ' + rhs.code + ';')
+        return
+      }
+      if (left.type === 'Identifier' && scope.has(left.name)) {
+        const expected = scope.get(left.name)
+        const rhs = transpileExpr(s.expression.right, scope, expected)
+        out.push(indent + left.name + ' = ' + rhs.code + ';')
+        return
+      }
+    }
+    if (s.type === 'ExpressionStatement' && s.expression.type === 'CallExpression') {
+      const call = transpileExpr(s.expression, scope)
+      out.push(indent + call.code + ';')
+      return
+    }
+    if (s.type === 'IfStatement') {
+      const test = transpileExpr(s.test, scope)
+      out.push(indent + 'if (' + toBooleanExpr(test) + ') {')
+      lowerFuncStmt(s.consequent, indent + '    ', new Map(scope), out)
+      if (s.alternate) {
+        out.push(indent + '} else {')
+        lowerFuncStmt(s.alternate, indent + '    ', new Map(scope), out)
+      }
+      out.push(indent + '}')
+      return
+    }
+    if (s.type === 'ReturnStatement' && !s.argument) {
+      out.push(indent + 'syncBindings();')
+      out.push(indent + 'return;')
+      return
+    }
+    scriptFail(s, '函数体仅支持 ref.value 赋值、局部 const/let、if/else、return; 与方法调用')
+  }
+
   const methodCodes = []
   for (const fn of functions) {
     const scope = new Map(fn.params.map(p => [p.name, p.type]))
     const stmts = []
     for (const s of fn.bodyNode.body) {
-      if (s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression'
-          && s.expression.operator === '=') {
-        const left = s.expression.left
-        if (left.type === 'MemberExpression' && !left.computed && left.property.type === 'Identifier'
-            && left.property.name === 'value' && left.object.type === 'Identifier' && refs.has(left.object.name)) {
-          const expected = refs.get(left.object.name).type
-          const rhs = transpileExpr(s.expression.right, scope, expected)
-          stmts.push('        this.' + left.object.name + ' = ' + rhs.code + ';')
-          continue
-        }
-      }
-      if (s.type === 'ExpressionStatement' && s.expression.type === 'CallExpression') {
-        const call = transpileExpr(s.expression, scope)
-        stmts.push('        ' + call.code + ';')
-        continue
-      }
-      scriptFail(s, '函数体仅支持 ref.value 赋值与方法调用语句')
+      lowerFuncStmt(s, '        ', scope, stmts)
     }
     stmts.push('        syncBindings();')
     const sigParams = fn.params.map(p => javaTypeOf(p.type) + ' ' + p.name).join(', ')
@@ -1854,7 +1904,7 @@ const props = defineProps<{
 const filterLabels = ['全部', '已星标', '可启用']
 const filter = ref(0)
 const query = ref('')
-const items = ref<BrowserEntry[]>(JSON.parse(props.initialJson))
+const items = ref(JSON.parse(props.initialJson) as BrowserEntry[])
 const status = ref('初始状态')
 const filtered = computed(() => {
   const needle = query.value.trim().toLowerCase()
@@ -1866,8 +1916,15 @@ const filtered = computed(() => {
   })
 })
 function onFilter(idx: number) { filter.value = idx }
-function onOpen(id: string) { status.value = props.host.openMod(id) ? '已打开 ' + id : '不可打开 ' + id }
-function onToggle(id: string) { items.value = JSON.parse(props.host.toggleFavorite(id)); status.value = '已切换星标 ' + id }
+function onOpen(id: string) {
+  const ok = props.host.openMod(id)
+  if (ok) {
+    status.value = '已打开 ' + id
+  } else {
+    status.value = '不可打开 ' + id
+  }
+}
+function onToggle(id: string) { items.value = JSON.parse(props.host.toggleFavorite(id)) as BrowserEntry[]; status.value = '已切换星标 ' + id }
 function onClose() { props.host.closeHub() }
 </script>
 <template>
@@ -1890,6 +1947,9 @@ function onClose() { props.host.closeHub() }
 </template>`
     const blindFixJava = compileToJava(blindFixSfc, 'blind-fix.vue', 'dev.hiore.testmod.generated', 'BlindFixAotScene')
     assert.ok(blindFixJava.includes('public interface HostProp {'))
+    assert.ok(blindFixJava.includes('parseBrowserEntryList('))
+    assert.ok(blindFixJava.includes('boolean ok = this.host.openMod(id);'))
+    assert.ok(blindFixJava.includes('if (ok) {'))
     assert.ok(blindFixJava.includes('if (needle.isEmpty()) { __out.add(item); continue; }'))
     assert.ok(blindFixJava.includes('onFilter(idx);'))
     assert.ok(blindFixJava.includes('syncConditionals('))

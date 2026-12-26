@@ -9,7 +9,9 @@ import dev.hiore.core.anim.Easings;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.Motion;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
@@ -316,16 +318,41 @@ public final class OreModal extends OreWidget {
         ctx.pushOpacity(alpha);
         try {
             fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
-            fill(ctx, ColorRole.SURFACE_CARD, modalRect.x(), modalRect.y(),
-                    modalRect.width(), modalRect.height());
-            outline(ctx, ColorRole.BORDER_OUTER, modalRect.x(), modalRect.y(),
-                    modalRect.width(), modalRect.height(), Border.HAIRLINE.value());
-            if (showHeader) {
-                float headerH = headerHeight();
-                fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, modalRect.x(), modalRect.y(),
-                        modalRect.width(), headerH);
-                fill(ctx, ColorRole.BORDER_OUTER, modalRect.x(), modalRect.y() + headerH - Border.HAIRLINE.value(),
-                        modalRect.width(), Border.HAIRLINE.value());
+            FormAppearance form = context.theme().formAppearance();
+            float pixel = Border.HAIRLINE.value();
+            if (form == FormAppearance.ROUNDED) {
+                float r = Math.min(context.theme().radius(Radius.LG),
+                        Math.min(modalRect.width(), modalRect.height()) * 0.5f);
+                if (r >= Radius.SM.value()) {
+                    fillRounded(ctx, ColorRole.BORDER_OUTER, modalRect.x(), modalRect.y(),
+                            modalRect.width(), modalRect.height(), r);
+                    fillRounded(ctx, ColorRole.SURFACE_CARD, modalRect.x() + pixel, modalRect.y() + pixel,
+                            modalRect.width() - pixel * 2f, modalRect.height() - pixel * 2f, Math.max(0f, r - pixel));
+                } else {
+                    fill(ctx, ColorRole.SURFACE_CARD, modalRect.x(), modalRect.y(),
+                            modalRect.width(), modalRect.height());
+                    outline(ctx, ColorRole.BORDER_OUTER, modalRect.x(), modalRect.y(),
+                            modalRect.width(), modalRect.height(), pixel);
+                }
+                if (showHeader) {
+                    float headerH = headerHeight();
+                    fillForm(ctx, ColorRole.SURFACE_RAISED_DEFAULT, modalRect.x() + pixel, modalRect.y() + pixel,
+                            modalRect.width() - pixel * 2f, headerH - pixel, Radius.MD);
+                    fill(ctx, ColorRole.BORDER_OUTER, modalRect.x() + pixel, modalRect.y() + headerH - pixel,
+                            modalRect.width() - pixel * 2f, pixel);
+                }
+            } else {
+                fill(ctx, ColorRole.SURFACE_CARD, modalRect.x(), modalRect.y(),
+                        modalRect.width(), modalRect.height());
+                outline(ctx, ColorRole.BORDER_OUTER, modalRect.x(), modalRect.y(),
+                        modalRect.width(), modalRect.height(), pixel);
+                if (showHeader) {
+                    float headerH = headerHeight();
+                    fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, modalRect.x(), modalRect.y(),
+                            modalRect.width(), headerH);
+                    fill(ctx, ColorRole.BORDER_OUTER, modalRect.x(), modalRect.y() + headerH - pixel,
+                            modalRect.width(), pixel);
+                }
             }
         } finally {
             ctx.popOpacity();
@@ -388,14 +415,29 @@ public final class OreModal extends OreWidget {
             float h = panelHeight(area);
             float x = area.x() + (area.width() - w) * 0.5f;
             float y = area.y() + (area.height() - h) * 0.5f;
-            fill(ctx, ColorRole.SURFACE_BASE, x, y, w, h);
-            outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), Border.HAIRLINE.value(), h - Border.THICK.value());
-            fill(ctx, ColorRole.BEVEL_LIGHT, x + w - Border.THICK.value(), y + Border.HAIRLINE.value(), Border.HAIRLINE.value(), h - Border.THICK.value());
-            fill(ctx, ColorRole.BEVEL_DARK, x + Border.HAIRLINE.value(), y + h - Border.THICK.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
-            fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, x + w - (SizeToken.MODAL_OK_W.value() + Space.SM.value() + Space.XXS.value()), y + h - SizeToken.SLOT_LARGE.value(), SizeToken.MODAL_OK_W.value(), SizeToken.SLOT_STANDARD.value());
-            outline(ctx, ColorRole.BORDER_OUTER, x + w - (SizeToken.MODAL_OK_W.value() + Space.SM.value() + Space.XXS.value()), y + h - SizeToken.SLOT_LARGE.value(), SizeToken.MODAL_OK_W.value(), SizeToken.SLOT_STANDARD.value(), Border.HAIRLINE.value());
+            float okX = x + w - (SizeToken.MODAL_OK_W.value() + Space.SM.value() + Space.XXS.value());
+            float okY = y + h - SizeToken.SLOT_LARGE.value();
+            float okW = SizeToken.MODAL_OK_W.value();
+            float okH = SizeToken.SLOT_STANDARD.value();
+            FormAppearance form = context.theme().formAppearance();
+            if (form == FormAppearance.ORE) {
+                fill(ctx, ColorRole.SURFACE_BASE, x, y, w, h);
+                outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Border.HAIRLINE.value());
+                fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
+                fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), Border.HAIRLINE.value(), h - Border.THICK.value());
+                fill(ctx, ColorRole.BEVEL_LIGHT, x + w - Border.THICK.value(), y + Border.HAIRLINE.value(), Border.HAIRLINE.value(), h - Border.THICK.value());
+                fill(ctx, ColorRole.BEVEL_DARK, x + Border.HAIRLINE.value(), y + h - Border.THICK.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
+                fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, okX, okY, okW, okH);
+                outline(ctx, ColorRole.BORDER_OUTER, okX, okY, okW, okH, Border.HAIRLINE.value());
+            } else if (form == FormAppearance.FLAT) {
+                fill(ctx, ColorRole.SURFACE_BASE, x, y, w, h);
+                outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Border.HAIRLINE.value());
+                fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, okX, okY, okW, okH);
+                outline(ctx, ColorRole.BORDER_OUTER, okX, okY, okW, okH, Border.HAIRLINE.value());
+            } else {
+                fillForm(ctx, ColorRole.SURFACE_BASE, x, y, w, h, Radius.LG);
+                fillForm(ctx, ColorRole.SURFACE_RAISED_DEFAULT, okX, okY, okW, okH, Radius.LG);
+            }
         } finally {
             ctx.popOpacity();
         }

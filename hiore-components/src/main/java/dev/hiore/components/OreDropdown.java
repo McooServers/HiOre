@@ -8,6 +8,8 @@ import dev.hiore.layout.ViewportClamp;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
 
@@ -121,11 +123,19 @@ public final class OreDropdown extends OreInteractive {
 
     @Override
     public void renderBackground(IRenderContext ctx) {
-        fill(ctx, ColorRole.SURFACE_CARD, bounds().x(), bounds().y(), bounds().width(), bounds().height());
-        outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
-        fill(ctx, ColorRole.BEVEL_LIGHT, bounds().x() + Border.HAIRLINE.value(), bounds().y() + Border.HAIRLINE.value(), bounds().width() - Border.THICK.value(), Border.HAIRLINE.value());
-        fill(ctx, ColorRole.BEVEL_DARK, bounds().x() + Border.HAIRLINE.value(), bounds().y() + bounds().height() - Border.HAIRLINE.value(),
-                bounds().width() - Border.THICK.value(), Border.HAIRLINE.value());
+        FormAppearance form = context.theme().formAppearance();
+        if (form == FormAppearance.ORE) {
+            fill(ctx, ColorRole.SURFACE_CARD, bounds().x(), bounds().y(), bounds().width(), bounds().height());
+            outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
+            fill(ctx, ColorRole.BEVEL_LIGHT, bounds().x() + Border.HAIRLINE.value(), bounds().y() + Border.HAIRLINE.value(), bounds().width() - Border.THICK.value(), Border.HAIRLINE.value());
+            fill(ctx, ColorRole.BEVEL_DARK, bounds().x() + Border.HAIRLINE.value(), bounds().y() + bounds().height() - Border.HAIRLINE.value(),
+                    bounds().width() - Border.THICK.value(), Border.HAIRLINE.value());
+        } else if (form == FormAppearance.FLAT) {
+            fill(ctx, ColorRole.SURFACE_CARD, bounds().x(), bounds().y(), bounds().width(), bounds().height());
+            outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
+        } else {
+            fillForm(ctx, ColorRole.SURFACE_CARD, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Radius.LG);
+        }
         float arrowX = Math.round(bounds().x() + bounds().width() - SizeToken.SLOT_STANDARD.value());
         float arrowY = Math.round(bounds().y() + (bounds().height() - ICON_GRID) * 0.5f);
         int[] arrow = open ? CHEVRON_UP : CHEVRON_DOWN;
@@ -189,22 +199,48 @@ public final class OreDropdown extends OreInteractive {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, w, h);
-            for (int i = 0; i < items.size(); i++) {
-                float itemY = y + Border.HAIRLINE.value() + i * SizeToken.SLOT_STANDARD.value();
-                fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, x + Border.HAIRLINE.value(), itemY, w - Border.THICK.value(), (SizeToken.SLOT_STANDARD.value() - Border.HAIRLINE.value()));
-                if (i > 0) {
-                    fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), itemY - Border.HAIRLINE.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
+            float line = Border.HAIRLINE.value();
+            float thick = Border.THICK.value();
+            FormAppearance form = context.theme().formAppearance();
+            if (form == FormAppearance.ORE) {
+                fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, w, h);
+                for (int i = 0; i < items.size(); i++) {
+                    float itemY = y + line + i * SizeToken.SLOT_STANDARD.value();
+                    fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, x + line, itemY, w - thick, (SizeToken.SLOT_STANDARD.value() - line));
+                    if (i > 0) {
+                        fill(ctx, ColorRole.BEVEL_LIGHT, x + line, itemY - line, w - thick, line);
+                    }
+                    if (i == owner.selected()) {
+                        fill(ctx, ColorRole.ACCENT_DEFAULT, x + line, itemY, thick, (SizeToken.SLOT_STANDARD.value() - line));
+                    }
                 }
-                if (i == owner.selected()) {
-                    fill(ctx, ColorRole.ACCENT_DEFAULT, x + Border.HAIRLINE.value(), itemY, Border.THICK.value(), (SizeToken.SLOT_STANDARD.value() - Border.HAIRLINE.value()));
+                fill(ctx, ColorRole.BORDER_OUTER, x, y, w, line);
+                fill(ctx, ColorRole.BORDER_OUTER, x, y + h - line, w, line);
+                fill(ctx, ColorRole.BORDER_OUTER, x, y + line, line, h - thick);
+                fill(ctx, ColorRole.BORDER_OUTER, x + w - line, y + line, line, h - thick);
+                fill(ctx, ColorRole.BEVEL_LIGHT, x + line, y + line, w - thick, line);
+            } else if (form == FormAppearance.FLAT) {
+                fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
+                int sel = owner.selected();
+                if (sel >= 0 && sel < items.size()) {
+                    float itemY = y + line + sel * SizeToken.SLOT_STANDARD.value();
+                    float itemH = SizeToken.SLOT_STANDARD.value() - line;
+                    fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, x + line, itemY, w - thick, itemH);
+                    fill(ctx, ColorRole.ACCENT_DEFAULT, x + line, itemY, thick, itemH);
+                }
+                outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, line);
+            } else {
+                fillForm(ctx, ColorRole.SURFACE_CARD, x, y, w, h, Radius.LG);
+                int sel = owner.selected();
+                if (sel >= 0 && sel < items.size()) {
+                    float itemY = y + line + sel * SizeToken.SLOT_STANDARD.value();
+                    float itemH = SizeToken.SLOT_STANDARD.value() - line;
+                    fillForm(ctx, ColorRole.SURFACE_RAISED_DEFAULT, x + thick, itemY + line,
+                            w - thick * 2f, itemH - thick, Radius.SM);
+                    fillForm(ctx, ColorRole.ACCENT_DEFAULT, x + thick, itemY + thick,
+                            thick, Math.max(thick, itemH - thick * 2f), Radius.SM);
                 }
             }
-            fill(ctx, ColorRole.BORDER_OUTER, x, y, w, Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BORDER_OUTER, x, y + h - Border.HAIRLINE.value(), w, Border.HAIRLINE.value());
-            fill(ctx, ColorRole.BORDER_OUTER, x, y + Border.HAIRLINE.value(), Border.HAIRLINE.value(), h - Border.THICK.value());
-            fill(ctx, ColorRole.BORDER_OUTER, x + w - Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), Border.HAIRLINE.value(), h - Border.THICK.value());
-            fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
         }
 
         @Override

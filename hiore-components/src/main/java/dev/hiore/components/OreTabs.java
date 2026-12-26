@@ -7,6 +7,8 @@ import dev.hiore.core.text.TextGeometry;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
@@ -529,10 +531,27 @@ public final class OreTabs extends OreInteractive {
         float y = bounds().y();
         float w = bounds().width();
         float h = bounds().height();
-        fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
-        outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Border.HAIRLINE.value());
-        fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
-        fill(ctx, ColorRole.BEVEL_DARK, x + Border.HAIRLINE.value(), y + h - Border.THICK.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
+        FormAppearance form = context.theme().formAppearance();
+        if (form == FormAppearance.ORE) {
+            fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
+            outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Border.HAIRLINE.value());
+            fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
+            fill(ctx, ColorRole.BEVEL_DARK, x + Border.HAIRLINE.value(), y + h - Border.THICK.value(), w - Border.THICK.value(), Border.HAIRLINE.value());
+        } else if (form == FormAppearance.FLAT) {
+            fill(ctx, ColorRole.SURFACE_CARD, x, y, w, h);
+            float line = Border.HAIRLINE.value();
+            if (placement == TabPlacement.TOP) {
+                fill(ctx, ColorRole.BORDER_OUTER, x, y + h - line, w, line);
+            } else if (placement == TabPlacement.BOTTOM) {
+                fill(ctx, ColorRole.BORDER_OUTER, x, y, w, line);
+            } else if (placement == TabPlacement.LEFT) {
+                fill(ctx, ColorRole.BORDER_OUTER, x + w - line, y, line, h);
+            } else {
+                fill(ctx, ColorRole.BORDER_OUTER, x, y, line, h);
+            }
+        } else {
+            fillForm(ctx, ColorRole.SURFACE_CARD, x, y, w, h, Radius.LG);
+        }
 
         boolean clipped = scrollable && scrollOffset > 0f;
         if (clipped) {
@@ -594,31 +613,95 @@ public final class OreTabs extends OreInteractive {
     }
 
     private void fillSelected(IRenderContext ctx, int start, int length) {
+        FormAppearance form = context.theme().formAppearance();
+        float thick = Border.THICK.value();
+        if (form != FormAppearance.ORE) {
+            if (placement.vertical()) {
+                float sx = bounds().x() + thick;
+                float sy = bounds().y() + start + thick;
+                float sw = bounds().width() - thick * 2f;
+                float sh = length - thick * 2f;
+                if (form == FormAppearance.ROUNDED) {
+                    fillForm(ctx, ColorRole.SURFACE_RAISED_DEFAULT, sx, sy, sw, sh, Radius.MD);
+                } else {
+                    fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, bounds().x(), bounds().y() + start,
+                            bounds().width(), length);
+                }
+            } else {
+                float sx = bounds().x() + start + thick;
+                float sy = bounds().y() + thick;
+                float sw = length - thick * 2f;
+                float sh = bounds().height() - thick * 2f;
+                if (form == FormAppearance.ROUNDED) {
+                    fillForm(ctx, ColorRole.SURFACE_RAISED_DEFAULT, sx, sy, sw, sh, Radius.MD);
+                } else {
+                    fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, bounds().x() + start, bounds().y(),
+                            length, bounds().height());
+                }
+            }
+        }
+        if (form == FormAppearance.ROUNDED) {
+            float inset = Math.min(Space.SM.value(), Math.max(0f, (length - thick) * 0.5f));
+            float barLen = Math.max(thick, length - inset * 2f);
+            if (placement == TabPlacement.TOP) {
+                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + start + inset,
+                        bounds().y() + bounds().height() - thick, barLen, thick, Radius.SM);
+            } else if (placement == TabPlacement.BOTTOM) {
+                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + start + inset,
+                        bounds().y(), barLen, thick, Radius.SM);
+            } else if (placement == TabPlacement.LEFT) {
+                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(),
+                        bounds().y() + start + inset, thick, barLen, Radius.SM);
+            } else {
+                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + bounds().width() - thick,
+                        bounds().y() + start + inset, thick, barLen, Radius.SM);
+            }
+            return;
+        }
         if (placement == TabPlacement.TOP) {
             fill(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + start,
-                    bounds().y() + bounds().height() - Border.THICK.value(), length, Border.THICK.value());
+                    bounds().y() + bounds().height() - thick, length, thick);
         } else if (placement == TabPlacement.BOTTOM) {
-            fill(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + start, bounds().y(), length, Border.THICK.value());
+            fill(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + start, bounds().y(), length, thick);
         } else if (placement == TabPlacement.LEFT) {
-            fill(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(), bounds().y() + start, Border.THICK.value(), length);
+            fill(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(), bounds().y() + start, thick, length);
         } else {
-            fill(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + bounds().width() - Border.THICK.value(),
-                    bounds().y() + start, Border.THICK.value(), length);
+            fill(ctx, ColorRole.ACCENT_DEFAULT, bounds().x() + bounds().width() - thick,
+                    bounds().y() + start, thick, length);
         }
     }
 
     private void fillTabHover(IRenderContext ctx, int start, int length) {
+        FormAppearance form = context.theme().formAppearance();
+        float thick = Border.THICK.value();
+        if (form == FormAppearance.ROUNDED) {
+            if (placement.vertical()) {
+                fillForm(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x() + thick, bounds().y() + start + thick,
+                        bounds().width() - thick * 2f, length - thick * 2f, Radius.MD);
+            } else {
+                fillForm(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x() + start + thick, bounds().y() + thick,
+                        length - thick * 2f, bounds().height() - thick * 2f, Radius.MD);
+            }
+            return;
+        }
         if (placement.vertical()) {
-            fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x() + Border.THICK.value(), bounds().y() + start,
+            fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x() + thick, bounds().y() + start,
                     bounds().width() - Space.XS.value(), length);
         } else {
-            fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x() + start, bounds().y() + Border.THICK.value(),
+            fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x() + start, bounds().y() + thick,
                     length, bounds().height() - Space.XS.value());
         }
     }
 
     private void fillAddHover(IRenderContext ctx) {
-        if (addHover) {
+        if (!addHover) {
+            return;
+        }
+        if (context.theme().formAppearance() == FormAppearance.ROUNDED) {
+            float thick = Border.THICK.value();
+            fillForm(ctx, ColorRole.SURFACE_RAISED_HOVER, addSide() + thick, addCrossStart() + thick,
+                    addWidth() - thick * 2f, addCrossLength() - thick * 2f, Radius.MD);
+        } else {
             fill(ctx, ColorRole.SURFACE_RAISED_HOVER, addSide(), addCrossStart(),
                     addWidth(), addCrossLength());
         }

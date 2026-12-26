@@ -6,7 +6,9 @@ import dev.hiore.layout.LayoutEngine;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.Motion;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 
@@ -193,8 +195,14 @@ public final class OreScrollPane extends OreWidget {
 
     @Override
     public void renderBackground(IRenderContext ctx) {
-        fill(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(), bounds().width(), bounds().height());
-        outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
+        FormAppearance form = context.theme().formAppearance();
+        if (form == FormAppearance.ROUNDED) {
+            fillForm(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(),
+                    bounds().width(), bounds().height(), Radius.LG);
+        } else {
+            fill(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(), bounds().width(), bounds().height());
+            outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
+        }
         ctx.pushClip(bounds());
         ctx.pushTransform(0f, -scrollY, Border.HAIRLINE.value());
         try {
@@ -211,10 +219,18 @@ public final class OreScrollPane extends OreWidget {
         ctx.pushOpacity(alpha);
         try {
             float trackX = bounds().x() + bounds().width() - SCROLLBAR_TRACK_W - Border.HAIRLINE.value();
-            fill(ctx, ColorRole.SCROLL_TRACK, trackX, bounds().y() + Border.HAIRLINE.value(),
-                    SCROLLBAR_TRACK_W, bounds().height() - Border.THICK.value());
-            fill(ctx, draggingThumb || focused ? ColorRole.SCROLL_THUMB_HOVER : ColorRole.SCROLL_THUMB,
-                    thumb.x(), thumb.y(), thumb.width(), thumb.height());
+            ColorRole thumbRole = draggingThumb || focused ? ColorRole.SCROLL_THUMB_HOVER : ColorRole.SCROLL_THUMB;
+            if (form == FormAppearance.ROUNDED) {
+                float r = SCROLLBAR_TRACK_W * 0.5f;
+                fillRounded(ctx, ColorRole.SCROLL_TRACK, trackX, bounds().y() + Border.HAIRLINE.value(),
+                        SCROLLBAR_TRACK_W, bounds().height() - Border.THICK.value(), r);
+                fillRounded(ctx, thumbRole, thumb.x(), thumb.y(), thumb.width(), thumb.height(),
+                        Math.min(thumb.width(), thumb.height()) * 0.5f);
+            } else {
+                fill(ctx, ColorRole.SCROLL_TRACK, trackX, bounds().y() + Border.HAIRLINE.value(),
+                        SCROLLBAR_TRACK_W, bounds().height() - Border.THICK.value());
+                fill(ctx, thumbRole, thumb.x(), thumb.y(), thumb.width(), thumb.height());
+            }
         } finally {
             ctx.popOpacity();
         }

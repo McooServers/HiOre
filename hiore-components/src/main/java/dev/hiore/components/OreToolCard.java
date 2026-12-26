@@ -3,10 +3,13 @@ package dev.hiore.components;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.core.color.ColorMath;
+import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.ControlState;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.SoundRole;
 import dev.hiore.theme.Space;
@@ -42,6 +45,7 @@ public final class OreToolCard extends OreInteractive {
     private final OreIconButton star;
     private final int variant;
     private final IconKey glyph;
+    private final Rect2f cardInner = new Rect2f();
     private boolean pinned;
 
     public OreToolCard(ComponentContext context, String id, IText title, IText detail, IconKey icon,
@@ -119,17 +123,45 @@ public final class OreToolCard extends OreInteractive {
         float w = bounds().width();
         float h = bounds().height();
         float pixel = Border.HAIRLINE.value();
-        ctx.submitPixelRect(bounds(), ColorMath.lerp(color(face(transitionFrom())), color(face(state())), transition()));
+        FormAppearance form = context.theme().formAppearance();
+        int fillColor = ColorMath.lerp(color(face(transitionFrom())), color(face(state())), transition());
         boolean hot = isFocused() || state() == ControlState.HOVER;
-        outline(ctx, hot ? ColorRole.ACCENT_HIGHLIGHT : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
-        fill(ctx, ColorRole.BEVEL_LIGHT, x + pixel, y + pixel, w - Border.THICK.value(), pixel);
         float tile = Space.XXL.value();
         float left = x + Space.MD.value();
         float top = y + (h - tile) / 2;
-        fill(ctx, ColorRole.SURFACE_SUNKEN, left, top, tile, tile);
-        icon(ctx, glyph, left + Space.SM.value(), top + Space.SM.value(), SizeToken.ICON_LG.value(), TINTS[variant]);
-        if (isEnabled()) {
-            fill(ctx, ColorRole.ACCENT_HIGHLIGHT, x + pixel, y + pixel, Space.XXS.value(), h - Border.THICK.value());
+        if (form == FormAppearance.ORE) {
+            ctx.submitPixelRect(bounds(), fillColor);
+            outline(ctx, hot ? ColorRole.ACCENT_HIGHLIGHT : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
+            fill(ctx, ColorRole.BEVEL_LIGHT, x + pixel, y + pixel, w - Border.THICK.value(), pixel);
+            fill(ctx, ColorRole.SURFACE_SUNKEN, left, top, tile, tile);
+            icon(ctx, glyph, left + Space.SM.value(), top + Space.SM.value(), SizeToken.ICON_LG.value(), TINTS[variant]);
+            if (isEnabled()) {
+                fill(ctx, ColorRole.ACCENT_HIGHLIGHT, x + pixel, y + pixel, Space.XXS.value(), h - Border.THICK.value());
+            }
+        } else if (form == FormAppearance.FLAT) {
+            ctx.submitPixelRect(bounds(), fillColor);
+            outline(ctx, hot ? ColorRole.FOCUS_RING : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
+            fill(ctx, ColorRole.SURFACE_SUNKEN, left, top, tile, tile);
+            icon(ctx, glyph, left + Space.SM.value(), top + Space.SM.value(), SizeToken.ICON_LG.value(), TINTS[variant]);
+            if (isEnabled()) {
+                fill(ctx, ColorRole.ACCENT_DEFAULT, x + pixel, y + pixel, Space.XXS.value(), h - Border.THICK.value());
+            }
+        } else {
+            float r = Math.min(context.theme().radius(Radius.LG), Math.min(w, h) * 0.5f);
+            if (r >= Radius.SM.value()) {
+                fillRounded(ctx, hot ? ColorRole.FOCUS_RING : ColorRole.BORDER_OUTER, x, y, w, h, r);
+                cardInner.set(x + pixel, y + pixel, w - pixel * 2f, h - pixel * 2f);
+                ctx.submitSdfRect(cardInner, fillColor, Math.max(0f, r - pixel), 0f);
+            } else {
+                ctx.submitPixelRect(bounds(), fillColor);
+                outline(ctx, hot ? ColorRole.FOCUS_RING : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
+            }
+            fillForm(ctx, ColorRole.SURFACE_SUNKEN, left, top, tile, tile, Radius.MD);
+            icon(ctx, glyph, left + Space.SM.value(), top + Space.SM.value(), SizeToken.ICON_LG.value(), TINTS[variant]);
+            if (isEnabled()) {
+                fillForm(ctx, ColorRole.ACCENT_HIGHLIGHT, x + Space.XS.value(), y + Space.SM.value(),
+                        Space.XXS.value(), h - Space.SM.value() * 2f, Radius.SM);
+            }
         }
         super.renderBackground(ctx);
         if (star.isFocused()) {

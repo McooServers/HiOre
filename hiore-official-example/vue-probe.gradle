@@ -48,6 +48,7 @@ def scripts = modules.collect { name, digest ->
 }
 def sfc = providers.gradleProperty('hioreVueSfc').getOrElse('false').toBoolean()
 def hub = providers.gradleProperty('hioreVueHub').getOrElse('false').toBoolean()
+def aot = providers.gradleProperty('hioreVueAot').getOrElse('false').toBoolean()
 def preset = layout.buildDirectory.file('vueProbe/generated/preset.js')
 def modhub = layout.buildDirectory.file('vueProbe/generated/modhub.js')
 def compileSfc = tasks.register('compileVueSfc', Exec) {
@@ -69,6 +70,14 @@ def verifySfc = tasks.register('verifyVueSfc', Exec) {
 if (sfc || hub) tasks.named('check') { dependsOn verifySfc }
 
 def bundle = tasks.register('vueProbeJar', Jar) {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    if (aot) {
+        dependsOn 'compileAotJava'
+        from layout.buildDirectory.dir('vueProbe/aot-classes')
+        if (project.hasProperty('hioreVueAotExtraDir')) {
+            from file(project.property('hioreVueAotExtraDir').toString())
+        }
+    }
     if (sfc) {
         dependsOn compileSfc
         from(preset) { into 'hiore-probe' }
@@ -96,10 +105,19 @@ def bundle = tasks.register('vueProbeJar', Jar) {
 
 tasks.named('runClient', JavaExec) {
     dependsOn bundle
-    if (!optimize) classpath configurations.embeddedJs
+    if (!optimize && !aot) classpath configurations.embeddedJs
     systemProperty 'hiore.vueProbe', 'true'
     systemProperty 'hiore.vueSfc', sfc
     systemProperty 'hiore.vueHub', hub
+    systemProperty 'hiore.vueAot', aot
+    if (aot) {
+        systemProperty 'hiore.vueAotClass', providers.gradleProperty('hioreVueAotClass')
+                .getOrElse('dev.hiore.testmod.generated.ModHubAotScene')
+        systemProperty 'hiore.vueAotSample', providers.gradleProperty('hioreVueAotSample').getOrElse('false')
+        if (project.hasProperty('hioreVueAotTheme')) {
+            systemProperty 'hiore.vueAotTheme', project.property('hioreVueAotTheme').toString()
+        }
+    }
     if (sfc && providers.gradleProperty('hioreVueLive').getOrElse('false').toBoolean()) {
         environment 'NODE_PATH', scripts.first().parentFile.parentFile.parentFile.parentFile.absolutePath
         systemProperty 'hiore.vueCompiler', file('src/vueProbe/compile-sfc.cjs').absolutePath
@@ -117,7 +135,7 @@ tasks.named('runClient', JavaExec) {
                 '--module-path', runtimeModules.asPath, '--add-modules=ALL-MODULE-PATH,jdk.graal.compiler'
         systemProperty 'polyglot.engine.TraceCompilation', 'true'
     }
-    if (sfc || hub || providers.gradleProperty('hioreVueManual').getOrElse('false').toBoolean()) {
+    if (aot || sfc || hub || providers.gradleProperty('hioreVueManual').getOrElse('false').toBoolean()) {
         systemProperty 'hiore.vueManual', 'true'
     } else {
         timeout = Duration.ofMinutes(4)
