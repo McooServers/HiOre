@@ -7,20 +7,71 @@ const babel = require('@babel/parser')
 const mode = process.argv[2]
 const filename = process.argv[3] || path.join(__dirname, 'Preset.vue')
 
-const formProps = {
-  label: ['role'],
-  button: ['variant', ':disabled', '@click'],
-  input: ['id', 'v-model', ':value', '@input'],
-  toggle: ['id', 'v-model', ':value', '@change']
+const schema = JSON.parse(fs.readFileSync(path.join(__dirname, 'hiore-schema.json'), 'utf8'))
+assert.equal(schema.protocol, 'hiore.schema/1')
+
+function propsForRoot(rootName) {
+  const rootSpec = schema.roots[rootName]
+  const map = {}
+  for (const tag of rootSpec.controls) {
+    const ctrl = schema.controls[tag]
+    map[tag] = Object.entries(ctrl.attrs)
+      .filter(([, spec]) => !spec.roots || spec.roots.includes(rootName))
+      .map(([name]) => name)
+  }
+  return map
 }
-const hubProps = {
-  label: ['role', 'v-if'],
-  button: ['variant', ':disabled', '@click'],
-  input: ['id', 'v-model', ':value', '@input'],
-  tabs: ['id', ':items', ':selected', '@select'],
-  'tool-card': ['v-for', ':key', ':id', ':name', ':detail', ':pinned', ':can-open', '@open', '@toggle']
+
+const rootNames = Object.keys(schema.roots)
+const validThemes = schema.themes
+const formProps = propsForRoot('form')
+const hubProps = propsForRoot('hub')
+const customTags = new Set([
+  ...rootNames,
+  ...Object.keys(schema.containers),
+  ...Object.keys(schema.controls)
+])
+
+function emitDts() {
+  const lines = [
+    '// Generated from hiore-schema.json (' + schema.protocol + '). Do not edit manually.',
+    'export type HiOreTheme = ' + validThemes.map(t => JSON.stringify(t)).join(' | ') + ';',
+    '',
+    'export interface HiOreContainerElements {',
+    '  form: { theme?: HiOreTheme };',
+    '  hub: { theme?: HiOreTheme };',
+    '  div: { direction: "row" | "column" };',
+    '  grid: { id: string };',
+    '}',
+    '',
+    'export interface HiOreControlElements {'
+  ]
+  for (const [tag, spec] of Object.entries(schema.controls)) {
+    const fields = []
+    for (const [attr, attrSpec] of Object.entries(spec.attrs)) {
+      if (attr.startsWith('v-')) continue
+      const key = attr.replace(/^[:@]/, '')
+      const isEvent = attr.startsWith('@')
+      const propName = isEvent ? 'on' + key.charAt(0).toUpperCase() + key.slice(1).replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+        : key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+      let tsType = 'unknown'
+      if (attrSpec.enum) tsType = attrSpec.enum.map(v => JSON.stringify(v)).join(' | ')
+      else if (attrSpec.enumByRoot) tsType = [...new Set(Object.values(schema.roots).flatMap(r => r.roles))].map(v => JSON.stringify(v)).join(' | ')
+      else if (isEvent) tsType = attrSpec.payload === 'void' ? '() => void' : '(value: ' + attrSpec.payload + ') => void'
+      else if (attrSpec.type) tsType = attrSpec.type
+      const optional = attrSpec.required ? '' : '?'
+      fields.push('    ' + propName + optional + ': ' + tsType + ';')
+    }
+    lines.push('  ' + JSON.stringify(tag) + ': {')
+    lines.push(...fields)
+    lines.push('  };')
+  }
+  lines.push('}')
+  lines.push('')
+  lines.push('export type HiOreElements = HiOreContainerElements & HiOreControlElements;')
+  return lines.join('\n') + '\n'
 }
-const customTags = new Set(['form', 'hub', 'div', 'grid', 'label', 'input', 'toggle', 'button', 'tabs', 'tool-card'])
+
 const protocol = 'hiore.sfc/1'
 function compile(text, controls, file = filename) {
   // Inline template compilation transforms the cached AST. Undo needs a fresh descriptor.
@@ -37,17 +88,17 @@ function compile(text, controls, file = filename) {
   }
   const roots = d.template.ast.children.filter(node => node.type !== 3)
   const root = roots[0]
-  if (roots.length !== 1 || !['form', 'hub'].includes(root.tag)) fail(d.template, '需要单个 form 或 hub 根节点')
+  if (roots.length !== 1 || !rootNames.includes(root.tag)) fail(d.template, '需要单个 form 或 hub 根节点')
   const isHub = root.tag === 'hub'
   const props = isHub ? hubProps : formProps
-  const allowedRoles = isHub ? ['title', 'heading', 'label'] : ['title']
+  const allowedRoles = schema.roots[root.tag].roles
   for (const p of root.props) {
-    if (p.type !== 6 || p.name !== 'theme' || !['ore', 'modern', 'soft'].includes(p.value?.content)) {
-      fail(p, root.tag + ' 仅支持静态 theme="ore"、"modern" 或 "soft"', 'INVALID_THEME')
+    if (p.type !== 6 || p.name !== 'theme' || !validThemes.includes(p.value?.content)) {
+      fail(p, root.tag + ' 仅支持静态 theme=' + validThemes.map(t => '"' + t + '"').join('、'), 'INVALID_THEME')
     }
   }
   if (controls) {
-    controls.theme = root.props[0]?.value.content ?? 'modern'
+    controls.theme = root.props[0]?.value.content ?? schema.defaultTheme
     controls.root = root.tag
   }
   const models = []
@@ -176,6 +227,14 @@ function compile(text, controls, file = filename) {
 }
 async function main() {
   assert.equal(version, '3.5.22')
+  if (mode === '--emit-dts') {
+    const outPath = process.argv[3]
+    if (!outPath) throw Error('expected output .d.ts path after --emit-dts')
+    fs.mkdirSync(path.dirname(outPath), { recursive: true })
+    fs.writeFileSync(outPath, emitDts(), 'utf8')
+    console.log('Generated ' + outPath + ' from ' + schema.protocol)
+    return
+  }
   if (mode === '--watch') {
     let previous
     function refresh() {
@@ -290,6 +349,13 @@ async function main() {
       assert.equal(fields[input].value, '')
       assert.equal(fields[toggle].value, true)
       assert.equal(status.text, '尚未保存')
+
+      // Verify hiore-schema.json single source and --emit-dts output.
+      const dts = emitDts()
+      assert.ok(dts.includes('export type HiOreTheme = "ore" | "modern" | "soft";'))
+      for (const tag of Object.keys(schema.controls)) {
+        assert.ok(dts.includes(JSON.stringify(tag) + ':'), 'missing d.ts entry for ' + tag)
+      }
 
       // Verify ModHub.vue incremental keyed card reuse, filter tabs, search, empty state and unmount.
       const hubPath = path.join(__dirname, 'ModHub.vue')

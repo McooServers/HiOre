@@ -30,7 +30,10 @@ dependencies {
 }
 
 def compiled = tasks.register('compileVueProbe', JavaCompile) {
-    source fileTree('src/vueProbe/java') { include '**/*.java' }
+    source fileTree('src/vueProbe/java') {
+        include '**/*.java'
+        exclude '**/VueAotVerify.java'
+    }
     classpath = sourceSets.client.compileClasspath + configurations.embeddedJs
     destinationDirectory = layout.buildDirectory.dir('vueProbe/classes')
 }
@@ -174,3 +177,49 @@ tasks.register('compareHub', JavaExec) {
     systemProperty 'hiore.vueNodeModules', probeNodeModules
     systemProperty 'hiore.compiledHub', modhub.get().asFile.absolutePath
 }
+
+def dtsOut = layout.buildDirectory.file('vueProbe/generated/hiore-elements.d.ts')
+def generateSchemaDts = tasks.register('generateSchemaDts', Exec) {
+    inputs.files('src/vueProbe/hiore-schema.json', 'src/vueProbe/compile-sfc.cjs')
+    outputs.file(dtsOut)
+    environment 'NODE_PATH', probeNodeModules
+    commandLine 'node', 'src/vueProbe/compile-sfc.cjs', '--emit-dts', dtsOut.get().asFile.absolutePath
+}
+
+def aotJavaDir = layout.buildDirectory.dir('vueProbe/generated-java')
+def aotJavaFile = layout.buildDirectory.file('vueProbe/generated-java/dev/hiore/testmod/generated/PresetAotScene.java')
+def compileVueAot = tasks.register('compileVueAot', Exec) {
+    inputs.files('src/vueProbe/Preset.vue', 'src/vueProbe/hiore-schema.json', 'src/vueProbe/compile-java.cjs')
+    outputs.file(aotJavaFile)
+    environment 'NODE_PATH', probeNodeModules
+    commandLine 'node', 'src/vueProbe/compile-java.cjs',
+            file('src/vueProbe/Preset.vue').absolutePath,
+            aotJavaFile.get().asFile.absolutePath,
+            'dev.hiore.testmod.generated',
+            'PresetAotScene'
+}
+
+def pureJavaClasspath = project(':hiore-components').sourceSets.main.runtimeClasspath +
+        project(':hiore-components').sourceSets.main.output
+
+def compileAotJava = tasks.register('compileAotJava', JavaCompile) {
+    dependsOn compileVueAot, project(':hiore-components').tasks.named('classes')
+    source aotJavaDir,
+            'src/vueProbe/java/dev/hiore/testmod/VueLayoutInspector.java',
+            'src/vueProbe/java/dev/hiore/testmod/VueAotVerify.java'
+    classpath = pureJavaClasspath
+    destinationDirectory = layout.buildDirectory.dir('vueProbe/aot-classes')
+}
+
+def testCompileJavaCjs = tasks.register('testCompileJavaCjs', Exec) {
+    environment 'NODE_PATH', probeNodeModules
+    commandLine 'node', 'src/vueProbe/compile-java.cjs', '--test'
+}
+
+def verifyVueAot = tasks.register('verifyVueAot', JavaExec) {
+    dependsOn compileAotJava, generateSchemaDts, testCompileJavaCjs
+    mainClass = 'dev.hiore.testmod.VueAotVerify'
+    classpath = files(compileAotJava.get().destinationDirectory) + pureJavaClasspath
+    jvmArgs '-Dfile.encoding=UTF-8'
+}
+if (sfc || hub) tasks.named('check') { dependsOn verifyVueAot }
