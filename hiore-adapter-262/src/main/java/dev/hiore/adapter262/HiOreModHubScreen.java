@@ -31,9 +31,9 @@ public final class HiOreModHubScreen extends Screen {
         String prop = System.getProperty("hiore.hubTheme");
         String selected = (prop != null && !prop.isBlank()) ? prop : HiOreModCatalog.hubThemeName();
         return switch (selected.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "soft" -> 0;
             case "modern" -> 1;
-            case "ore", "dark" -> 2;
-            default -> 0;
+            default -> 2;
         };
     }
 

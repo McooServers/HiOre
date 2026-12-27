@@ -78,7 +78,7 @@ public final class ToolHubScene {
     }
 
     public static SceneModel create(Supplier<List<Tool>> source, Labels labels, Runnable close) {
-        return create(source, labels, OreTokens.SOFT, close, null, LayoutMode.STANDARD);
+        return create(source, labels, OreTokens.DARK, close, null, LayoutMode.STANDARD);
     }
 
     public static SceneModel create(Supplier<List<Tool>> source, Labels labels, OreTheme theme,
@@ -88,7 +88,7 @@ public final class ToolHubScene {
 
     public static SceneModel create(Supplier<List<Tool>> source, Labels labels, OreTheme theme,
                                     Runnable close, Runnable onToggleTheme, LayoutMode layoutMode) {
-        OreTheme activeTheme = theme == null ? OreTokens.SOFT : theme;
+        OreTheme activeTheme = theme == null ? OreTokens.DARK : theme;
         LayoutMode mode = layoutMode == null ? LayoutMode.STANDARD : layoutMode;
         int columns = mode == LayoutMode.ULTRAWIDE ? 4 : 3;
         int width = mode == LayoutMode.ULTRAWIDE
@@ -109,9 +109,11 @@ public final class ToolHubScene {
         root.style().height(0f).flexGrow(1f);
 
         int btnSize = SizeToken.CONTROL_HEIGHT_LG.value();
-        int rightClusterWidth = onToggleTheme != null ? btnSize * 2 + Space.SM.value() : btnSize;
+        int countW = SizeToken.MODAL_OK_W.value();
+        int buttonsW = onToggleTheme != null ? btnSize * 2 + Space.SM.value() : btnSize;
+        int rightClusterWidth = countW + Space.SM.value() + buttonsW;
 
-        // Row 1: Centered hero header with balanced floating top-right utility icons
+        // Row 1: Optically centered [logo + title] with mirrored right cluster (count + theme + close)
         OreLayoutGroup heroRow = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.SM);
         heroRow.style().height(btnSize)
                 .alignItems(LayoutStyle.Align.CENTER).flexGrow(0f);
@@ -132,13 +134,13 @@ public final class ToolHubScene {
         OreLabel title = new OreLabel(ctx, titleText, TypeRole.TITLE,
                 LabelOverflow.ELLIPSIS, Math.max(Space.XXL.value(), titleW), 1, TextAlign.START);
         heroCenter.addChild(title);
-        OreLabel countLabel = new OreLabel(ctx, new LiteralText(""), TypeRole.CAPTION,
-                LabelOverflow.ELLIPSIS, Space.XL.value(), 1, TextAlign.START);
-        heroCenter.addChild(countLabel);
         heroRow.addChild(heroCenter);
 
         OreLayoutGroup rightCluster = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.SM);
         rightCluster.style().width(rightClusterWidth).flexGrow(0f).alignItems(LayoutStyle.Align.CENTER);
+        OreLabel countLabel = new OreLabel(ctx, new LiteralText(""), TypeRole.CAPTION,
+                LabelOverflow.ELLIPSIS, countW, 1, TextAlign.END);
+        rightCluster.addChild(countLabel);
         if (onToggleTheme != null) {
             OreIconButton themeBtn = new OreIconButton(ctx, OreToolCard.SVG_THEME, SizeToken.ICON_MD, onToggleTheme)
                     .setIconColor(ColorRole.TEXT_SECONDARY)
@@ -214,13 +216,7 @@ public final class ToolHubScene {
             }
         }
         int total = pinned.size() + unpinned.size();
-        LiteralText countText = new LiteralText(total + " 个模组");
-        int countW = Math.max(Space.LG.value(),
-                (int) Math.ceil(ctx.textMeasurer().measure(countText, TypeRole.CAPTION, 0f).width())
-                        + Space.XXS.value());
-        countLabel.style().width(countW);
-        countLabel.setText(countText);
-        countLabel.markDirty();
+        countLabel.setText(new LiteralText(total + " 个模组"));
 
         if (total == 0) {
             int padLg = Space.LG.value();

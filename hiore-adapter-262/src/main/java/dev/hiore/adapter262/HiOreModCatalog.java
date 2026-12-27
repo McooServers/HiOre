@@ -280,12 +280,12 @@ public final class HiOreModCatalog {
 
     private static String normalizeThemeName(String name) {
         if (name == null) {
-            return "soft";
+            return "ore";
         }
         return switch (name.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "soft" -> "soft";
             case "modern" -> "modern";
-            case "ore", "dark" -> "ore";
-            default -> "soft";
+            default -> "ore";
         };
     }
 
@@ -297,14 +297,14 @@ public final class HiOreModCatalog {
             if (hubThemeLoaded) {
                 return;
             }
-            String value = "soft";
+            String value = "ore";
             try {
                 Path file = themeConfigPath();
                 if (Files.exists(file)) {
                     value = normalizeThemeName(Files.readString(file, StandardCharsets.UTF_8));
                 }
             } catch (IOException | RuntimeException ignored) {
-                value = "soft";
+                value = "ore";
             }
             hubTheme = value;
             hubThemeLoaded = true;

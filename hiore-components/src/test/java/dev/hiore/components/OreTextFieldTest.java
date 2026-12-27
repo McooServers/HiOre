@@ -399,6 +399,7 @@ class OreTextFieldTest {
         private int popCount;
         private int depth;
         private int textCount;
+        private IText lastText;
 
         private Rect2f rectFor(int argb) {
             for (int i = 0; i < colors.size(); i++) {
@@ -430,6 +431,7 @@ class OreTextFieldTest {
         @Override
         public void submitText(IText text, float x, float y, TypeRole role, ColorRole color) {
             textCount++;
+            lastText = text;
         }
 
         @Override
@@ -486,6 +488,41 @@ class OreTextFieldTest {
         field.charTyped('!');
         tree.update(0f);
         assertEquals(List.of("preset!"), changes);
+    }
+
+    @Test
+    void placeholderHidesWhenFocusedAndCaretIsVerticallyCentered() {
+        ComponentContext context = TestFixtures.context();
+        OreTextField field = new OreTextField(context, InputValidation.SEARCH, 32);
+        field.style().width(120f).height(24f);
+        field.setPlaceholder(new LiteralText("Search mods..."));
+        ComponentTree tree = new ComponentTree(field);
+        tree.layout(new Rect2f(0f, 0f, 120f, 24f));
+        field.setFocused(false);
+        tree.update(0f);
+
+        RecordingRenderContext unfocused = new RecordingRenderContext();
+        field.renderForeground(unfocused);
+        assertEquals(1, unfocused.textCount);
+        assertEquals("Search mods...", context.textSource().resolve(unfocused.lastText));
+
+        field.setFocused(true);
+        tree.update(0f);
+        RecordingRenderContext focused = new RecordingRenderContext();
+        field.renderForeground(focused);
+        Rect2f caret = focused.rectFor(OreTokens.DARK.color(ColorRole.CARET));
+        assertEquals(6f, caret.y(), 0.01f);
+        assertEquals(12f, caret.height(), 0.01f);
+        // Empty focused field hides placeholder immediately.
+        assertEquals(1, focused.textCount);
+        assertEquals("", context.textSource().resolve(focused.lastText));
+
+        field.setFocused(false);
+        tree.update(0f);
+        RecordingRenderContext unfocusedAgain = new RecordingRenderContext();
+        field.renderForeground(unfocusedAgain);
+        assertEquals(1, unfocusedAgain.textCount);
+        assertEquals("Search mods...", context.textSource().resolve(unfocusedAgain.lastText));
     }
 
     @Test

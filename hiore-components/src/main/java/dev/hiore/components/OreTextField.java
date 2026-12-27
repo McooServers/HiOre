@@ -624,14 +624,17 @@ public final class OreTextField extends OreInteractive {
         ColorRole color = isEnabled() ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_DISABLED;
         ctx.pushClip(contentClip);
         try {
+            float caretH = Math.min(Space.MD.value(), clipH);
+            float caretY = bounds().y() + (bounds().height() - caretH) * 0.5f;
             if (isFocused() && selEndX > selStartX) {
                 float sx = Math.max(contentClip.x(), originX + selStartX);
                 float ex = Math.min(contentClip.right(), originX + selEndX);
                 if (ex > sx) {
-                    fill(ctx, ColorRole.SELECTION, sx, bounds().y() + Space.XS.value(), ex - sx, Space.MD.value());
+                    fill(ctx, ColorRole.SELECTION, sx, caretY, ex - sx, caretH);
                 }
             }
-            if (value.length() == 0 && shownPreedit.isEmpty() && placeholder != null && placeholderMetrics != null) {
+            if (!isFocused() && value.length() == 0 && shownPreedit.isEmpty()
+                    && placeholder != null && placeholderMetrics != null) {
                 text(ctx, placeholder, contentClip.x(),
                         textCenterY(contentClip.y(), contentClip.height(), placeholderMetrics),
                         TypeRole.BODY, ColorRole.TEXT_MUTED);
@@ -646,8 +649,7 @@ public final class OreTextField extends OreInteractive {
                     float maxCaretX = contentClip.right() - Border.HAIRLINE.value();
                     if (caretX >= contentClip.x() - 0.5f && caretX <= maxCaretX + 0.5f) {
                         caretX = Math.clamp(caretX, contentClip.x(), maxCaretX);
-                        fill(ctx, ColorRole.CARET, caretX, bounds().y() + Space.XS.value(),
-                                Border.HAIRLINE.value(), Space.MD.value());
+                        fill(ctx, ColorRole.CARET, caretX, caretY, Border.HAIRLINE.value(), caretH);
                     }
                 }
             }
