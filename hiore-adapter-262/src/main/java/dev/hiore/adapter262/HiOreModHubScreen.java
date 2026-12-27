@@ -20,6 +20,7 @@ public final class HiOreModHubScreen extends Screen {
     private OreFonts.Snapshot previousFont;
     private ToolHubScene.LayoutMode mountedMode;
     private int themeIndex;
+    private boolean dismissOnReturn;
 
     public HiOreModHubScreen(Screen parent) {
         super(Component.literal("HiOre Mod Hub"));
@@ -56,6 +57,11 @@ public final class HiOreModHubScreen extends Screen {
 
     @Override
     protected void init() {
+        if (dismissOnReturn) {
+            dismissOnReturn = false;
+            Minecraft.getInstance().gui.setScreen(parent);
+            return;
+        }
         if (previousFont == null) {
             previousFont = OreFonts.snapshot();
         }
@@ -81,8 +87,11 @@ public final class HiOreModHubScreen extends Screen {
     }
 
     private void launchMod(String modId) {
-        Minecraft.getInstance().gui.setScreen(parent);
+        dismissOnReturn = true;
         HiOreModCatalog.open(modId);
+        if (Minecraft.getInstance().gui.screen() == this) {
+            dismissOnReturn = false;
+        }
     }
 
     private void cycleTheme() {
