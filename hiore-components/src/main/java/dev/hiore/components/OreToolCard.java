@@ -326,7 +326,9 @@ public final class OreToolCard extends OreInteractive {
         boolean launchable = isEnabled();
         int accent = color(TINTS[tintVariant]);
         int arrowSize = SizeToken.ICON_SM.value() + Space.XXS.value();
-        float arrowX = x + w - arrowSize - Space.SM.value();
+        float arrowX = star.bounds().width() > 0f
+                ? star.bounds().x() + (star.bounds().width() - arrowSize) * 0.5f
+                : x + w - arrowSize - Space.SM.value() - Space.XXS.value();
         float arrowY = y + h - arrowSize - Space.XS.value() - Space.XXS.value() - Border.HAIRLINE.value();
 
         if (form == FormAppearance.ORE) {

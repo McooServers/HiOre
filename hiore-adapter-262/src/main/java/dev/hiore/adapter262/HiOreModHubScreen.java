@@ -17,7 +17,7 @@ public final class HiOreModHubScreen extends Screen {
 
     private final Screen parent;
     private HiOreHost host;
-    private OreFonts.Family previousFont;
+    private OreFonts.Snapshot previousFont;
     private ToolHubScene.LayoutMode mountedMode;
     private int themeIndex;
 
@@ -57,7 +57,7 @@ public final class HiOreModHubScreen extends Screen {
     @Override
     protected void init() {
         if (previousFont == null) {
-            previousFont = OreFonts.bodyFamily();
+            previousFont = OreFonts.snapshot();
         }
         OreFonts.setBodyFamily(OreFonts.Family.HARMONY);
         ToolHubScene.LayoutMode targetMode = resolveLayoutMode();
@@ -111,7 +111,7 @@ public final class HiOreModHubScreen extends Screen {
     public void removed() {
         try {
             if (previousFont != null) {
-                OreFonts.setBodyFamily(previousFont);
+                OreFonts.restore(previousFont);
                 previousFont = null;
             }
         } finally {

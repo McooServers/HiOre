@@ -62,4 +62,31 @@ class HiOreHdFontTest {
         assertEquals(10, clipped.top());
         assertEquals(21, clipped.bottom());
     }
+
+    @Test
+    void oreFontsTracksBuiltInAndRejectsInvalidCustomFonts() {
+        OreFonts.Snapshot initial = OreFonts.snapshot();
+        try {
+            OreFonts.setBodyFamily(OreFonts.Family.DEFAULT);
+            assertEquals(OreFonts.Family.DEFAULT, OreFonts.bodyFamily());
+            assertFalse(OreFonts.isHdFontActive());
+            assertNull(OreFonts.customFontId());
+
+            OreFonts.Snapshot savedDefault = OreFonts.snapshot();
+            OreFonts.setBodyFamily(OreFonts.Family.HARMONY);
+            assertTrue(OreFonts.isHdFontActive());
+            assertNull(OreFonts.customFontId());
+
+            assertFalse(OreFonts.setCustomBodyFont("", new byte[0]));
+            assertFalse(OreFonts.setCustomBodyFont("bad:font", new byte[]{1, 2, 3, 4}));
+            assertEquals(OreFonts.Family.HARMONY, OreFonts.bodyFamily());
+            assertNull(OreFonts.customFontId());
+
+            OreFonts.restore(savedDefault);
+            assertEquals(OreFonts.Family.DEFAULT, OreFonts.bodyFamily());
+            assertFalse(OreFonts.isHdFontActive());
+        } finally {
+            OreFonts.restore(initial);
+        }
+    }
 }

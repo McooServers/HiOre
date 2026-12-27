@@ -136,7 +136,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         requireBegun();
         String resolved = textSource.resolve(text);
         int argb = applyOpacity(theme.color(color));
-        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+        if (OreFonts.isHdFontActive() && HiOreHdFont.isAvailable()) {
             GuiRenderState state = OreGuiRenderState.state(extractor);
             if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
                     role, argb, shadow, extractor.scissorStack.peek(), null)) {
@@ -156,7 +156,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         requireBegun();
         String resolved = textSource.resolve(text);
         int finalArgb = applyOpacity(argb);
-        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+        if (OreFonts.isHdFontActive() && HiOreHdFont.isAvailable()) {
             GuiRenderState state = OreGuiRenderState.state(extractor);
             if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
                     role, finalArgb, false, extractor.scissorStack.peek(), null)) {
@@ -227,7 +227,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         }
         String resolved = textSource.resolve(text);
         int argb = applyOpacity(theme.color(color));
-        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+        if (OreFonts.isHdFontActive() && HiOreHdFont.isAvailable()) {
             GuiRenderState state = OreGuiRenderState.state(extractor);
             if (state != null) {
                 float poseScale = (float) Math.hypot(extractor.pose().m00(), extractor.pose().m01());

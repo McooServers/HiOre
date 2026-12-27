@@ -35,17 +35,18 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Native FreeType HD font loader for HiOre. Rasterizes {@code harmony_sans.ttf} directly at
- * exact physical pixel size ({@code logicalSize * guiScale * poseScale}) into multi-page
- * {@code 1024×1024} shelf-packed {@link DynamicTexture} atlases with {@link FilterMode#NEAREST}
- * and pixel-snapped quads for crisp text at every GUI scale and DPR.
+ * Multi-face native FreeType HD font loader for HiOre. Rasterizes the active built-in
+ * ({@code harmony_sans.ttf}) or custom mod-registered TTF/OTF font directly at exact physical pixel
+ * size ({@code logicalSize * guiScale * poseScale}) into per-face {@code 1024×1024} shelf-packed
+ * {@link DynamicTexture} atlases with {@link FilterMode#NEAREST} and pixel-snapped quads.
  *
  * <p>No GPU uploads run during {@code extract}: missing glyphs are queued into a bounded ring
  * buffer and uploaded in {@link #flushUploads()} (called from {@code beforeExtract} and client tick).
  */
 final class HiOreHdFont {
     private static final Logger LOG = LoggerFactory.getLogger("hiore-hd-font");
-    private static final String FONT_RESOURCE = "/assets/hiore/font/harmony_sans.ttf";
+    private static final String BUILTIN_ID = "hiore:harmony";
+    private static final String BUILTIN_RESOURCE = "/assets/hiore/font/harmony_sans.ttf";
     static final int ATLAS_SIZE = 1024;
     static final int GLYPH_PAD = 1;
     private static final int MAX_PAGES = 8;
@@ -55,22 +56,10 @@ final class HiOreHdFont {
     private static final int BYTE_MASK = 255;
     private static final float SHADOW_DARKEN = 0.25f;
     private static final Glyph MISSING_GLYPH = new Glyph(-1, 0f, 0f, 0f, 0f, 0, 0, 0, 0, 0f, false);
-    private static boolean firstSubmitLogged;
 
-    private static boolean initAttempted;
-    private static boolean available;
-    private static ByteBuffer fontBuffer;
-    private static FT_Face face;
-    private static int currentPx = -1;
-
-    private static final AtlasPage[] PAGES = new AtlasPage[MAX_PAGES];
-    private static int pageCount;
-    private static final Map<Long, Glyph> GLYPHS = new HashMap<>(1024);
-    private static final Map<Integer, FontMetrics> METRICS = new HashMap<>(16);
-
-    private static final int[] PENDING_CP = new int[PENDING_CAP];
-    private static final int[] PENDING_PX = new int[PENDING_CAP];
-    private static int pendingCount;
+    private static final Map<String, FontFace> FACES = new HashMap<>(4);
+    private static boolean builtinAttempted;
+    private static FontFace activeFace;
 
     private static final float[][] SCRATCH_QUADS = new float[MAX_PAGES][];
     private static final int[] SCRATCH_COUNTS = new int[MAX_PAGES];
@@ -130,47 +119,119 @@ final class HiOreHdFont {
         return true;
     }
 
-    static boolean isAvailable() {
-        ensureInit();
-        return available;
-    }
-
-    private static void ensureInit() {
-        if (initAttempted) {
+    static void activateBuiltIn(boolean harmony) {
+        if (!harmony) {
+            activeFace = null;
             return;
         }
-        initAttempted = true;
-        try (InputStream stream = HiOreHdFont.class.getResourceAsStream(FONT_RESOURCE)) {
+        activeFace = ensureBuiltIn();
+    }
+
+    static boolean activateCustomIfLoaded(String id) {
+        if (id == null) {
+            return false;
+        }
+        FontFace loaded = FACES.get(id);
+        if (loaded == null) {
+            return false;
+        }
+        activeFace = loaded;
+        return true;
+    }
+
+    static boolean registerAndActivateCustom(String id, byte[] ttfBytes) {
+        if (id == null || id.isBlank() || ttfBytes == null || ttfBytes.length == 0) {
+            return false;
+        }
+        int contentHash = Arrays.hashCode(ttfBytes);
+        FontFace existing = FACES.get(id);
+        if (existing != null && existing.contentLength == ttfBytes.length && existing.contentHash == contentHash) {
+            activeFace = existing;
+            return true;
+        }
+        FontFace created = loadFaceFromBytes(id, ttfBytes, contentHash);
+        if (created == null) {
+            return false;
+        }
+        if (existing != null) {
+            existing.close();
+        }
+        FACES.put(id, created);
+        activeFace = created;
+        return true;
+    }
+
+    static boolean isAvailable() {
+        if (!OreFonts.isHdFontActive()) {
+            return false;
+        }
+        String customId = OreFonts.customFontId();
+        if (customId != null) {
+            FontFace custom = FACES.get(customId);
+            if (custom != null) {
+                activeFace = custom;
+                return true;
+            }
+            return false;
+        }
+        activeFace = ensureBuiltIn();
+        return activeFace != null;
+    }
+
+    private static FontFace ensureBuiltIn() {
+        FontFace cached = FACES.get(BUILTIN_ID);
+        if (cached != null) {
+            return cached;
+        }
+        if (builtinAttempted) {
+            return null;
+        }
+        builtinAttempted = true;
+        try (InputStream stream = HiOreHdFont.class.getResourceAsStream(BUILTIN_RESOURCE)) {
             if (stream == null) {
-                LOG.warn("[hiore] HD font resource not found: {}", FONT_RESOURCE);
-                return;
+                LOG.warn("[hiore] HD font resource not found: {}", BUILTIN_RESOURCE);
+                return null;
             }
             byte[] bytes = stream.readAllBytes();
-            fontBuffer = MemoryUtil.memAlloc(bytes.length);
-            fontBuffer.put(bytes).flip();
+            FontFace loaded = loadFaceFromBytes(BUILTIN_ID, bytes, Arrays.hashCode(bytes));
+            if (loaded != null) {
+                FACES.put(BUILTIN_ID, loaded);
+            }
+            return loaded;
+        } catch (IOException | RuntimeException | LinkageError error) {
+            LOG.warn("[hiore] HD font init failed; falling back to vanilla font: {}", error.toString());
+            return null;
+        }
+    }
+
+    private static FontFace loadFaceFromBytes(String id, byte[] bytes, int contentHash) {
+        ByteBuffer buffer = null;
+        try {
+            buffer = MemoryUtil.memAlloc(bytes.length);
+            buffer.put(bytes).flip();
+            FT_Face face;
             synchronized (FreeTypeUtil.LIBRARY_LOCK) {
                 long lib = FreeTypeUtil.getLibrary();
                 try (MemoryStack stack = MemoryStack.stackPush()) {
                     PointerBuffer facePtr = stack.mallocPointer(1);
-                    int err = FreeType.FT_New_Memory_Face(lib, fontBuffer, 0L, facePtr);
+                    int err = FreeType.FT_New_Memory_Face(lib, buffer, 0L, facePtr);
                     if (err != 0) {
-                        LOG.warn("[hiore] FreeType FT_New_Memory_Face failed (err={})", err);
-                        MemoryUtil.memFree(fontBuffer);
-                        fontBuffer = null;
-                        return;
+                        LOG.warn("[hiore] FreeType FT_New_Memory_Face failed for {} (err={})", id, err);
+                        MemoryUtil.memFree(buffer);
+                        return null;
                     }
                     face = FT_Face.create(facePtr.get(0));
                 }
             }
-            available = true;
-            LOG.info("[hiore] HD font loaded ({} bytes, family={})", bytes.length, face.family_nameString());
-        } catch (IOException | RuntimeException | UnsatisfiedLinkError error) {
-            LOG.warn("[hiore] HD font init failed; falling back to vanilla font: {}", error.toString());
-            if (fontBuffer != null) {
-                MemoryUtil.memFree(fontBuffer);
-                fontBuffer = null;
+            String familyName = face.family_nameString();
+            LOG.info("[hiore] HD font loaded (id={}, {} bytes, family={})", id, bytes.length, familyName);
+            return new FontFace(id, buffer, face, bytes.length, contentHash);
+        } catch (RuntimeException | LinkageError error) {
+            LOG.warn("[hiore] HD font load failed for {}; falling back: {}", id, error.toString());
+            if (buffer != null) {
+                MemoryUtil.memFree(buffer);
             }
-            available = false;
+            return null;
         }
     }
 
@@ -178,190 +239,18 @@ final class HiOreHdFont {
         return ((long) physPx << 32) | Integer.toUnsignedLong(codePoint);
     }
 
-    private static FontMetrics metrics(int physPx) {
-        FontMetrics cached = METRICS.get(physPx);
-        if (cached != null) {
-            return cached;
-        }
-        synchronized (FreeTypeUtil.LIBRARY_LOCK) {
-            selectSizeLocked(physPx);
-            FT_Size_Metrics m = face.size().metrics();
-            int asc = Math.round(m.ascender() / 64.0f);
-            int desc = Math.round(m.descender() / 64.0f);
-            int height = Math.max(physPx, Math.round(m.height() / 64.0f));
-            FontMetrics computed = new FontMetrics(asc, desc, height);
-            METRICS.put(physPx, computed);
-            return computed;
-        }
-    }
-
-    private static void selectSizeLocked(int physPx) {
-        if (currentPx != physPx) {
-            FreeType.FT_Set_Pixel_Sizes(face, 0, physPx);
-            currentPx = physPx;
-        }
-    }
-
     static RunMetrics measure(String text, TypeRole role, float physScale) {
         if (!isAvailable()) {
             return null;
         }
-        float safeScale = Float.isFinite(physScale) && physScale > 0f ? physScale : 1f;
-        int physPx = physicalPixels(role, safeScale);
-        FontMetrics fm = metrics(physPx);
-        if (text == null || text.isEmpty()) {
-            int gh = Math.max(1, Math.round(fm.heightPx / safeScale));
-            return new RunMetrics(0f, gh, 0, 0);
-        }
-        float penLogical = 0f;
-        float logicalEm = logicalSize(role);
-        int minInkTop = Integer.MAX_VALUE;
-        int maxInkBottom = Integer.MIN_VALUE;
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            Glyph g = getOrRasterize(cp, physPx);
-            if (!g.valid) {
-                return null;
-            }
-            if (g.height > 0) {
-                int top = fm.ascenderPx - g.bearingY;
-                int bottom = top + g.height;
-                if (top < minInkTop) {
-                    minInkTop = top;
-                }
-                if (bottom > maxInkBottom) {
-                    maxInkBottom = bottom;
-                }
-            }
-            penLogical += g.emAdvance * logicalEm;
-        }
-        int glyphHeight = Math.max(1, Math.round(fm.heightPx / safeScale));
-        int inkTop = 0;
-        int inkHeight = 0;
-        if (minInkTop <= maxInkBottom) {
-            float midLogical = (minInkTop + maxInkBottom) * 0.5f / safeScale;
-            inkHeight = Math.max(1, Math.round((maxInkBottom - minInkTop) / safeScale));
-            inkTop = Math.max(0, Math.round(midLogical - inkHeight * 0.5f));
-        }
-        return new RunMetrics(penLogical, glyphHeight, inkTop, inkHeight);
+        return activeFace.measure(text, role, physScale);
     }
 
     static float width(String text, TypeRole role, float physScale) {
         if (!isAvailable() || text == null || text.isEmpty()) {
             return 0f;
         }
-        float safeScale = Float.isFinite(physScale) && physScale > 0f ? physScale : 1f;
-        int physPx = physicalPixels(role, safeScale);
-        float logicalEm = logicalSize(role);
-        float penLogical = 0f;
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            Glyph g = getOrRasterize(cp, physPx);
-            if (!g.valid) {
-                return Float.NaN;
-            }
-            penLogical += g.emAdvance * logicalEm;
-        }
-        return penLogical;
-    }
-
-    private static Glyph getOrRasterize(int codePoint, int physPx) {
-        long key = glyphKey(codePoint, physPx);
-        Glyph cached = GLYPHS.get(key);
-        if (cached != null) {
-            return cached;
-        }
-        Glyph rasterized = rasterizeGlyph(codePoint, physPx);
-        GLYPHS.put(key, rasterized);
-        return rasterized;
-    }
-
-    private static Glyph rasterizeGlyph(int codePoint, int physPx) {
-        synchronized (FreeTypeUtil.LIBRARY_LOCK) {
-            selectSizeLocked(physPx);
-            if (FreeType.FT_Get_Char_Index(face, codePoint) == 0) {
-                return MISSING_GLYPH;
-            }
-            int err = FreeType.FT_Load_Char(face, codePoint,
-                    FreeType.FT_LOAD_RENDER | FreeType.FT_FT_LOAD_TARGET_LIGHT);
-            if (err != 0) {
-                return MISSING_GLYPH;
-            }
-            FT_GlyphSlot slot = face.glyph();
-            FT_Bitmap bitmap = slot.bitmap();
-            int bw = bitmap.width();
-            int bh = bitmap.rows();
-            int pitch = bitmap.pitch();
-            int bearingX = slot.bitmap_left();
-            int bearingY = slot.bitmap_top();
-            long linear = slot.linearHoriAdvance();
-            float advancePx = linear > 0 ? linear / 65536.0f : slot.advance().x() / 64.0f;
-            float emAdvance = advancePx / physPx;
-            if (bw <= 0 || bh <= 0) {
-                return new Glyph(-1, 0f, 0f, 0f, 0f, 0, 0, bearingX, bearingY, emAdvance, true);
-            }
-            int[] xy = new int[2];
-            int pageIdx = allocateAtlasSlot(bw, bh, xy);
-            if (pageIdx < 0) {
-                return MISSING_GLYPH;
-            }
-            AtlasPage page = PAGES[pageIdx];
-            int absPitch = Math.abs(pitch);
-            ByteBuffer buf = bitmap.buffer(absPitch * bh);
-            if (buf != null) {
-                for (int row = 0; row < bh; row++) {
-                    int rowOffset = pitch >= 0 ? row * pitch : (bh - 1 - row) * absPitch;
-                    for (int col = 0; col < bw; col++) {
-                        int coverage = buf.get(rowOffset + col) & BYTE_MASK;
-                        if (coverage > 0) {
-                            page.image.setPixel(xy[0] + col, xy[1] + row, ColorMath.withAlpha(-1, coverage));
-                        }
-                    }
-                }
-            }
-            page.dirty = true;
-            float inv = 1.0f / ATLAS_SIZE;
-            return new Glyph(pageIdx, xy[0] * inv, xy[1] * inv,
-                    (xy[0] + bw) * inv, (xy[1] + bh) * inv,
-                    bw, bh, bearingX, bearingY, emAdvance, true);
-        }
-    }
-
-    private static int allocateAtlasSlot(int glyphW, int glyphH, int[] outXY) {
-        if (pageCount > 0) {
-            AtlasPage current = PAGES[pageCount - 1];
-            if (tryPackShelf(current.shelf, glyphW, glyphH, ATLAS_SIZE, GLYPH_PAD, outXY)) {
-                return pageCount - 1;
-            }
-        }
-        if (pageCount >= MAX_PAGES) {
-            resetAtlasPages();
-        }
-        AtlasPage next = new AtlasPage(pageCount);
-        PAGES[pageCount] = next;
-        int idx = pageCount;
-        pageCount++;
-        if (tryPackShelf(next.shelf, glyphW, glyphH, ATLAS_SIZE, GLYPH_PAD, outXY)) {
-            return idx;
-        }
-        return -1;
-    }
-
-    private static void resetAtlasPages() {
-        Minecraft client = Minecraft.getInstance();
-        TextureManager manager = client != null ? client.getTextureManager() : null;
-        for (int i = 0; i < pageCount; i++) {
-            AtlasPage page = PAGES[i];
-            if (page != null) {
-                page.close(manager);
-                PAGES[i] = null;
-            }
-        }
-        pageCount = 0;
-        GLYPHS.clear();
-        LOG.info("[hiore] HD font atlas reset (all {} pages filled)", MAX_PAGES);
+        return activeFace.width(text, role, physScale);
     }
 
     static void flushUploads() {
@@ -369,30 +258,11 @@ final class HiOreHdFont {
     }
 
     static void flushUploads(Minecraft client) {
-        if (!available || client == null) {
+        FontFace faceObj = activeFace;
+        if (faceObj == null || client == null) {
             return;
         }
-        int count = pendingCount;
-        pendingCount = 0;
-        for (int i = 0; i < count; i++) {
-            metrics(PENDING_PX[i]);
-            getOrRasterize(PENDING_CP[i], PENDING_PX[i]);
-        }
-        TextureManager manager = client.getTextureManager();
-        for (int i = 0; i < pageCount; i++) {
-            AtlasPage page = PAGES[i];
-            if (page != null && page.dirty) {
-                page.upload(manager);
-            }
-        }
-    }
-
-    private static void enqueuePending(int codePoint, int physPx) {
-        if (pendingCount < PENDING_CAP) {
-            PENDING_CP[pendingCount] = codePoint;
-            PENDING_PX[pendingCount] = physPx;
-            pendingCount++;
-        }
+        faceObj.flushUploads(client.getTextureManager());
     }
 
     static boolean submitText(GuiRenderState state, Matrix3x2fc pose, String text,
@@ -401,111 +271,7 @@ final class HiOreHdFont {
         if (!isAvailable() || state == null || text == null || text.isEmpty()) {
             return false;
         }
-        int guiScale = OreGuiScale.minecraftScale();
-        float poseScale = (float) Math.hypot(pose.m00(), pose.m01());
-        if (!(poseScale > 0f)) {
-            return false;
-        }
-        float physScale = Math.max(1f, guiScale * poseScale);
-        int physPx = physicalPixels(role, physScale);
-        FontMetrics fm = METRICS.get(physPx);
-        if (fm == null) {
-            for (int i = 0; i < text.length(); ) {
-                int cp = text.codePointAt(i);
-                i += Character.charCount(cp);
-                enqueuePending(cp, physPx);
-            }
-            return false;
-        }
-
-        // First verify every glyph is rasterized AND its atlas page texture is uploaded.
-        boolean allReady = true;
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            Glyph g = GLYPHS.get(glyphKey(cp, physPx));
-            if (g == null) {
-                enqueuePending(cp, physPx);
-                allReady = false;
-            } else if (!g.valid) {
-                return false;
-            } else if (g.pageIdx >= 0) {
-                AtlasPage page = PAGES[g.pageIdx];
-                if (page == null || !page.registered) {
-                    allReady = false;
-                }
-            }
-        }
-        if (!allReady) {
-            return false;
-        }
-
-        ScreenRectangle effectiveScissor = intersectLogicalClip(pose, logicalClip, scissor);
-        if (logicalClip != null && effectiveScissor == null) {
-            return true;
-        }
-
-        float logicalAdvanceScale = logicalSize(role) * physScale;
-        if (shadow) {
-            emitRun(state, pose, text, x + 1f, y + 1f, guiScale, physPx, fm.ascenderPx,
-                    logicalAdvanceScale, darkenRgb(argb, SHADOW_DARKEN), effectiveScissor);
-        }
-        emitRun(state, pose, text, x, y, guiScale, physPx, fm.ascenderPx,
-                logicalAdvanceScale, argb, effectiveScissor);
-        if (!firstSubmitLogged) {
-            firstSubmitLogged = true;
-            LOG.info("[hiore] HD font first submit accepted (physPx={}, physScale={})", physPx, physScale);
-        }
-        return true;
-    }
-
-    private static void emitRun(GuiRenderState state, Matrix3x2fc pose, String text,
-                                float x, float y, int guiScale, int physPx, int ascenderPx,
-                                float logicalAdvanceScale, int argb, ScreenRectangle scissor) {
-        Arrays.fill(SCRATCH_COUNTS, 0);
-        float invGui = 1.0f / guiScale;
-        float physPenX = snapPhysical((pose.m00() * x + pose.m01() * y + pose.m20()) * guiScale);
-        float physOriginY = snapPhysical((pose.m10() * x + pose.m11() * y + pose.m21()) * guiScale);
-        float physBaselineY = physOriginY + ascenderPx;
-
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            Glyph g = GLYPHS.get(glyphKey(cp, physPx));
-            if (g == null || !g.valid) {
-                continue;
-            }
-            if (g.pageIdx >= 0 && g.width > 0 && g.height > 0) {
-                float gx0 = (snapPhysical(physPenX) + g.bearingX) * invGui;
-                float gy0 = (physBaselineY - g.bearingY) * invGui;
-                float gx1 = gx0 + g.width * invGui;
-                float gy1 = gy0 + g.height * invGui;
-                appendQuad(g.pageIdx, gx0, gy0, gx1, gy1, g.u0, g.v0, g.u1, g.v1);
-            }
-            physPenX += g.emAdvance * logicalAdvanceScale;
-        }
-
-        for (int p = 0; p < pageCount; p++) {
-            int count = SCRATCH_COUNTS[p];
-            if (count == 0) {
-                continue;
-            }
-            AtlasPage page = PAGES[p];
-            if (page == null || !page.registered) {
-                continue;
-            }
-            ScreenRectangle bounds = HdTextRenderState.computeBounds(
-                    SCRATCH_MIN_X[p], SCRATCH_MIN_Y[p], SCRATCH_MAX_X[p], SCRATCH_MAX_Y[p], scissor);
-            if (bounds == null) {
-                continue;
-            }
-            float[] copy = Arrays.copyOf(SCRATCH_QUADS[p], count * HdTextRenderState.FLOATS_PER_QUAD);
-            TextureSetup setup = TextureSetup.singleTexture(
-                    page.texture.getTextureView(),
-                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-            state.addGuiElement(new HdTextRenderState(
-                    RenderPipelines.GUI_TEXTURED, setup, copy, count, argb, bounds, scissor));
-        }
+        return activeFace.submitText(state, pose, text, x, y, role, argb, shadow, scissor, logicalClip);
     }
 
     private static void appendQuad(int pageIdx, float x0, float y0, float x1, float y1,
@@ -583,6 +349,367 @@ final class HiOreHdFont {
                          float emAdvance, boolean valid) {
     }
 
+    private static final class FontFace {
+        private final String id;
+        private final String atlasPrefix;
+        private final ByteBuffer fontBuffer;
+        private final FT_Face face;
+        private final int contentLength;
+        private final int contentHash;
+        private int currentPx = -1;
+
+        private final AtlasPage[] pages = new AtlasPage[MAX_PAGES];
+        private int pageCount;
+        private final Map<Long, Glyph> glyphs = new HashMap<>(1024);
+        private final Map<Integer, FontMetrics> metricsMap = new HashMap<>(16);
+        private final int[] pendingCp = new int[PENDING_CAP];
+        private final int[] pendingPx = new int[PENDING_CAP];
+        private int pendingCount;
+        private boolean firstSubmitLogged;
+
+        FontFace(String id, ByteBuffer fontBuffer, FT_Face face, int contentLength, int contentHash) {
+            this.id = id;
+            this.atlasPrefix = "hd_font/f_" + Integer.toUnsignedString(id.hashCode(), 16) + "_";
+            this.fontBuffer = fontBuffer;
+            this.face = face;
+            this.contentLength = contentLength;
+            this.contentHash = contentHash;
+        }
+
+        private FontMetrics metrics(int physPx) {
+            FontMetrics cached = metricsMap.get(physPx);
+            if (cached != null) {
+                return cached;
+            }
+            synchronized (FreeTypeUtil.LIBRARY_LOCK) {
+                selectSizeLocked(physPx);
+                FT_Size_Metrics m = face.size().metrics();
+                int asc = Math.round(m.ascender() / 64.0f);
+                int desc = Math.round(m.descender() / 64.0f);
+                int height = Math.max(physPx, Math.round(m.height() / 64.0f));
+                FontMetrics computed = new FontMetrics(asc, desc, height);
+                metricsMap.put(physPx, computed);
+                return computed;
+            }
+        }
+
+        private void selectSizeLocked(int physPx) {
+            if (currentPx != physPx) {
+                FreeType.FT_Set_Pixel_Sizes(face, 0, physPx);
+                currentPx = physPx;
+            }
+        }
+
+        RunMetrics measure(String text, TypeRole role, float physScale) {
+            float safeScale = Float.isFinite(physScale) && physScale > 0f ? physScale : 1f;
+            int physPx = physicalPixels(role, safeScale);
+            FontMetrics fm = metrics(physPx);
+            if (text == null || text.isEmpty()) {
+                int gh = Math.max(1, Math.round(fm.heightPx / safeScale));
+                return new RunMetrics(0f, gh, 0, 0);
+            }
+            float penLogical = 0f;
+            float logicalEm = logicalSize(role);
+            int minInkTop = Integer.MAX_VALUE;
+            int maxInkBottom = Integer.MIN_VALUE;
+            for (int i = 0; i < text.length(); ) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                Glyph g = getOrRasterize(cp, physPx);
+                if (!g.valid) {
+                    return null;
+                }
+                if (g.height > 0) {
+                    int top = fm.ascenderPx - g.bearingY;
+                    int bottom = top + g.height;
+                    if (top < minInkTop) {
+                        minInkTop = top;
+                    }
+                    if (bottom > maxInkBottom) {
+                        maxInkBottom = bottom;
+                    }
+                }
+                penLogical += g.emAdvance * logicalEm;
+            }
+            int glyphHeight = Math.max(1, Math.round(fm.heightPx / safeScale));
+            int inkTop = 0;
+            int inkHeight = 0;
+            if (minInkTop <= maxInkBottom) {
+                float midLogical = (minInkTop + maxInkBottom) * 0.5f / safeScale;
+                inkHeight = Math.max(1, Math.round((maxInkBottom - minInkTop) / safeScale));
+                inkTop = Math.max(0, Math.round(midLogical - inkHeight * 0.5f));
+            }
+            return new RunMetrics(penLogical, glyphHeight, inkTop, inkHeight);
+        }
+
+        float width(String text, TypeRole role, float physScale) {
+            float safeScale = Float.isFinite(physScale) && physScale > 0f ? physScale : 1f;
+            int physPx = physicalPixels(role, safeScale);
+            float logicalEm = logicalSize(role);
+            float penLogical = 0f;
+            for (int i = 0; i < text.length(); ) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                Glyph g = getOrRasterize(cp, physPx);
+                if (!g.valid) {
+                    return Float.NaN;
+                }
+                penLogical += g.emAdvance * logicalEm;
+            }
+            return penLogical;
+        }
+
+        private Glyph getOrRasterize(int codePoint, int physPx) {
+            long key = glyphKey(codePoint, physPx);
+            Glyph cached = glyphs.get(key);
+            if (cached != null) {
+                return cached;
+            }
+            Glyph rasterized = rasterizeGlyph(codePoint, physPx);
+            glyphs.put(key, rasterized);
+            return rasterized;
+        }
+
+        private Glyph rasterizeGlyph(int codePoint, int physPx) {
+            synchronized (FreeTypeUtil.LIBRARY_LOCK) {
+                selectSizeLocked(physPx);
+                if (FreeType.FT_Get_Char_Index(face, codePoint) == 0) {
+                    return MISSING_GLYPH;
+                }
+                int err = FreeType.FT_Load_Char(face, codePoint,
+                        FreeType.FT_LOAD_RENDER | FreeType.FT_FT_LOAD_TARGET_LIGHT);
+                if (err != 0) {
+                    return MISSING_GLYPH;
+                }
+                FT_GlyphSlot slot = face.glyph();
+                FT_Bitmap bitmap = slot.bitmap();
+                int bw = bitmap.width();
+                int bh = bitmap.rows();
+                int pitch = bitmap.pitch();
+                int bearingX = slot.bitmap_left();
+                int bearingY = slot.bitmap_top();
+                long linear = slot.linearHoriAdvance();
+                float advancePx = linear > 0 ? linear / 65536.0f : slot.advance().x() / 64.0f;
+                float emAdvance = advancePx / physPx;
+                if (bw <= 0 || bh <= 0) {
+                    return new Glyph(-1, 0f, 0f, 0f, 0f, 0, 0, bearingX, bearingY, emAdvance, true);
+                }
+                int[] xy = new int[2];
+                int pageIdx = allocateAtlasSlot(bw, bh, xy);
+                if (pageIdx < 0) {
+                    return MISSING_GLYPH;
+                }
+                AtlasPage page = pages[pageIdx];
+                int absPitch = Math.abs(pitch);
+                ByteBuffer buf = bitmap.buffer(absPitch * bh);
+                if (buf != null) {
+                    for (int row = 0; row < bh; row++) {
+                        int rowOffset = pitch >= 0 ? row * pitch : (bh - 1 - row) * absPitch;
+                        for (int col = 0; col < bw; col++) {
+                            int coverage = buf.get(rowOffset + col) & BYTE_MASK;
+                            if (coverage > 0) {
+                                page.image.setPixel(xy[0] + col, xy[1] + row,
+                                        ColorMath.withAlpha(-1, coverage));
+                            }
+                        }
+                    }
+                }
+                page.dirty = true;
+                float inv = 1.0f / ATLAS_SIZE;
+                return new Glyph(pageIdx, xy[0] * inv, xy[1] * inv,
+                        (xy[0] + bw) * inv, (xy[1] + bh) * inv,
+                        bw, bh, bearingX, bearingY, emAdvance, true);
+            }
+        }
+
+        private int allocateAtlasSlot(int glyphW, int glyphH, int[] outXY) {
+            if (pageCount > 0) {
+                AtlasPage current = pages[pageCount - 1];
+                if (tryPackShelf(current.shelf, glyphW, glyphH, ATLAS_SIZE, GLYPH_PAD, outXY)) {
+                    return pageCount - 1;
+                }
+            }
+            if (pageCount >= MAX_PAGES) {
+                resetAtlasPages();
+            }
+            AtlasPage next = new AtlasPage(atlasPrefix + pageCount);
+            pages[pageCount] = next;
+            int idx = pageCount;
+            pageCount++;
+            if (tryPackShelf(next.shelf, glyphW, glyphH, ATLAS_SIZE, GLYPH_PAD, outXY)) {
+                return idx;
+            }
+            return -1;
+        }
+
+        private void resetAtlasPages() {
+            Minecraft client = Minecraft.getInstance();
+            TextureManager manager = client != null ? client.getTextureManager() : null;
+            for (int i = 0; i < pageCount; i++) {
+                AtlasPage page = pages[i];
+                if (page != null) {
+                    page.close(manager);
+                    pages[i] = null;
+                }
+            }
+            pageCount = 0;
+            glyphs.clear();
+            LOG.info("[hiore] HD font atlas reset for {} (all {} pages filled)", id, MAX_PAGES);
+        }
+
+        void flushUploads(TextureManager manager) {
+            int count = pendingCount;
+            pendingCount = 0;
+            for (int i = 0; i < count; i++) {
+                metrics(pendingPx[i]);
+                getOrRasterize(pendingCp[i], pendingPx[i]);
+            }
+            for (int i = 0; i < pageCount; i++) {
+                AtlasPage page = pages[i];
+                if (page != null && page.dirty) {
+                    page.upload(manager);
+                }
+            }
+        }
+
+        private void enqueuePending(int codePoint, int physPx) {
+            if (pendingCount < PENDING_CAP) {
+                pendingCp[pendingCount] = codePoint;
+                pendingPx[pendingCount] = physPx;
+                pendingCount++;
+            }
+        }
+
+        boolean submitText(GuiRenderState state, Matrix3x2fc pose, String text,
+                           float x, float y, TypeRole role, int argb, boolean shadow,
+                           ScreenRectangle scissor, Rect2f logicalClip) {
+            int guiScale = OreGuiScale.minecraftScale();
+            float poseScale = (float) Math.hypot(pose.m00(), pose.m01());
+            if (!(poseScale > 0f)) {
+                return false;
+            }
+            float physScale = Math.max(1f, guiScale * poseScale);
+            int physPx = physicalPixels(role, physScale);
+            FontMetrics fm = metricsMap.get(physPx);
+            if (fm == null) {
+                for (int i = 0; i < text.length(); ) {
+                    int cp = text.codePointAt(i);
+                    i += Character.charCount(cp);
+                    enqueuePending(cp, physPx);
+                }
+                return false;
+            }
+
+            boolean allReady = true;
+            for (int i = 0; i < text.length(); ) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                Glyph g = glyphs.get(glyphKey(cp, physPx));
+                if (g == null) {
+                    enqueuePending(cp, physPx);
+                    allReady = false;
+                } else if (!g.valid) {
+                    return false;
+                } else if (g.pageIdx >= 0) {
+                    AtlasPage page = pages[g.pageIdx];
+                    if (page == null || !page.registered) {
+                        allReady = false;
+                    }
+                }
+            }
+            if (!allReady) {
+                return false;
+            }
+
+            ScreenRectangle effectiveScissor = intersectLogicalClip(pose, logicalClip, scissor);
+            if (logicalClip != null && effectiveScissor == null) {
+                return true;
+            }
+
+            float logicalAdvanceScale = logicalSize(role) * physScale;
+            if (shadow) {
+                emitRun(state, pose, text, x + 1f, y + 1f, guiScale, physPx, fm.ascenderPx,
+                        logicalAdvanceScale, darkenRgb(argb, SHADOW_DARKEN), effectiveScissor);
+            }
+            emitRun(state, pose, text, x, y, guiScale, physPx, fm.ascenderPx,
+                    logicalAdvanceScale, argb, effectiveScissor);
+            if (!firstSubmitLogged) {
+                firstSubmitLogged = true;
+                LOG.info("[hiore] HD font first submit accepted (id={}, physPx={}, physScale={})",
+                        id, physPx, physScale);
+            }
+            return true;
+        }
+
+        private void emitRun(GuiRenderState state, Matrix3x2fc pose, String text,
+                             float x, float y, int guiScale, int physPx, int ascenderPx,
+                             float logicalAdvanceScale, int argb, ScreenRectangle scissor) {
+            Arrays.fill(SCRATCH_COUNTS, 0);
+            float invGui = 1.0f / guiScale;
+            float physPenX = snapPhysical((pose.m00() * x + pose.m01() * y + pose.m20()) * guiScale);
+            float physOriginY = snapPhysical((pose.m10() * x + pose.m11() * y + pose.m21()) * guiScale);
+            float physBaselineY = physOriginY + ascenderPx;
+
+            for (int i = 0; i < text.length(); ) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                Glyph g = glyphs.get(glyphKey(cp, physPx));
+                if (g == null || !g.valid) {
+                    continue;
+                }
+                if (g.pageIdx >= 0 && g.width > 0 && g.height > 0) {
+                    float gx0 = (snapPhysical(physPenX) + g.bearingX) * invGui;
+                    float gy0 = (physBaselineY - g.bearingY) * invGui;
+                    float gx1 = gx0 + g.width * invGui;
+                    float gy1 = gy0 + g.height * invGui;
+                    appendQuad(g.pageIdx, gx0, gy0, gx1, gy1, g.u0, g.v0, g.u1, g.v1);
+                }
+                physPenX += g.emAdvance * logicalAdvanceScale;
+            }
+
+            for (int p = 0; p < pageCount; p++) {
+                int count = SCRATCH_COUNTS[p];
+                if (count == 0) {
+                    continue;
+                }
+                AtlasPage page = pages[p];
+                if (page == null || !page.registered) {
+                    continue;
+                }
+                ScreenRectangle bounds = HdTextRenderState.computeBounds(
+                        SCRATCH_MIN_X[p], SCRATCH_MIN_Y[p], SCRATCH_MAX_X[p], SCRATCH_MAX_Y[p], scissor);
+                if (bounds == null) {
+                    continue;
+                }
+                float[] copy = Arrays.copyOf(SCRATCH_QUADS[p], count * HdTextRenderState.FLOATS_PER_QUAD);
+                TextureSetup setup = TextureSetup.singleTexture(
+                        page.texture.getTextureView(),
+                        RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                state.addGuiElement(new HdTextRenderState(
+                        RenderPipelines.GUI_TEXTURED, setup, copy, count, argb, bounds, scissor));
+            }
+        }
+
+        void close() {
+            Minecraft client = Minecraft.getInstance();
+            TextureManager manager = client != null ? client.getTextureManager() : null;
+            for (int i = 0; i < pageCount; i++) {
+                AtlasPage page = pages[i];
+                if (page != null) {
+                    page.close(manager);
+                    pages[i] = null;
+                }
+            }
+            pageCount = 0;
+            glyphs.clear();
+            metricsMap.clear();
+            synchronized (FreeTypeUtil.LIBRARY_LOCK) {
+                FreeType.FT_Done_Face(face);
+            }
+            MemoryUtil.memFree(fontBuffer);
+        }
+    }
+
     private static final class AtlasPage {
         private final Identifier id;
         private final NativeImage image;
@@ -591,8 +718,8 @@ final class HiOreHdFont {
         private boolean registered;
         private boolean dirty;
 
-        AtlasPage(int index) {
-            this.id = Identifier.fromNamespaceAndPath("hiore", "hd_font/harmony_" + index);
+        AtlasPage(String path) {
+            this.id = Identifier.fromNamespaceAndPath("hiore", path);
             this.image = new NativeImage(ATLAS_SIZE, ATLAS_SIZE, true);
         }
 

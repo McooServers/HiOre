@@ -192,6 +192,8 @@ class OreToolCardTest {
                 new MutableTool("beta", "Beta Mod", "Launchable", true, true));
         var tree = hub(data);
         Set<SvgDocument> svgs = new HashSet<>();
+        SvgDocument starFilledSvg = IconRegistry.getSvg(OreToolCard.SVG_STAR_FILLED);
+        SvgDocument arrowSvg = IconRegistry.getSvg(OreToolCard.SVG_ARROW_UP_RIGHT);
         var render = new TestRenderContext() {
             int svgCalls;
 
@@ -206,9 +208,30 @@ class OreToolCardTest {
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_HUB_LOGO)));
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_SEARCH)));
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_STAR)));
-        assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_STAR_FILLED)));
-        assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_ARROW_UP_RIGHT)));
+        assertTrue(svgs.contains(starFilledSvg));
+        assertTrue(svgs.contains(arrowSvg));
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_CLOSE)));
+
+        List<OreToolCard> cards = new ArrayList<>();
+        collectCards(tree.root(), cards);
+        OreToolCard betaCard = cards.stream().filter(c -> c.toolId().equals("beta")).findFirst().orElseThrow();
+        Rect2f[] starRect = new Rect2f[1];
+        Rect2f[] arrowRect = new Rect2f[1];
+        renderAll(betaCard, new TestRenderContext() {
+            @Override
+            public void submitSvg(SvgDocument svg, Rect2f rect, int tintArgb) {
+                if (svg == starFilledSvg) {
+                    starRect[0] = new Rect2f(rect.x(), rect.y(), rect.width(), rect.height());
+                } else if (svg == arrowSvg) {
+                    arrowRect[0] = new Rect2f(rect.x(), rect.y(), rect.width(), rect.height());
+                }
+            }
+        });
+        assertNotNull(starRect[0]);
+        assertNotNull(arrowRect[0]);
+        float starCenterX = starRect[0].x() + starRect[0].width() * 0.5f;
+        float arrowCenterX = arrowRect[0].x() + arrowRect[0].width() * 0.5f;
+        assertEquals(starCenterX, arrowCenterX, 0.01f);
 
         // Non-clickable card must NOT submit launch arrow SVG or carry "可点击打开"/"仅展示" text
         var readOnlyCard = new OreToolCard(TestFixtures.context(), "ro",

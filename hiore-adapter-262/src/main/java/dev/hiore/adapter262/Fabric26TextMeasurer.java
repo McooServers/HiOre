@@ -56,7 +56,7 @@ public final class Fabric26TextMeasurer implements ITextMeasurer {
         }
         String resolved = textSource.resolve(text);
         TypeStyle style = theme.type(role);
-        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+        if (OreFonts.isHdFontActive() && HiOreHdFont.isAvailable()) {
             float physScale = Math.max(1f, currentScale);
             HiOreHdFont.RunMetrics hd = HiOreHdFont.measure(resolved, role, physScale);
             if (hd != null) {

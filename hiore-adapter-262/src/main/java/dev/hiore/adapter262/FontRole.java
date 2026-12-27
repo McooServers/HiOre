@@ -12,7 +12,7 @@ final class FontRole {
     }
 
     static boolean useDisplay(TypeRole role, String text) {
-        return OreFonts.bodyFamily() == OreFonts.Family.DEFAULT
+        return !OreFonts.isHdFontActive()
                 && role == TypeRole.TITLE && isAscii(text);
     }
 
