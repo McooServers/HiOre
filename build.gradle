@@ -138,8 +138,7 @@ check.dependsOn verifyDocs
 tasks.register('verifyVuePlugin') {
     group = 'verification'
     description = 'Checks and tests the standalone dev.hiore.vue Gradle plugin via Gradle TestKit.'
-    dependsOn ':hiore-core:jar', ':hiore-layout:jar', ':hiore-theme:jar', ':hiore-components:jar',
-            gradle.includedBuild('hiore-vue-plugin').task(':check')
+    dependsOn gradle.includedBuild('hiore-vue-plugin').task(':check')
 }
 
 tasks.register('publishVuePluginToMavenLocal') {

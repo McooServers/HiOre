@@ -1,0 +1,23 @@
+name: Verify HiOre Vue and documented integration
+description: Run Vue checks and compile the README in a separate Fabric consumer
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v5
+      with:
+        node-version: '24'
+    - name: Prepare Vue compiler
+      shell: bash
+      run: npm install --prefix .gradle/vue-probe --ignore-scripts --no-package-lock --no-audit --no-fund vue@3.5.22
+    - name: Check Vue and run the documented consumer
+      shell: bash
+      run: |
+        export NODE_PATH="$GITHUB_WORKSPACE/.gradle/vue-probe/node_modules"
+        repo="$GITHUB_WORKSPACE/build/consumer-maven"
+        ./gradlew --no-daemon --console=plain --warning-mode fail "-Dmaven.repo.local=$repo" \
+          -PhioreVueProbe=true verifyVuePlugin :hiore-components:verifyVueHost \
+          :hiore-official-example:verifyVueSfc :hiore-official-example:verifyVueAot \
+          :hiore-official-example:verifyHioreValidate verifyPublishedMetadata publishVuePluginToMavenLocal
+        node tools/verify-readme.cjs
+        ./gradlew --no-daemon --console=plain --warning-mode fail "-Dmaven.repo.local=$repo" \
+          -p build/readme-consumer hioreEmitDts hioreValidateVue build

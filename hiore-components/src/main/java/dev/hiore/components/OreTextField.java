@@ -70,6 +70,12 @@ public final class OreTextField extends OreInteractive {
     }
 
     public String text() {
+        if (shownValue.contentEquals(value)) {
+            return shownValue;
+        }
+        if (lastNotified.contentEquals(value)) {
+            return lastNotified;
+        }
         return value.toString();
     }
 

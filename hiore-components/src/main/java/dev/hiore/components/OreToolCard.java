@@ -151,8 +151,10 @@ public final class OreToolCard extends OreInteractive {
     private final IconKey glyph;
     private final Rect2f cardInner = new Rect2f();
     private final Rect2f badgeRect = new Rect2f();
-    private OreLabel titleLabel;
-    private OreLabel detailLabel;
+    private final OreLabel titleLabel;
+    private final OreLabel detailLabel;
+    private IText titleText;
+    private IText detailText;
     private Runnable open;
     private Runnable toggle;
     private boolean pinned;
@@ -166,6 +168,8 @@ public final class OreToolCard extends OreInteractive {
                        boolean pinned, Runnable open, Runnable toggle, CardStyle cardStyle) {
         super(context);
         this.toolId = id;
+        this.titleText = title;
+        this.detailText = detail;
         this.cardStyle = cardStyle == null ? CardStyle.ROW : cardStyle;
         this.pinned = pinned;
         this.open = open;
@@ -206,8 +210,8 @@ public final class OreToolCard extends OreInteractive {
             int width = SizeToken.TOOL_WIDTH.value();
             int side = SizeToken.TOOL_STAR.value();
             style().width(width).height(SizeToken.TOOL_HEIGHT.value()).flexShrink(0);
-            rowLabel(title, TypeRole.HEADING, Space.LG.value());
-            rowLabel(detail, TypeRole.LABEL, Space.XXL.value() + Space.XXS.value());
+            titleLabel = rowLabel(title, TypeRole.HEADING, Space.LG.value());
+            detailLabel = rowLabel(detail, TypeRole.LABEL, Space.XXL.value() + Space.XXS.value());
             star = new OreIconButton(context, pinned ? SVG_STAR_FILLED : SVG_STAR, SizeToken.ICON_LG,
                     () -> this.toggle.run())
                     .setIconColor(pinned ? ColorRole.TOAST_WARNING_ACCENT : ColorRole.TEXT_SECONDARY)
@@ -218,10 +222,11 @@ public final class OreToolCard extends OreInteractive {
         }
     }
 
-    private void rowLabel(IText text, TypeRole role, int top) {
+    private OreLabel rowLabel(IText text, TypeRole role, int top) {
         OreLabel label = new OreLabel(context, text, role, LabelOverflow.ELLIPSIS, SizeToken.TOOL_TITLE.value());
         label.style().position(LayoutStyle.Position.ABSOLUTE).left(Space.XXL.value() + Space.XL.value()).top(top);
         addChild(label);
+        return label;
     }
 
     private OreLabel tileLabel(IText text, TypeRole role, int left, int top, int width,
@@ -256,17 +261,31 @@ public final class OreToolCard extends OreInteractive {
         markDirty();
     }
 
+    /** Refresh a keyed card without replacing its labels or independent pin button. */
+    public void updateContent(IText title, IText detail) {
+        if (!title.equals(titleText)) {
+            titleLabel.setText(title);
+            titleText = title;
+        }
+        if (!detail.equals(detailText)) {
+            detailLabel.setText(detail);
+            detailText = detail;
+        }
+    }
+
     public void updateActions(Runnable open, Runnable toggle) {
         this.open = open;
         this.toggle = toggle == null ? () -> { } : toggle;
         boolean launchable = open != null;
-        setEnabled(launchable);
-        if (titleLabel != null) {
-            titleLabel.setColorOverride(launchable ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_SECONDARY);
+        if (launchable == isEnabled()) {
+            return;
         }
-        if (detailLabel != null) {
+        setEnabled(launchable);
+        if (cardStyle == CardStyle.TILE) {
+            titleLabel.setColorOverride(launchable ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_SECONDARY);
             detailLabel.setColorOverride(launchable ? ColorRole.TEXT_SECONDARY : ColorRole.TEXT_MUTED);
         }
+        markDirty();
     }
 
     @Override

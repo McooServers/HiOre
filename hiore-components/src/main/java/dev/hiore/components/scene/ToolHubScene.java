@@ -32,6 +32,7 @@ import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -202,11 +203,17 @@ public final class ToolHubScene {
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<Tool> pinned = new ArrayList<>();
         List<Tool> unpinned = new ArrayList<>();
+        var removedIds = new HashSet<>(cache.keySet());
         for (Tool tool : source.get()) {
+            removedIds.remove(tool.id());
             if (!needle.isEmpty()
                     && !tool.name().toLowerCase(Locale.ROOT).contains(needle)
                     && !tool.id().toLowerCase(Locale.ROOT).contains(needle)
                     && (tool.detail() == null || !tool.detail().toLowerCase(Locale.ROOT).contains(needle))) {
+                OreToolCard hidden = cache.get(tool.id());
+                if (hidden != null) {
+                    hidden.updateActions(null, null);
+                }
                 continue;
             }
             if (tool.favorite()) {
@@ -214,6 +221,9 @@ public final class ToolHubScene {
             } else {
                 unpinned.add(tool);
             }
+        }
+        for (String id : removedIds) {
+            cache.remove(id).updateActions(null, null);
         }
         int total = pinned.size() + unpinned.size();
         countLabel.setText(new LiteralText(total + " 个模组"));
@@ -293,12 +303,14 @@ public final class ToolHubScene {
                 refresh.run();
             };
             OreToolCard card = cache.get(tool.id());
+            LiteralText name = new LiteralText(tool.name());
+            LiteralText detail = new LiteralText(tool.detail() == null ? tool.id() : tool.detail());
             if (card == null) {
-                card = new OreToolCard(ctx, tool.id(), new LiteralText(tool.name()),
-                        new LiteralText(tool.detail()), tool.icon(), tool.favorite(),
+                card = new OreToolCard(ctx, tool.id(), name, detail, tool.icon(), tool.favorite(),
                         tool.open(), toggleAction, OreToolCard.CardStyle.TILE);
                 cache.put(tool.id(), card);
             } else {
+                card.updateContent(name, detail);
                 card.setPinned(tool.favorite());
                 card.updateActions(tool.open(), toggleAction);
             }

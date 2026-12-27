@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -51,6 +52,13 @@ class HiOreVuePluginFunctionalTest {
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/StyledCardAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/GameWidgetsAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/catalog/PackBrowserAotScene.class"));
+            for (ZipEntry entry : zip.stream().filter(e -> e.getName().endsWith(".class")).toList()) {
+                try (var stream = zip.getInputStream(entry)) {
+                    String bytes = new String(stream.readAllBytes(), StandardCharsets.ISO_8859_1);
+                    assertFalse(bytes.contains(projectDir.toString()), entry.getName());
+                    assertFalse(bytes.contains(projectDir.toString().replace('\\', '/')), entry.getName());
+                }
+            }
             List<String> leaks = zip.stream()
                     .map(ZipEntry::getName)
                     .filter(name -> name.endsWith(".vue")
@@ -152,11 +160,13 @@ class HiOreVuePluginFunctionalTest {
                 "Missing @vue/compiler-sfc in " + nodeModules);
         java.util.Map<String, String> env = new java.util.HashMap<>(System.getenv());
         env.put("NODE_PATH", nodeModules);
+        List<String> arguments = new ArrayList<>(List.of(args));
+        arguments.add("--warning-mode=fail");
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())
                 .withPluginClasspath()
                 .withEnvironment(env)
-                .withArguments(args);
+                .withArguments(arguments);
     }
 
     private void writeBaseProject(Path projectDir, String sourceSetName, String mode) throws IOException {
@@ -326,6 +336,7 @@ class HiOreVuePluginFunctionalTest {
                 }
 
                 interface PackHost {
+                  isAvailable(): boolean
                   toggleFavorite(id: string): string
                   openPack(id: string): boolean
                   close(): void
@@ -376,12 +387,12 @@ class HiOreVuePluginFunctionalTest {
                     <grid id="cards">
                       <tool-card
                         v-for="item in filtered"
-                        :key="item.id"
+                        :key="item.name"
                         :id="item.id"
                         :name="item.name"
                         :detail="item.detail"
                         :pinned="item.favorite"
-                        :can-open="item.canOpen"
+                        :can-open="item.canOpen && props.host.isAvailable()"
                         @open="onOpen(item.id)"
                         @toggle="onToggle(item.id)"
                       />
@@ -457,14 +468,24 @@ class HiOreVuePluginFunctionalTest {
                         game.sync(gameTree);
 
                         String json = "[{\\"id\\":\\"p1\\",\\"name\\":\\"Alpha\\",\\"detail\\":\\"OK\\",\\"favorite\\":false,\\"canOpen\\":true}]";
-                        PackBrowserAotScene.PackHost host = new PackBrowserAotScene.PackHost() {
+                        var host = new PackBrowserAotScene.PackHost() {
+                            boolean available = true;
+                            String opened;
+
+                            @Override
+                            public boolean isAvailable() {
+                                return available;
+                            }
+
                             @Override
                             public String toggleFavorite(String id) {
-                                return json;
+                                if (!"p1".equals(id)) throw new AssertionError(id);
+                                return json.replace("p1", "p2");
                             }
 
                             @Override
                             public boolean openPack(String id) {
+                                opened = id;
                                 return true;
                             }
 
@@ -473,11 +494,27 @@ class HiOreVuePluginFunctionalTest {
                             }
                         };
                         PackBrowserAotScene browser = new PackBrowserAotScene(json, host);
+                        if (!"catalog/PackBrowser.vue".equals(browser.sourceFile())) {
+                            throw new AssertionError(browser.sourceFile());
+                        }
                         ComponentContext browserCtx = offlineContext(browser.theme());
                         ComponentTree browserTree = browser.scene().instantiate(browserCtx).tree();
                         browserTree.layout(new Rect2f(0f, 0f, 720f, 450f));
                         browserTree.update(0.016f);
                         browser.sync(browserTree);
+                        var original = browser.cardFor("Alpha");
+                        host.available = false;
+                        browser.sync(browserTree);
+                        browser.openCard("Alpha");
+                        if (original.isEnabled() || host.opened != null) {
+                            throw new AssertionError("External availability change was skipped");
+                        }
+                        host.available = true;
+                        browser.toggleCard("Alpha");
+                        browser.openCard("Alpha");
+                        if (original == browser.cardFor("Alpha") || original.isEnabled() || !"p2".equals(host.opened)) {
+                            throw new AssertionError("Key reuse retained the old id or launcher");
+                        }
 
                         System.out.println("THIRD_PARTY_AOT_OK");
                     }

@@ -17,4 +17,6 @@ include 'hiore-components'
 include 'hiore-adapter-262'
 include 'hiore-official-example'
 include 'hiore-consumer-test'
+// Let the included plugin's TestKit fixture resolve the actual producer tasks.
+includeBuild('.')
 includeBuild('tools/hiore-vue-plugin')

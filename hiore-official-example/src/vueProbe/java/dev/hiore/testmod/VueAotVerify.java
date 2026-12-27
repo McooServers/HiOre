@@ -65,6 +65,8 @@ public final class VueAotVerify {
         verifyDiagnostics();
         reportBenchmarks();
         verifyHubBehavior();
+        verifyHubRefresh();
+        verifyIdleGridSync();
         verifyHubDiagnostics();
         reportHubBenchmarks();
         verifyAllControls();
@@ -421,6 +423,19 @@ public final class VueAotVerify {
                     + " scroll=" + search.scrollOffset());
         }
 
+        // A disabled launch must not consume the pending query. Reattach the empty label on every visit.
+        search.setText("no-such-mod");
+        aot.openCard("zeta-no-entry");
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 0 || !hasHubRawText(aot, "没有匹配的模组")) {
+            throw new AssertionError("Second empty search lost the pending query or empty label");
+        }
+        search.setText("");
+        aot.sync(tree);
+        if (aot.visibleCardCount() != 4 || hasHubRawText(aot, "没有匹配的模组")) {
+            throw new AssertionError("Empty search label remained after clearing");
+        }
+
         // Open card & close button
         aot.openCard("hiore-official-example");
         if (!hasHubRawText(aot, "已打开 hiore-official-example")) {
@@ -431,6 +446,79 @@ public final class VueAotVerify {
         }
         if (!tree.failures().isEmpty()) {
             throw new AssertionError("Hub widget failures: " + tree.failures());
+        }
+    }
+
+    private static void verifyHubRefresh() {
+        String open = """
+                [{"id":"stable","name":"Alpha","detail":"Old","favorite":false,"canOpen":true}]
+                """;
+        String closed = """
+                [{"id":"stable","name":"Beta","detail":"New","favorite":true,"canOpen":false}]
+                """;
+        var host = new ModHubAotScene.HubHost() {
+            private boolean pinned;
+            private int launches;
+
+            public String toggleFavorite(String id) {
+                pinned = !pinned;
+                return pinned ? closed : open;
+            }
+
+            public boolean openMod(String id) {
+                launches++;
+                return true;
+            }
+
+            public void closeHub() {
+            }
+        };
+        ModHubAotScene page = new ModHubAotScene(open, host);
+        var model = page.scene();
+        ComponentTree tree = model.instantiate(offlineContext(page.theme())).tree();
+        Rect2f viewport = layoutViewport(model.fitPolicy(), model.width(), model.height(), VIEWPORTS.getFirst());
+        page.sync(tree);
+        tree.layout(viewport);
+        OreToolCard card = page.cardFor("stable");
+        page.toggleCard("stable");
+        page.sync(tree);
+        tree.layout(viewport);
+        List<String> labels = card.children().stream().filter(OreLabel.class::isInstance)
+                .map(child -> ((OreLabel) child).lines().getFirst()).toList();
+        page.openCard("stable");
+        if (card != page.cardFor("stable") || !card.isPinned() || !labels.equals(List.of("Beta", "New"))
+                || card.isEnabled() || card.keyPressed(KeyCodes.ENTER, 0) || host.launches != 0) {
+            throw new AssertionError("Stale keyed card after permission change: " + labels);
+        }
+        page.toggleCard("stable");
+        if (card.isPinned() || !card.keyPressed(KeyCodes.ENTER, 0) || host.launches != 1) {
+            throw new AssertionError("Re-enabled card lost its launcher");
+        }
+    }
+
+    private static void verifyIdleGridSync() {
+        if (!(java.lang.management.ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean bean)
+                || !bean.isThreadAllocatedMemoryEnabled()) {
+            throw new AssertionError("AOT allocation check requires thread allocation measurement");
+        }
+        for (int count : new int[]{4, 32, 256}) {
+            MemoryCatalog catalog = new MemoryCatalog(count);
+            ModHubAotScene page = new ModHubAotScene(catalog.toJson(), hostFor(catalog, null));
+            ComponentTree tree = page.scene().instantiate(offlineContext(page.theme())).tree();
+            page.sync(tree);
+            if (page.visibleCardCount() != count) throw new AssertionError("Missing grid rows");
+            for (String query : List.of("", "Mod")) {
+                page.searchInput().setText(query);
+                for (int i = 0; i < 1000; i++) page.sync(tree);
+                long best = Long.MAX_VALUE;
+                for (int sample = 0; sample < 3; sample++) {
+                    long start = bean.getCurrentThreadAllocatedBytes();
+                    for (int i = 0; i < 1000; i++) page.sync(tree);
+                    best = Math.min(best, bean.getCurrentThreadAllocatedBytes() - start);
+                }
+                System.out.println("AOT idle cards=" + count + " query=" + query + " bytes/1000 sync=" + best);
+                if (best != 0) throw new AssertionError("Steady grid sync allocated " + best + " bytes");
+            }
         }
     }
 

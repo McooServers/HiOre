@@ -23,10 +23,10 @@ class OreToolCardTest {
 
     private static final class MutableTool {
         final String id;
-        final String name;
-        final String detail;
+        String name;
+        String detail;
         boolean favorite;
-        final boolean canOpen;
+        boolean canOpen;
 
         MutableTool(String id, String name, String detail, boolean favorite, boolean canOpen) {
             this.id = id;
@@ -183,6 +183,57 @@ class OreToolCardTest {
         cards.clear();
         collectCards(tree.root(), cards);
         assertEquals(List.of("jixu"), cards.stream().map(OreToolCard::toolId).toList());
+        assertFalse(zetaBefore.keyPressed(KeyCodes.ENTER, 0));
+        assertEquals(1, opened.get());
+    }
+
+    @Test
+    void removedCardCannotLaunchOrChangeFavoritesAfterRefresh() {
+        var entry = new MutableTool("gone", "Missing detail", null, false, true);
+        List<MutableTool> data = new ArrayList<>(List.of(entry));
+        var tree = hub(data);
+        List<OreToolCard> cards = new ArrayList<>();
+        collectCards(tree.root(), cards);
+        OreToolCard tile = cards.getFirst();
+        OreIconButton star = findStar(tile);
+        data.clear();
+        assertTrue(star.keyPressed(KeyCodes.SPACE, 0));
+        assertTrue(entry.favorite);
+        cards.clear();
+        collectCards(tree.root(), cards);
+        assertTrue(cards.isEmpty());
+        assertFalse(tile.keyPressed(KeyCodes.ENTER, 0));
+        star.keyPressed(KeyCodes.SPACE, 0);
+        assertTrue(entry.favorite);
+        assertEquals(0, opened.get());
+    }
+
+    @Test
+    void pinRefreshesContentAndRevokesThePreviousLauncherWithoutReplacingTheTile() {
+        MutableTool entry = new MutableTool("alpha", "Alpha", "Old", false, true);
+        var tree = hub(List.of(entry));
+        List<OreToolCard> cards = new ArrayList<>();
+        collectCards(tree.root(), cards);
+        OreToolCard tile = cards.getFirst();
+        OreIconButton star = findStar(tile);
+        entry.name = "Beta";
+        entry.detail = "New";
+        entry.canOpen = false;
+        assertTrue(star.keyPressed(KeyCodes.SPACE, 0));
+        tree.layout(viewport);
+        cards.clear();
+        collectCards(tree.root(), cards);
+        assertSame(tile, cards.getFirst());
+        assertSame(star, findStar(tile));
+        assertTrue(tile.isPinned());
+        assertEquals(List.of("Beta", "New"), tile.children().stream().filter(OreLabel.class::isInstance)
+                .map(child -> ((OreLabel) child).lines().getFirst()).toList());
+        assertFalse(tile.keyPressed(KeyCodes.ENTER, 0));
+        assertEquals(0, opened.get());
+        entry.canOpen = true;
+        assertTrue(star.keyPressed(KeyCodes.SPACE, 0));
+        assertTrue(tile.keyPressed(KeyCodes.ENTER, 0));
+        assertEquals(1, opened.get());
     }
 
     @Test

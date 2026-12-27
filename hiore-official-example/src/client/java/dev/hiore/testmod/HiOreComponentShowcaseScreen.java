@@ -1156,7 +1156,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         open.style().width(200f);
         demo.addChild(open);
         page.addChild(hint(context,
-                "抽屉停靠左侧 160px；当前项左侧强调条；点条目切换、点右侧遮罩/ESC/× 关闭。全局键默认未绑定。"));
+                "左侧标记表示当前界面。点击条目切换界面，点击遮罩或按 Esc 关闭抽屉。"));
         return page;
     }
 

@@ -60,6 +60,7 @@ const customTags = new Set([
   ...Object.keys(schema.containers),
   ...Object.keys(schema.controls)
 ])
+const templateOptions = { isCustomElement: tag => customTags.has(tag) }
 
 function emitDts() {
   const lines = [
@@ -163,7 +164,9 @@ const protocol = 'hiore.sfc/1'
 function compile(text, controls, file = filename) {
   // Inline template compilation transforms the cached AST. Undo needs a fresh descriptor.
   parseCache.clear()
-  const { descriptor: d, errors } = parse(text, { filename: file })
+  // Vue reuses the parsed template AST when inlining it, including each node's element type.
+  const parseOptions = { filename: file, templateParseOptions: templateOptions }
+  const { descriptor: d, errors } = parse(text, parseOptions)
   if (errors.length) throw errors[0]
   function fail(node, message, code = 'TEMPLATE') {
     const { line, column } = node.loc.start
@@ -370,11 +373,11 @@ function compile(text, controls, file = filename) {
       const binding = ':value="' + name + '" @' + modelSpec.event + '="' + name + ' = $event"'
       text = text.slice(0, prop.loc.start.offset) + binding + text.slice(prop.loc.end.offset)
     }
-    target = parse(text, { filename: file }).descriptor
+    target = parse(text, parseOptions).descriptor
   }
   const result = compileScript(target, {
     id: 'hiore', inlineTemplate: true, isProd: true,
-    templateOptions: { compilerOptions: { isCustomElement: tag => customTags.has(tag) } }
+    templateOptions: { compilerOptions: templateOptions }
   })
   let js = stripTypeScriptTypes(result.content)
   const program = babel.parse(js, { sourceType: 'module' }).program
@@ -448,6 +451,11 @@ async function main() {
       }
       const fixture = '<script setup lang="ts">const x = true</script><template><form>BODY</form></template>'
       const sample = body => compile(fixture.replace('BODY', body))
+      for (const root of ['form', 'hub']) {
+        const defaults = []
+        compile(fixture.replaceAll('form', root).replace('BODY', '<label>Ore</label>'), defaults)
+        assert.equal(defaults.theme, 'ore')
+      }
       assert.throws(() => sample('<input typo="x"/>'), /:[0-9]+:[0-9]+ .*@input/)
       assert.throws(() => sample('<button @click="">OK</button>'), /需要表达式/)
       assert.throws(() => sample('<toggle :value="x"/>'), /缺少 @change/)
@@ -532,6 +540,7 @@ async function main() {
       const hubSource = fs.readFileSync(hubPath, 'utf8')
       const hubControls = []
       const hubJs = compile(hubSource, hubControls, hubPath)
+      assert.doesNotMatch(hubJs, /resolveComponent:/)
       assert.equal(hubControls.root, 'hub')
       const hubRenderer = fs.readFileSync(path.join(exampleProbeDir, 'resources/hiore-probe/hub.js'), 'utf8')
       const mountHub = Function('return ' + hubRenderer)()

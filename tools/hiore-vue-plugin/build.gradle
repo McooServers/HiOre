@@ -87,21 +87,31 @@ publishing {
     }
 }
 
+def consumerLibraries = configurations.create('consumerLibraries') {
+    canBeConsumed = false
+    canBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+    }
+}
+
 dependencies {
+    add('consumerLibraries', "${hioreGroup}:hiore-components:${hioreVersion}")
     testImplementation 'org.junit.jupiter:junit-jupiter:5.14.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.4'
     testImplementation gradleTestKit()
 }
 
-def pureModuleJars = ['hiore-core', 'hiore-layout', 'hiore-theme', 'hiore-components']
-        .collect { mod -> new File(repoRoot, "${mod}/build/libs/${mod}-${hioreVersion}.jar").absolutePath }
 def defaultNodeModules = providers.environmentVariable('NODE_PATH')
         .getOrElse(new File(repoRoot, '.gradle/vue-probe/node_modules').absolutePath)
 
 tasks.named('test', Test) {
     useJUnitPlatform()
-    inputs.files(pureModuleJars.collect { file(it) }).optional()
-    systemProperty 'hiore.pureJars', pureModuleJars.join(File.pathSeparator)
+    inputs.files(consumerLibraries).withPropertyName('hioreConsumerClasspath').withNormalizer(ClasspathNormalizer)
+    doFirst {
+        systemProperty 'hiore.pureJars', consumerLibraries.asPath
+    }
     systemProperty 'hiore.nodeModules', defaultNodeModules
 }
 

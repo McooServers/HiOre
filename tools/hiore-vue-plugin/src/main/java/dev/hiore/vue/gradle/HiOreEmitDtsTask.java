@@ -3,6 +3,7 @@ package dev.hiore.vue.gradle;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.ProjectLayout;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
@@ -14,6 +15,7 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
+import javax.inject.Inject;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
@@ -23,6 +25,9 @@ import java.util.List;
  */
 @DisableCachingByDefault(because = "Invokes an external Node.js executable and node_modules runtime")
 public abstract class HiOreEmitDtsTask extends DefaultTask {
+    @Inject
+    protected abstract ProjectLayout getProjectLayout();
+
     @InputDirectory
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract DirectoryProperty getToolsDir();
@@ -50,7 +55,7 @@ public abstract class HiOreEmitDtsTask extends DefaultTask {
                 getNodeExecutable().get(),
                 nodeModules,
                 List.of(script.getAbsolutePath(), "--emit-dts", outFile.getAbsolutePath()),
-                getProject().getProjectDir());
+                getProjectLayout().getProjectDirectory().getAsFile());
         if (result.exitCode() != 0) {
             throw new GradleException("hioreEmitDts failed (exit " + result.exitCode() + "): "
                     + result.combinedOutput());

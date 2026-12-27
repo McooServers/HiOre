@@ -16,6 +16,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       - run: ./gradlew --no-daemon --console=plain build --stacktrace
+      - uses: ./.github/actions/verify-vue
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -151,7 +151,7 @@ public final class HiOreExampleClient implements ClientModInitializer {
                         client.stop();
                         return;
                     }
-                    grab(client, "hiore-p30-p" + (pageShot + 1));
+                    grab(client, System.getProperty("hiore.shot", "hiore-p30") + "-p" + (pageShot + 1));
                     pageShot++;
                     if (pageShot < showcase.pageCount()) {
                         showcase.selectPage(pageShot);

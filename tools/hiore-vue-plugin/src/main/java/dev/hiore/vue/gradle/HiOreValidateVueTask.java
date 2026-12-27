@@ -3,6 +3,7 @@ package dev.hiore.vue.gradle;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.ProjectLayout;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
@@ -15,6 +16,7 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
+import javax.inject.Inject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +32,9 @@ import java.util.stream.Stream;
  */
 @DisableCachingByDefault(because = "Invokes an external Node.js executable and node_modules runtime")
 public abstract class HiOreValidateVueTask extends DefaultTask {
+    @Inject
+    protected abstract ProjectLayout getProjectLayout();
+
     @Optional
     @InputDirectory
     @PathSensitive(PathSensitivity.RELATIVE)
@@ -84,7 +89,7 @@ public abstract class HiOreValidateVueTask extends DefaultTask {
                         nodeExe,
                         nodeModules,
                         List.of(sfcScript.getAbsolutePath(), "--diagnose", vueFile.toAbsolutePath().toString()),
-                        getProject().getProjectDir());
+                        getProjectLayout().getProjectDirectory().getAsFile());
                 if (diagResult.exitCode() != 0) {
                     String msg = target.relativePath() + " [SFC_DIAG] " + diagResult.combinedOutput();
                     failures.add(msg);
@@ -100,8 +105,9 @@ public abstract class HiOreValidateVueTask extends DefaultTask {
                                 vueFile.toAbsolutePath().toString(),
                                 tempJava.toAbsolutePath().toString(),
                                 target.packageName(),
-                                target.className()),
-                        getProject().getProjectDir());
+                                target.className(),
+                                target.relativePath()),
+                        getProjectLayout().getProjectDirectory().getAsFile());
                 if (aotResult.exitCode() != 0) {
                     String msg = target.relativePath() + " [AOT_COMPILE] " + aotResult.combinedOutput();
                     failures.add(msg);

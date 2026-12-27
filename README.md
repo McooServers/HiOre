@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.70.90+26.2" src="https://img.shields.io/badge/Version-26.70.90%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.70.98+26.2" src="https://img.shields.io/badge/Version-26.70.98%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -18,6 +18,7 @@
   <a href="https://github.com/McooServers/HiOre/releases">下载 Releases</a> ·
   <a href="https://github.com/McooServers/HiOre/wiki">完整文档 Wiki</a> ·
   <a href="https://github.com/McooServers/HiOre/wiki/Getting-Started">快速开始</a> ·
+  <a href="https://github.com/McooServers/HiOre/wiki/Mod-Hub">模组中心与卡片简介</a> ·
   <a href="https://github.com/McooServers/HiOre/wiki/Vue-AOT">Vue 3 AOT 指南</a> ·
   <a href="https://github.com/McooServers/HiOre/wiki/Components">组件总览</a> ·
   <a href="https://github.com/McooServers/HiOre/wiki/Theming-Fonts">主题与字体</a> ·
@@ -33,11 +34,28 @@
 
 ---
 
+## 26.70.98+26.2 更新说明
+
+**Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
+
+本次维护版修复了模组中心和自建 Vue 目录中的卡片刷新、搜索和构建问题。
+
+- 卡片复用时会刷新标题、简介、收藏和可用状态。入口被禁用、移除或换绑后，旧操作立即失效。
+- 重复搜索无结果时会正常显示提示。仅依赖页面状态的 Vue 网格在空闲时跳过重复刷新。
+- Vue 页面省略主题时改用 Ore，与 Java 一致。需要保留旧版外观的页面请显式写 `theme="modern"`。
+- Gradle 插件消除了执行期读取 `Task.project` 的弃用警告。生成类中的 Vue 文件名改为相对路径，不再写入构建机的绝对路径。
+
+**玩家升级**　用 `hiore2.0-26.70.98+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
+
+**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库同时升级到 `26.70.98+26.2`，重新编译 Vue 页面。使用新版生成的卡片代码时，请把下游 `fabric.mod.json` 的 `depends.hiore` 最低版本同步更新。
+
+[安装指南](https://github.com/McooServers/HiOre/wiki/Installation) · [接入模组中心和卡片简介](https://github.com/McooServers/HiOre/wiki/Mod-Hub) · [完整更新记录](https://github.com/McooServers/HiOre/wiki/Versioning)
+
 ## HiOre 2.0 核心亮点
 
 ### Vue 3 SFC + TS + 受限 CSS 构建期 AOT（零运行时 JS）
 - **熟悉的声明式语法**：使用 Vue 3 `<script setup lang="ts">`、模板与受限 `<style scoped>` CSS Token 子集（`--space-*`、`--size-*`、26 项 Flexbox 与间距/尺寸属性）编写原生界面，覆盖全部 5 大游戏对象控件（物品槽、物品网格、流体槽、实体预览、3D 模型预览）。
-- **独立 Gradle 插件 `dev.hiore.vue`**：内置 `hioreEmitDts`（生成 `hiore-elements.d.ts`）、`hioreCompileVue`（AOT 编译为纯 Java 代码并自动清理过期产物）、`hioreValidateVue`（SFC 静态诊断 + 多主题/多视口布局校验双门禁，默认挂载 `check`）。
+- **独立 Gradle 插件 `dev.hiore.vue`** 提供 `hioreEmitDts` 生成类型声明、`hioreCompileVue` 生成 Java 并清理过期产物、`hioreValidateVue` 执行 SFC 静态诊断和 AOT 编译检查。校验任务默认挂载到 `check`。
 - **0 MiB 运行时 JS 依赖**：产物为纯 Java 字节码，**零 JS 冷启动、零原生库、全兼容 PCL / HMCL / Prism / Modrinth 等任意启动器**。
 
 ### 双模接入与 1.0 无缝向后兼容
@@ -45,7 +63,7 @@
 - **1.0 下游 Mod 免改直升**：继续保留 `"id": "hiore"` 与全部 1.0 公开类/方法 JVM 签名，使用 HiOre 1.0 公开 API 构建的 Mod 无需重新编译或适配即可直接加载运行，并自动获得 2.0 的流畅滚动与输入体验升级。
 
 ### 设计系统、三套主题与原生高清字体
-- **默认恒为 `Ore`，内置 `Modern` / `Soft`**：三套同度量主题共享业务代码，支持 `HiOreHost.setTheme` 运行时热切换且保留焦点与输入状态；默认主题恒为经典硬边立体风格的 **`Ore`**（`OreTokens.DARK`）。
+- **默认 `Ore`，内置 `Modern` / `Soft`**。Java 和 Vue 页面省略主题时统一使用 Ore。三套主题共享排版度量，支持 `HiOreHost.setTheme` 热切换并保留焦点和输入状态。
 - **原生 FreeType 多 Face 高清字体加载器**：`OreFonts.Family.DEFAULT` 保持原版字体不变；切换 `OreFonts.Family.HARMONY`（内置免费商用 `HarmonyOS Sans`）或通过 `OreFonts.setCustomBodyFont(Identifier / Path / byte[])` 加载任意 TTF/OTF 时自动开启 1:1 物理像素高清图集渲染（无新依赖，支持 `snapshot()`/`restore()` 无损还原）。
 - **矢量 SVG 图标首帧即显**：`IconRegistry.registerSvg` 保留矢量路径、原色与透明度，按实际物理显示尺寸抗锯齿光栅化，渲染线程首次命中即上传就绪，无延迟闪烁。
 
@@ -56,7 +74,7 @@
 ### 32+ 原生控件、16 套页面模板与现代模组中心
 - **完整控件生态**：覆盖基础原子、表单、导航、滚动、浮层栈（`Modal` / `Tooltip` / `Toast` / `ContextMenu` / `PanelFrame`）以及游戏对象（物品槽、物品网格、流体槽、实体预览、通用 3D 模型预览 `OreModelPreview`）。
 - **16 套开箱即用页面布局模板（`PageLayout`）**：包含 `TopNav`、`Sidebar`、`SinglePage`、`Columns`、`SettingsPage`、`BrowserPage`、`DialogPage`、`SidebarPage`、`CollectionPage`、`MasterDetailPage`、`WizardPage`、`DashboardPage`、`InventoryPage`、`ModelEditorPage`、`HudLayout` 与 `DocumentPage`。
-- **现代透明毛玻璃模组中心**：默认按 **`H`** 打开（游戏内与主菜单通用），标准 3 列 / 21:9 带鱼屏自动 4 列、A–Z 与中文拼音首字母分组、实时搜索、收藏置顶、主题持久化（默认 `Ore`）、打开子模组保留鼠标原位与单次 `ESC` 直退；同时公开 **`HiOreScreen`** 基类供下游 Mod 一键复用 MC 26.2 原生 GPU 高斯模糊背景。
+- **模组中心**采用标准 3 列布局，在 21:9 带鱼屏上自动切为 4 列。支持A–Z 与中文拼音首字母分组、实时搜索、收藏置顶、主题持久化（默认 `Ore`）、打开子模组保留鼠标原位与单次 `ESC` 直退；同时公开 **`HiOreScreen`** 基类供下游 Mod 一键复用 MC 26.2 原生 GPU 高斯模糊背景。
 
 ### 前置库级稳定性与性能预算
 - **单一 Uber `RenderPipeline`**：兼容 Blaze3D（OpenGL / Vulkan），禁止任何 raw OpenGL 调用；状态推入/弹出严格成对，挂载至第三方 Screen 时不污染宿主背景。
@@ -80,11 +98,13 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases) 下载 **`hiore2.0-26.70.90+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2) 下载 **`hiore2.0-26.70.98+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
-可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 演示全部 24 页、32+ 控件（依赖上面的独立前置包，按 `F8` 打开 Showcase，按 `H` 打开模组中心）。
+可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 演示全部 24 页、32+ 控件（依赖上面的独立前置包，按 `F8` 打开 Showcase）。
 
 ### 2. 开发者：Maven / Gradle（Java API）
+
+先在 HiOre 源码根目录运行 `./gradlew publishToMavenLocal`。在使用 `net.fabricmc.fabric-loom` 的 26.2 消费工程中加入以下配置。
 
 ```groovy
 repositories {
@@ -93,11 +113,11 @@ repositories {
 }
 
 dependencies {
-    modImplementation "dev.hiore:hiore-adapter-262:26.70.90+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.70.98+26.2"
 }
 ```
 
-> 若你的公开 API 暴露了 HiOre 类型，请使用 `modApi`；`hiore-core`、`hiore-layout`、`hiore-theme`、`hiore-components` 会通过 POM 自动传递。
+> 仅客户端源码集使用时可选 `clientImplementation`。若公开 API 暴露 HiOre 类型且项目提供 `api` 配置，请使用 `api`。四个纯 Java 模块会通过传递依赖引入。
 
 使用公开基类 `HiOreScreen`（自动获得原生 GPU 高斯模糊背景与标准 `ESC` 关闭）或对既有 `Screen` 调用 `HiOreHost.mount`：
 
@@ -116,9 +136,16 @@ protected void init() {
 
 ### 3. 开发者：Vue 3 AOT Gradle 插件（`dev.hiore.vue`）
 
+先按第 2 节引入运行库。在 HiOre 根目录执行 `./gradlew publishVuePluginToMavenLocal`，在消费方 `settings.gradle` 的 `pluginManagement.repositories` 中加入 `mavenLocal()`。下面是启用了 Fabric 客户端分离源码集的消费方配置。插件和运行库请使用同一版本、同一构建来源。
+
 ```groovy
 plugins {
-    id 'dev.hiore.vue' version '26.70.90+26.2'
+    id 'net.fabricmc.fabric-loom' version '1.19.4'
+    id 'dev.hiore.vue' version '26.70.98+26.2'
+}
+
+loom {
+    splitEnvironmentSourceSets()
 }
 
 hioreVue {
@@ -157,7 +184,54 @@ function onSave() {
 </template>
 ```
 
-运行 `./gradlew hioreEmitDts hioreValidateVue hioreCompileVue` 生成类型声明、执行离线校验并产出零 JS 运行时的纯 Java 场景类。完整属性表与 CSS 子集详见 [Vue 3 AOT 指南](https://github.com/McooServers/HiOre/wiki/Vue-AOT)。
+首次在消费工程执行 `./gradlew hioreInstallVueTools` 安装构建工具，已有 Vue 3.5.22 编译环境可通过 `NODE_PATH` 指定。运行 `./gradlew hioreEmitDts hioreValidateVue compileClientJava` 生成类型声明、校验并编译 Java。宿主挂载后及后续更新时调用 `page.sync(host.scene().tree())`。完整示例见 [Vue 3 AOT 指南](https://github.com/McooServers/HiOre/wiki/Vue-AOT)。
+
+### 4. 接入模组中心和卡片简介
+
+将以下字段合并进自己的 `fabric.mod.json`，保留原有依赖与客户端入口。顶层 `description` 是卡片简介，留空会显示模组 ID。玩家可以在模组中心按名称、ID 或简介搜索。
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "examplemod",
+  "version": "1.0.0",
+  "name": "示例模组",
+  "description": "管理载具、模型预览和个性化设置。",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.example.mod.ExampleClient"]
+  },
+  "depends": {
+    "minecraft": "~26.2",
+    "fabricloader": ">=0.19.3",
+    "fabric-api": "*",
+    "hiore": ">=26.70.98+26.2"
+  }
+}
+```
+
+只声明依赖即可展示和收藏。要让整张卡可点击，在已有客户端初始化方法中注册同一模组 ID。以下为最小客户端入口。
+
+```java
+package com.example.mod;
+
+import dev.hiore.adapter262.HiOreModCatalog;
+import dev.hiore.adapter262.HiOreScreen;
+import dev.hiore.api.SceneSize;
+import dev.hiore.components.scene.SceneBuilder;
+import net.fabricmc.api.ClientModInitializer;
+
+public final class ExampleClient implements ClientModInitializer {
+    @Override
+    public void onInitializeClient() {
+        HiOreModCatalog.registerLauncher("examplemod", () ->
+                HiOreScreen.open(SceneBuilder.create(SceneSize.MEDIUM)
+                        .label("示例设置").toggle(true).build()));
+    }
+}
+```
+
+自建 Vue 目录通过 `<tool-card :detail="item.detail" ... />` 绑定简介。更多示例见 [模组中心接入指南](https://github.com/McooServers/HiOre/wiki/Mod-Hub)。
 
 ---
 
@@ -171,7 +245,7 @@ function onSave() {
 | `hiore-components` | 全部控件、16 套 `PageLayout` 模板、`SceneBuilder` DSL、焦点/浮层栈与平台接口 |
 | `hiore-adapter-262` | 全仓唯一触碰 Minecraft 26.2 / Fabric API 的模块（Blaze3D 渲染、原生高清字体、SVG 缓存、IME 托管、`HiOreScreen`、模组中心） |
 | `dev.hiore.vue` | 独立 Gradle 插件复合构建（`tools/hiore-vue-plugin/`）：SFC 诊断、受限 CSS 解析、AOT 编译与 `.d.ts` 生成 |
-| `hiore-official-example` | 官方 24 页活体 Showcase 与 20 模组聚合页演示 add-on（不进入 Maven 发布） |
+| `hiore-official-example` | 官方 24 页 Showcase 和模组中心示例。卡片数量取决于实际安装的模组，展示包不进入 Maven 发布 |
 | `hiore-consumer-test` | 纯公开 API 独立编译与运行守卫（持续保障向后兼容） |
 
 ---

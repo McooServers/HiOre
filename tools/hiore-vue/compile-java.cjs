@@ -185,7 +185,7 @@ function toBooleanExpr(expr) {
   return expr.code
 }
 
-function compileToJava(text, file, pkgName, className) {
+function compileToJava(text, file, pkgName, className, sourceName = path.basename(file)) {
   parseCache.clear()
   const { descriptor: d, errors } = parse(text, { filename: file })
   if (errors.length) throw errors[0]
@@ -244,6 +244,8 @@ function compileToJava(text, file, pkgName, className) {
   const functions = []
   const neededJsonParsers = new Set()
   let usesLocale = false
+  let loweringHandler = false
+  let readsExternalState = false
 
   function transpileExpr(node, scopeTypes, expectedType = null) {
     if (!node) scriptFail(node, '空表达式')
@@ -332,6 +334,8 @@ function compileToJava(text, file, pkgName, className) {
             const iface = interfaces.get(recv.type)
             const sig = iface.get(method)
             if (!sig) scriptFail(node, '接口 ' + recv.type + ' 缺少方法 ' + method)
+            // Bindings that poll the host or retain a host-owned list must still run on sync().
+            if (!loweringHandler || isListType(sig.returnType)) readsExternalState = true
             const args = node.arguments.map((a, idx) => transpileExpr(a, scopeTypes, sig.params[idx]?.type))
             return { code: recv.code + '.' + method + '(' + args.map(a => a.code).join(', ') + ')', type: sig.returnType }
           }
@@ -719,6 +723,7 @@ function compileToJava(text, file, pkgName, className) {
   }
 
   const methodCodes = []
+  loweringHandler = true
   for (const fn of functions) {
     const scope = new Map(fn.params.map(p => [p.name, p.type]))
     const stmts = []
@@ -730,6 +735,7 @@ function compileToJava(text, file, pkgName, className) {
     methodCodes.push('    private void ' + fn.name + '(' + sigParams + ') {\n' + stmts.join('\n') + '\n    }')
   }
 
+  loweringHandler = false
   const ids = new Set()
   const controls = []
   const grids = []
@@ -1531,6 +1537,7 @@ function compileToJava(text, file, pkgName, className) {
   markCondDivs(layoutTree)
   const hasConditionals = hasRootCond || condDivs.length > 0
   const hasGrid = grids.length > 0
+  const eventDrivenGrid = hasGrid && !readsExternalState && ![...propsInfo.fields.values()].some(isListType)
   const hasTabs = controls.some(c => c.tag === 'tabs')
   const hasToggle = controls.some(c => c.tag === 'toggle')
   const hasInput = controls.some(c => c.tag === 'input')
@@ -1680,7 +1687,7 @@ function compileToJava(text, file, pkgName, className) {
     lines.push('')
   }
 
-  lines.push('    private static final String SOURCE_FILE = ' + javaString(file) + ';')
+  lines.push('    private static final String SOURCE_FILE = ' + javaString(sourceName) + ';')
   if (hasInput) lines.push('    private static final int INPUT_MAX_LENGTH = 64;')
   for (const [name, c] of consts) {
     lines.push('    private static final ' + javaTypeOf(c.type) + ' ' + name + ' = ' + c.initCode + ';')
@@ -2446,7 +2453,8 @@ function compileToJava(text, file, pkgName, className) {
     lines.push('')
   }
 
-  lines.push('    private void flushInputs() {')
+  lines.push('    private ' + (eventDrivenGrid ? 'boolean' : 'void') + ' flushInputs() {')
+  if (eventDrivenGrid) lines.push('        boolean changed = false;')
   for (const c of controls) {
     if (c.tag === 'input' && c.modelRef) {
       lines.push('        if (this.w' + c.slot + ' != null) {')
@@ -2454,19 +2462,31 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('            if (!next.equals(this.lastText' + c.slot + ')) {')
       lines.push('                this.lastText' + c.slot + ' = next;')
       lines.push('                this.' + c.modelRef + ' = next;')
+      if (eventDrivenGrid) lines.push('                changed = true;')
       lines.push('            }')
       lines.push('        }')
     }
   }
+  if (eventDrivenGrid) lines.push('        return changed;')
   lines.push('    }')
   lines.push('')
   lines.push('    public void sync(ComponentTree tree) {')
   lines.push('        this.activeTree = tree;')
-  lines.push('        flushInputs();')
-  lines.push('        syncBindings();')
+  if (eventDrivenGrid) {
+    lines.push('        syncBindings(flushInputs());')
+  } else {
+    lines.push('        flushInputs();')
+    lines.push('        syncBindings();')
+  }
   lines.push('    }')
   lines.push('')
   lines.push('    private void syncBindings() {')
+  if (eventDrivenGrid) {
+    lines.push('        syncBindings(true);')
+    lines.push('    }')
+    lines.push('')
+    lines.push('    private void syncBindings(boolean refreshGrids) {')
+  }
   for (const c of controls) {
     if (c.tag === 'input' && c.modelRef) {
       lines.push('        if (this.w' + c.slot + ' != null && !this.w' + c.slot + '.text().equals(this.' + c.modelRef + ')) {')
@@ -2618,7 +2638,7 @@ function compileToJava(text, file, pkgName, className) {
     lines.push('        }')
   }
   for (const g of grids) {
-    lines.push('        syncGrid' + g.slot + '(false);')
+    lines.push('        ' + (eventDrivenGrid ? 'if (refreshGrids) ' : '') + 'syncGrid' + g.slot + '(false);')
   }
   if (hasConditionals) {
     lines.push('        syncConditionals(false);')
@@ -2720,19 +2740,14 @@ function compileToJava(text, file, pkgName, className) {
     lines.push('        this.toolCardsRemoved = 0;')
     lines.push('    }')
     lines.push('')
-    if (primaryGrid.vForCard?.events['@toggle']) {
-      const ev = primaryGrid.vForCard.events['@toggle']
-      lines.push('    public void toggleCard(String id) {')
+    for (const event of ['toggle', 'open']) {
+      const ev = primaryGrid.vForCard?.events['@' + event]
+      if (!ev) continue
+      lines.push('    public void ' + event + 'Card(String key) {')
+      lines.push('        OreToolCard card = this.cardPool.get(key);')
+      lines.push('        if (card == null' + (event === 'open' ? ' || !card.isEnabled()' : '') + ') return;')
       lines.push('        flushInputs();')
-      lines.push('        ' + ev.name + '(' + (ev.argsCode ? 'id' : '') + ');')
-      lines.push('    }')
-      lines.push('')
-    }
-    if (primaryGrid.vForCard?.events['@open']) {
-      const ev = primaryGrid.vForCard.events['@open']
-      lines.push('    public void openCard(String id) {')
-      lines.push('        flushInputs();')
-      lines.push('        ' + ev.name + '(' + (ev.argsCode ? 'id' : '') + ');')
+      lines.push('        ' + ev.name + '(' + (ev.argsCode ? 'card.toolId()' : '') + ');')
       lines.push('    }')
       lines.push('')
     }
@@ -2801,28 +2816,34 @@ function emitSyncGrid(lines, g) {
     lines.push('            ' + javaTypeOf(card.elemType) + ' ' + card.itemVar + ' = items.get(i);')
     lines.push('            String key = ' + card.binds[':key'].code + ';')
     lines.push('            nextKeys.add(key);')
-    lines.push('            keep.add(key);')
+    lines.push('            if (!keep.add(key)) throw new IllegalArgumentException("Duplicate card key: " + key);')
     lines.push('            OreToolCard widget = this.cardPool.get(key);')
-    lines.push('            if (widget == null) {')
-    lines.push('                final String __cardId = ' + card.binds[':id'].code + ';')
-    lines.push('                boolean __canOpen = ' + card.binds[':can-open'].code + ';')
+    lines.push('            String __cardId = ' + card.binds[':id'].code + ';')
+    lines.push('            LiteralText __title = new LiteralText(' + card.binds[':name'].code + ');')
+    lines.push('            LiteralText __detail = new LiteralText(' + card.binds[':detail'].code + ');')
+    lines.push('            boolean __pinned = ' + card.binds[':pinned'].code + ';')
     const openCall = card.events['@open']
     const toggleCall = card.events['@toggle']
-    const openExpr = '__canOpen ? () -> { flushInputs(); '
-      + openCall.name + '(' + openCall.argsCode.replace(new RegExp('\\b' + card.itemVar + '\\.id\\(\\)', 'g'), '__cardId') + '); } : null'
-    const toggleExpr = '() -> { flushInputs(); '
-      + toggleCall.name + '(' + toggleCall.argsCode.replace(new RegExp('\\b' + card.itemVar + '\\.id\\(\\)', 'g'), '__cardId') + '); }'
-    lines.push('                widget = new OreToolCard(this.context, __cardId,')
-    lines.push('                        new LiteralText(' + card.binds[':name'].code + '),')
-    lines.push('                        new LiteralText(' + card.binds[':detail'].code + '),')
-    lines.push('                        null, ' + card.binds[':pinned'].code + ', ' + openExpr + ', ' + toggleExpr + ');')
+    const action = call => '() -> { flushInputs(); ' + call.name + '(' + call.argsCode + '); }'
+    lines.push('            Runnable __open = (' + card.binds[':can-open'].code + ') ? ' + action(openCall) + ' : null;')
+    lines.push('            Runnable __toggle = ' + action(toggleCall) + ';')
+    lines.push('            if (widget != null && !widget.toolId().equals(__cardId)) {')
+    lines.push('                this.meta.remove(widget);')
+    lines.push('                widget.updateActions(null, null);')
+    lines.push('                this.toolCardsRemoved++;')
+    lines.push('                widget = null;')
+    lines.push('                force = true;')
+    lines.push('            }')
+    lines.push('            if (widget == null) {')
+    lines.push('                widget = new OreToolCard(this.context, __cardId, __title, __detail, null, __pinned, __open, __toggle);')
     lines.push('                this.cardPool.put(key, widget);')
     lines.push('                this.meta.put(widget, new SourceMeta(SOURCE_FILE, ' + card.line + ', ' + card.column
       + ', "tool-card", __cardId, ' + javaString(card.path) + ' + "#" + __cardId));')
     lines.push('                this.toolCardsCreated++;')
     lines.push('            } else {')
-    lines.push('                boolean pinned = ' + card.binds[':pinned'].code + ';')
-    lines.push('                if (widget.isPinned() != pinned) widget.setPinned(pinned);')
+    lines.push('                widget.updateContent(__title, __detail);')
+    lines.push('                widget.setPinned(__pinned);')
+    lines.push('                widget.updateActions(__open, __toggle);')
     lines.push('                Integer old = prevIdx.get(key);')
     lines.push('                if (old != null && old != i) this.toolCardsMoved++;')
     lines.push('            }')
@@ -2832,7 +2853,8 @@ function emitSyncGrid(lines, g) {
     lines.push('            if (!keep.contains(oldKey)) {')
     lines.push('                OreToolCard removed = this.cardPool.remove(oldKey);')
     lines.push('                this.meta.remove(removed);')
-    lines.push('                if (removed != null && removed.parent() != null) removed.parent().removeChild(removed);')
+    lines.push('                removed.updateActions(null, null);')
+    lines.push('                if (removed.parent() != null) removed.parent().removeChild(removed);')
     lines.push('                this.toolCardsRemoved++;')
     lines.push('            }')
     lines.push('        }')
@@ -2876,11 +2898,11 @@ function emitSyncGrid(lines, g) {
     lines.push('                String emptyText = ' + empty.textCode + ';')
     lines.push('                this.emptyLabel' + empty.slot + ' = new OreLabel(this.context, new LiteralText(emptyText), TypeRole.LABEL, LabelOverflow.ELLIPSIS, SizeToken.MODAL_W_MD.value());')
     lines.push('                this.emptyWrap' + empty.slot + ' = new OreLayoutGroup(this.context, LayoutStyle.Direction.COLUMN).padding(Space.LG);')
-    lines.push('                this.emptyWrap' + empty.slot + '.addChild(this.emptyLabel' + empty.slot + ');')
     lines.push('                this.meta.put(this.emptyLabel' + empty.slot + ', new SourceMeta(SOURCE_FILE, ' + empty.line + ', ' + empty.column + ', "label", "", ' + javaString(empty.path) + '));')
     lines.push('                this.rawTexts.put(this.emptyLabel' + empty.slot + ', emptyText);')
     lines.push('                this.roles.put(this.emptyLabel' + empty.slot + ', TypeRole.LABEL);')
     lines.push('            }')
+    lines.push('            this.emptyWrap' + empty.slot + '.addChild(this.emptyLabel' + empty.slot + ');')
     lines.push('            this.gridContent' + g.slot + '.addChild(this.emptyWrap' + empty.slot + ');')
     lines.push('        }')
   }
@@ -3040,6 +3062,11 @@ function main() {
 
     const hubPath = path.join(exampleProbeDir, 'ModHub.vue')
     const hubSrc = fs.readFileSync(hubPath, 'utf8')
+    for (const [src, file] of [[presetSrc, presetPath], [hubSrc, hubPath]]) {
+      const defaults = compileToJava(src.replace(/ theme="[^"]+"/, ''), file, 'p', 'DefaultScene')
+      assert.ok(defaults.includes('return OreTokens.DARK;'))
+      assert.ok(!defaults.includes(javaString(file)))
+    }
     const hubJava = compileToJava(hubSrc, hubPath, 'dev.hiore.testmod.generated', 'ModHubAotScene')
     assert.ok(hubJava.includes('public record ModEntry('))
     assert.ok(hubJava.includes('public interface HubHost {'))
@@ -3346,7 +3373,11 @@ const props = defineProps<Props>()
     throw Error('Usage: node compile-java.cjs <input.vue> <output.java> [packageName] [className]')
   }
   const src = fs.readFileSync(input, 'utf8')
-  const java = compileToJava(src, path.resolve(input), pkgName, className)
+  const sourceName = process.argv[6] || path.basename(input)
+  if (path.isAbsolute(sourceName) || path.win32.isAbsolute(sourceName) || sourceName.split(/[\\/]/).includes('..')) {
+    throw Error('Expected a source-root-relative Vue file name')
+  }
+  const java = compileToJava(src, path.resolve(input), pkgName, className, sourceName.replaceAll('\\', '/'))
   fs.mkdirSync(path.dirname(output), { recursive: true })
   fs.writeFileSync(output, java, 'utf8')
   console.log('AOT compiled ' + path.basename(input) + ' -> ' + output)

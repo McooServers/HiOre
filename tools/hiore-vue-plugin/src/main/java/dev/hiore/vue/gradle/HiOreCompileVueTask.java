@@ -3,6 +3,7 @@ package dev.hiore.vue.gradle;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.ProjectLayout;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
@@ -14,6 +15,7 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
+import javax.inject.Inject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,6 +30,9 @@ import java.util.stream.Stream;
  */
 @DisableCachingByDefault(because = "Invokes an external Node.js executable and node_modules runtime")
 public abstract class HiOreCompileVueTask extends DefaultTask {
+    @Inject
+    protected abstract ProjectLayout getProjectLayout();
+
     @Optional
     @InputDirectory
     @PathSensitive(PathSensitivity.RELATIVE)
@@ -85,8 +90,9 @@ public abstract class HiOreCompileVueTask extends DefaultTask {
                             vueFile.toAbsolutePath().toString(),
                             outJava.toAbsolutePath().toString(),
                             target.packageName(),
-                            target.className()),
-                    getProject().getProjectDir());
+                            target.className(),
+                            target.relativePath()),
+                    getProjectLayout().getProjectDirectory().getAsFile());
             if (result.exitCode() != 0) {
                 failures.add(target.relativePath() + " -> " + result.combinedOutput());
             } else {

@@ -3,12 +3,14 @@ package dev.hiore.vue.gradle;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.ProjectLayout;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
+import javax.inject.Inject;
 import java.io.File;
 
 /**
@@ -16,6 +18,9 @@ import java.io.File;
  */
 @DisableCachingByDefault(because = "Downloads npm packages into the local project directory")
 public abstract class HiOreInstallVueToolsTask extends DefaultTask {
+    @Inject
+    protected abstract ProjectLayout getProjectLayout();
+
     @Input
     public abstract Property<String> getNpmExecutable();
 
@@ -29,7 +34,7 @@ public abstract class HiOreInstallVueToolsTask extends DefaultTask {
         HiOreNodeRunner.ProcessResult result = HiOreNodeRunner.runNpmInstall(
                 getNpmExecutable().get(),
                 prefix,
-                getProject().getProjectDir());
+                getProjectLayout().getProjectDirectory().getAsFile());
         if (result.exitCode() != 0) {
             throw new GradleException("hioreInstallVueTools failed (exit " + result.exitCode() + "): "
                     + result.combinedOutput());
