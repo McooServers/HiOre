@@ -13,6 +13,7 @@ public final class HiOreModHubScreen extends Screen {
 
     private final Screen parent;
     private HiOreHost host;
+    private OreFonts.Family previousFont;
     private int themeIndex;
 
     public HiOreModHubScreen(Screen parent) {
@@ -36,6 +37,10 @@ public final class HiOreModHubScreen extends Screen {
 
     @Override
     protected void init() {
+        if (previousFont == null) {
+            previousFont = OreFonts.bodyFamily();
+        }
+        OreFonts.setBodyFamily(OreFonts.Family.HARMONY);
         if (host == null || !host.isMounted()) {
             var labels = new ToolHubScene.Labels("模组中心", "搜索模组名称或 ID...",
                     "没有找到匹配的模组");
@@ -60,6 +65,18 @@ public final class HiOreModHubScreen extends Screen {
     @Override
     public void onClose() {
         Minecraft.getInstance().gui.setScreen(parent);
+    }
+
+    @Override
+    public void removed() {
+        try {
+            if (previousFont != null) {
+                OreFonts.setBodyFamily(previousFont);
+                previousFont = null;
+            }
+        } finally {
+            super.removed();
+        }
     }
 
     @Override

@@ -44,7 +44,7 @@ import java.util.function.Supplier;
  * a divider, and Windows Start Menu style A–Z standalone letter rows (empty letters hidden).
  */
 public final class ToolHubScene {
-    private static final int COLUMNS = 3;
+    private static final int COLUMNS = 4;
     private static final int SEARCH_MAX_LENGTH = 48;
     private static final Comparator<Tool> BY_NAME = Comparator
             .comparing(Tool::name, String.CASE_INSENSITIVE_ORDER)
@@ -152,7 +152,7 @@ public final class ToolHubScene {
         searchRow.addChild(search);
         root.addChild(searchRow);
 
-        // Open frameless scrollable directory (3*192 + 2*12 = 600 inside 616 -> 8px left/right)
+        // Open frameless scrollable directory (4*164 + 3*8 = 680 inside 696 -> 8px left/right)
         int padXxs = Space.XXS.value();
         int padSm = Space.SM.value();
         OreLayoutGroup grid = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.XXS);
@@ -259,7 +259,7 @@ public final class ToolHubScene {
         OreLayoutGroup row = null;
         for (Tool tool : tools) {
             if (row == null || row.children().size() == COLUMNS) {
-                row = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.MD);
+                row = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.SM);
                 row.style().height(SizeToken.HUB_TILE_HEIGHT.value()).flexShrink(0);
                 grid.addChild(row);
             }

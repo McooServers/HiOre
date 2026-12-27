@@ -181,22 +181,24 @@ public final class OreToolCard extends OreInteractive {
             int tileH = SizeToken.HUB_TILE_HEIGHT.value();
             int box = SizeToken.HUB_TILE_ICON_BOX.value();
             int descW = SizeToken.HUB_TILE_TEXT.value();
-            int pad = Space.MD.value();
-            int titleLeft = pad + box + Space.SM.value() + Space.XXS.value();
-            int starBox = SizeToken.CONTROL_HEIGHT_MD.value();
-            int titleW = tileW - titleLeft - starBox - Space.SM.value();
+            int pad = Space.SM.value() + Space.XXS.value();
+            int titleLeft = pad + box + Space.SM.value();
+            int starBox = SizeToken.CONTROL_HEIGHT_SM.value() + Space.XXS.value();
+            int starIcon = SizeToken.ICON_SM.value() + Space.XXS.value();
+            int titleW = tileW - titleLeft - starBox - Space.XS.value() - Space.XXS.value();
             boolean launchable = open != null;
             style().width(tileW).height(tileH).flexShrink(0);
-            titleLabel = tileLabel(title, TypeRole.HEADING, titleLeft, 16, titleW,
+            titleLabel = tileLabel(title, TypeRole.HEADING, titleLeft, 14, titleW,
                     launchable ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_SECONDARY);
-            detailLabel = tileLabel(detail, TypeRole.CAPTION, pad, 41, descW,
+            detailLabel = tileLabel(detail, TypeRole.CAPTION, pad, 38, descW,
                     launchable ? ColorRole.TEXT_SECONDARY : ColorRole.TEXT_MUTED);
-            star = new OreIconButton(context, pinned ? SVG_STAR_FILLED : SVG_STAR, SizeToken.ICON_MD,
+            star = new OreIconButton(context, pinned ? SVG_STAR_FILLED : SVG_STAR, starIcon,
                     () -> this.toggle.run())
                     .setIconColor(pinned ? ColorRole.TOAST_WARNING_ACCENT : ColorRole.TEXT_MUTED)
                     .setHoverColor(ColorRole.TOAST_WARNING_ACCENT).setHitPadding(Space.XXS);
             star.style().position(LayoutStyle.Position.ABSOLUTE).width(starBox).height(starBox)
-                    .left(tileW - starBox - Space.XS.value() - Space.XXS.value()).top(Space.MD.value());
+                    .left(tileW - starBox - Space.XS.value() - Space.XXS.value())
+                    .top(Space.SM.value() + Space.XXS.value() + 1);
             addChild(star);
         } else {
             int width = SizeToken.TOOL_WIDTH.value();
@@ -316,13 +318,13 @@ public final class OreToolCard extends OreInteractive {
                             float pixel, FormAppearance form, int fillColor, boolean hot) {
         float box = SizeToken.HUB_TILE_ICON_BOX.value();
         int iconSize = SizeToken.HUB_TILE_ICON.value();
-        float boxX = x + Space.MD.value();
-        float boxY = y + Space.SM.value();
+        float boxX = x + Space.SM.value() + Space.XXS.value();
+        float boxY = y + Space.SM.value() - Border.HAIRLINE.value();
         boolean launchable = isEnabled();
         int accent = color(TINTS[tintVariant]);
         int arrowSize = SizeToken.ICON_SM.value() + Space.XXS.value();
-        float arrowX = x + w - arrowSize - Space.SM.value() - Space.XXS.value();
-        float arrowY = y + 42f;
+        float arrowX = x + w - arrowSize - Space.SM.value();
+        float arrowY = y + 39f;
 
         if (form == FormAppearance.ORE) {
             if (launchable) {

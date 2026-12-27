@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OreToolCardTest {
     private final AtomicInteger opened = new AtomicInteger();
-    private final Rect2f viewport = new Rect2f(0, 0, 640, 400);
+    private final Rect2f viewport = new Rect2f(0, 0, 720, 450);
 
     private static final class MutableTool {
         final String id;
@@ -139,7 +139,7 @@ class OreToolCardTest {
         assertEquals(List.of("alpha", "jishi", "jixu", "zeta"),
                 cards.stream().map(OreToolCard::toolId).toList());
 
-        // Pin "zeta" in group Z (fits directly on 640x400) -> moves into "已收藏" section
+        // Pin "zeta" in group Z (fits directly on 720x450) -> moves into "已收藏" section
         // separated by OreDivider, reusing the exact same OreToolCard instance.
         OreToolCard zetaBefore = cards.get(3);
         Rect2f star = findStar(zetaBefore).bounds();
@@ -208,7 +208,7 @@ class OreToolCardTest {
         var readOnlyCard = new OreToolCard(TestFixtures.context(), "ro",
                 new LiteralText("Read Only"), new LiteralText("Desc"), null, false, null, () -> { },
                 OreToolCard.CardStyle.TILE);
-        readOnlyCard.layoutNode().frame().set(0, 0, 192, 60);
+        readOnlyCard.layoutNode().frame().set(0, 0, 164, 56);
         readOnlyCard.syncFrames();
         for (OreWidget child : readOnlyCard.children()) {
             if (child instanceof OreLabel label && !label.lines().isEmpty()) {
@@ -244,5 +244,22 @@ class OreToolCardTest {
         long mean = (System.nanoTime() - start) / 1000;
         System.out.println("32 horizontal cards steady layout ns " + mean);
         assertTrue(mean < 200000);
+    }
+
+    @Test
+    void fourCardsInSameInitialShareOneRow() {
+        List<MutableTool> data = List.of(
+                new MutableTool("a1", "Alpha 1", "d1", false, true),
+                new MutableTool("a2", "Alpha 2", "d2", false, false),
+                new MutableTool("a3", "Alpha 3", "d3", false, true),
+                new MutableTool("a4", "Alpha 4", "d4", false, false));
+        var tree = hub(data);
+        List<OreToolCard> cards = new ArrayList<>();
+        collectCards(tree.root(), cards);
+        assertEquals(4, cards.size());
+        float firstY = cards.get(0).bounds().y();
+        for (OreToolCard card : cards) {
+            assertEquals(firstY, card.bounds().y(), 0.01f);
+        }
     }
 }
