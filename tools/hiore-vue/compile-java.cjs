@@ -52,6 +52,17 @@ const ROW_HEIGHT_MAP = {
   lg: 'SizeToken.CONTROL_HEIGHT_LG',
   card: 'SizeToken.TOOL_HEIGHT'
 }
+const SLOT_STYLE_MAP = {
+  standard: 'SlotStyle.STANDARD_18',
+  large: 'SlotStyle.LARGE_26',
+  output: 'SlotStyle.OUTPUT_ONLY',
+  ghost: 'SlotStyle.GHOST_FILTER'
+}
+const MODEL_MODE_MAP = {
+  free: 'ModelPreviewMode.FREE_ORBIT',
+  auto: 'ModelPreviewMode.AUTO_ORBIT',
+  fixed: 'ModelPreviewMode.FIXED'
+}
 
 function propsForRoot(rootTag) {
   const rootSpec = schema.roots[rootTag]
@@ -120,9 +131,13 @@ function javaTypeOf(kind) {
   if (kind === 'string') return 'String'
   if (kind === 'boolean') return 'boolean'
   if (kind === 'int') return 'int'
-  if (kind === 'float') return 'float'
+  if (kind === 'float' || kind === 'Float') return 'float'
   if (kind === 'double') return 'double'
   if (kind === 'void') return 'void'
+  if (kind === 'ItemHandle') return 'IGameObjectRenderer.IItemHandle'
+  if (kind === 'FluidHandle') return 'IGameObjectRenderer.IFluidHandle'
+  if (kind === 'EntityHandle') return 'IGameObjectRenderer.IEntityHandle'
+  if (kind === 'ModelHandle') return 'IModelPreviewHandle'
   if (isListType(kind)) return 'List<' + javaTypeOf(listElemType(kind)) + '>'
   return kind
 }
@@ -1243,6 +1258,8 @@ function compileToJava(text, file, pkgName, className) {
       let variant = null
       let modeAttr = null
       let sizeAttr = null
+      let slotStyleAttr = null
+      let columnsAttr = null
       let modelRef = null
       let valueExpr = null
       let changeHandler = null
@@ -1251,6 +1268,16 @@ function compileToJava(text, file, pkgName, className) {
       let itemsExpr = null
       let selectedExpr = null
       let selectHandler = null
+      let itemExpr = null
+      let showSingleExpr = null
+      let fluidExpr = null
+      let levelExpr = null
+      let entityExpr = null
+      let yawExpr = null
+      let pitchExpr = null
+      let modelExpr = null
+      let zoomExpr = null
+      let orthoExpr = null
       let vIfCode = null
       const layout = resolveNodeClassLayout(node.props)
       for (const p of node.props) {
@@ -1284,6 +1311,48 @@ function compileToJava(text, file, pkgName, className) {
             fail(p, '仅支持 size=' + allowedSizes.map(v => '"' + v + '"').join(' / '), 'INVALID_TOKEN')
           }
           sizeAttr = p.value.content
+        } else if (key === 'slot-style') {
+          const allowedStyles = ctrlSpec.attrs['slot-style'].enum
+          if (p.type !== 6 || !allowedStyles.includes(p.value?.content)) {
+            fail(p, '仅支持 slot-style=' + allowedStyles.map(v => '"' + v + '"').join(' / '), 'INVALID_TOKEN')
+          }
+          slotStyleAttr = p.value.content
+        } else if (key === 'columns') {
+          const allowedCols = ctrlSpec.attrs.columns.enum
+          if (p.type !== 6 || !allowedCols.includes(p.value?.content)) {
+            fail(p, '仅支持 columns=' + allowedCols.map(v => '"' + v + '"').join(' / '), 'INVALID_TOKEN')
+          }
+          columnsAttr = p.value.content
+        } else if (key === ':item') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          itemExpr = transpileExpr(ast)
+        } else if (key === ':show-single') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          showSingleExpr = transpileExpr(ast)
+        } else if (key === ':fluid') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          fluidExpr = transpileExpr(ast)
+        } else if (key === ':level') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          levelExpr = transpileExpr(ast)
+        } else if (key === ':entity') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          entityExpr = transpileExpr(ast)
+        } else if (key === ':yaw') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          yawExpr = transpileExpr(ast)
+        } else if (key === ':pitch') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          pitchExpr = transpileExpr(ast)
+        } else if (key === ':model') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          modelExpr = transpileExpr(ast)
+        } else if (key === ':zoom') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          zoomExpr = transpileExpr(ast)
+        } else if (key === ':orthographic') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          orthoExpr = transpileExpr(ast)
         } else if (key === 'v-if') {
           if (!p.exp?.content?.trim()) fail(p, 'v-if 需要表达式', 'MISSING_BINDING')
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
@@ -1394,6 +1463,8 @@ function compileToJava(text, file, pkgName, className) {
         variant,
         modeAttr,
         sizeAttr,
+        slotStyleAttr,
+        columnsAttr,
         modelRef,
         valueExpr,
         changeHandler,
@@ -1402,6 +1473,16 @@ function compileToJava(text, file, pkgName, className) {
         itemsExpr,
         selectedExpr,
         selectHandler,
+        itemExpr,
+        showSingleExpr,
+        fluidExpr,
+        levelExpr,
+        entityExpr,
+        yawExpr,
+        pitchExpr,
+        modelExpr,
+        zoomExpr,
+        orthoExpr,
         vIfCode,
         layout,
         textCode: textInfo.code,
@@ -1457,6 +1538,15 @@ function compileToJava(text, file, pkgName, className) {
   const hasSlider = controls.some(c => c.tag === 'slider')
   const hasChoice = controls.some(c => c.tag === 'choice')
   const hasDropdown = controls.some(c => c.tag === 'dropdown')
+  const hasItemSlot = controls.some(c => c.tag === 'item-slot')
+  const hasItemGrid = controls.some(c => c.tag === 'item-grid')
+  const hasFluidSlot = controls.some(c => c.tag === 'fluid-slot')
+  const hasEntityPreview = controls.some(c => c.tag === 'entity-preview')
+  const hasModelPreview = controls.some(c => c.tag === 'model-preview')
+  const hasGameHandle = hasItemSlot || hasItemGrid || hasFluidSlot || hasEntityPreview
+    || [...propsInfo.fields.values()].some(t => ['ItemHandle', 'list:ItemHandle', 'FluidHandle', 'EntityHandle'].includes(t))
+  const hasModelHandle = hasModelPreview
+    || [...propsInfo.fields.values()].some(t => t === 'ModelHandle')
   const hasSurface = surfaces.length > 0
   const hasModal = modals.length > 0
   const hasVirtualList = virtualLists.length > 0
@@ -1515,6 +1605,19 @@ function compileToJava(text, file, pkgName, className) {
     imports.add('dev.hiore.components.OreDropdown')
     imports.add('dev.hiore.components.platform.IText')
   }
+  if (hasItemSlot || hasItemGrid) {
+    imports.add('dev.hiore.components.SlotStyle')
+  }
+  if (hasItemSlot) imports.add('dev.hiore.components.OreItemSlot')
+  if (hasItemGrid) imports.add('dev.hiore.components.OreItemGrid')
+  if (hasFluidSlot) imports.add('dev.hiore.components.OreFluidSlot')
+  if (hasEntityPreview) imports.add('dev.hiore.components.OreEntityPreview')
+  if (hasModelPreview) {
+    imports.add('dev.hiore.components.ModelPreviewMode')
+    imports.add('dev.hiore.components.OreModelPreview')
+  }
+  if (hasGameHandle) imports.add('dev.hiore.components.platform.IGameObjectRenderer')
+  if (hasModelHandle) imports.add('dev.hiore.components.platform.IModelPreviewHandle')
   if (hasTabs) {
     imports.add('dev.hiore.components.OreTabs')
     imports.add('dev.hiore.components.Orientation')
@@ -1603,10 +1706,18 @@ function compileToJava(text, file, pkgName, className) {
       : c.tag === 'choice' ? 'OreChoiceBox'
       : c.tag === 'dropdown' ? 'OreDropdown'
       : c.tag === 'tabs' ? 'OreTabs'
+      : c.tag === 'item-slot' ? 'OreItemSlot'
+      : c.tag === 'item-grid' ? 'OreItemGrid'
+      : c.tag === 'fluid-slot' ? 'OreFluidSlot'
+      : c.tag === 'entity-preview' ? 'OreEntityPreview'
+      : c.tag === 'model-preview' ? 'OreModelPreview'
       : 'OreButton'
     lines.push('    private ' + cls + ' w' + c.slot + ';')
     if (c.tag === 'label' || c.tag === 'button' || c.tag === 'input') {
       lines.push('    private String lastText' + c.slot + ' = "";')
+    }
+    if (c.tag === 'item-grid') {
+      lines.push('    private List<IGameObjectRenderer.IItemHandle> lastGridItems' + c.slot + ' = List.of();')
     }
   }
   for (const sf of surfaces) {
@@ -2274,6 +2385,62 @@ function compileToJava(text, file, pkgName, className) {
       lines.push('        this.roles.put(this.w' + c.slot + ', TypeRole.LABEL);')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
       lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'item-slot') {
+      const styleExpr = SLOT_STYLE_MAP[c.slotStyleAttr || 'standard']
+      lines.push('        this.w' + c.slot + ' = new OreItemSlot(ctx, ' + styleExpr + ');')
+      if (c.itemExpr) lines.push('        this.w' + c.slot + '.setItem(' + c.itemExpr.code + ');')
+      if (c.showSingleExpr) lines.push('        this.w' + c.slot + '.setShowSingleCount(' + toBooleanExpr(c.showSingleExpr) + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'item-grid') {
+      const cols = c.columnsAttr || '9'
+      const styleExpr = SLOT_STYLE_MAP[c.slotStyleAttr || 'standard']
+      lines.push('        this.w' + c.slot + ' = new OreItemGrid(ctx, ' + cols + ', ' + styleExpr + ');')
+      lines.push('        List<IGameObjectRenderer.IItemHandle> initItems = ' + c.itemsExpr.code + ';')
+      lines.push('        this.lastGridItems' + c.slot + ' = initItems == null ? List.of() : List.copyOf(initItems);')
+      lines.push('        this.w' + c.slot + '.setItems(this.lastGridItems' + c.slot + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'fluid-slot') {
+      const lvl = c.levelExpr.type === 'float' || c.levelExpr.type === 'Float'
+        ? c.levelExpr.code : '(float) (' + c.levelExpr.code + ')'
+      lines.push('        this.w' + c.slot + ' = new OreFluidSlot(ctx);')
+      if (c.fluidExpr) lines.push('        this.w' + c.slot + '.setFluid(' + c.fluidExpr.code + ');')
+      lines.push('        this.w' + c.slot + '.setLevel(' + lvl + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'entity-preview') {
+      lines.push('        this.w' + c.slot + ' = new OreEntityPreview(ctx);')
+      if (c.entityExpr) lines.push('        this.w' + c.slot + '.setEntity(' + c.entityExpr.code + ');')
+      if (c.yawExpr || c.pitchExpr) {
+        const y = c.yawExpr ? (c.yawExpr.type === 'float' || c.yawExpr.type === 'Float' ? c.yawExpr.code : '(float) (' + c.yawExpr.code + ')') : '0f'
+        const p = c.pitchExpr ? (c.pitchExpr.type === 'float' || c.pitchExpr.type === 'Float' ? c.pitchExpr.code : '(float) (' + c.pitchExpr.code + ')') : '0f'
+        lines.push('        this.w' + c.slot + '.setView(' + y + ', ' + p + ');')
+      }
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'model-preview') {
+      const mExpr = MODEL_MODE_MAP[c.modeAttr || 'free']
+      lines.push('        this.w' + c.slot + ' = new OreModelPreview(ctx);')
+      lines.push('        this.w' + c.slot + '.setMode(' + mExpr + ');')
+      if (c.modelExpr) lines.push('        this.w' + c.slot + '.setModel(' + c.modelExpr.code + ');')
+      if (c.zoomExpr) {
+        const z = c.zoomExpr.type === 'float' || c.zoomExpr.type === 'Float' ? c.zoomExpr.code : '(float) (' + c.zoomExpr.code + ')'
+        lines.push('        this.w' + c.slot + '.setZoom(' + z + ');')
+      }
+      if (c.orthoExpr) lines.push('        this.w' + c.slot + '.setOrthographic(' + toBooleanExpr(c.orthoExpr) + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
     }
     lines.push('    }')
     lines.push('')
@@ -2377,6 +2544,51 @@ function compileToJava(text, file, pkgName, className) {
         lines.push('            if (this.w' + c.slot + '.isEnabled() != active) {')
         lines.push('                this.w' + c.slot + '.setEnabled(active);')
         lines.push('            }')
+        lines.push('        }')
+      }
+    } else if (c.tag === 'item-slot') {
+      if (c.itemExpr || c.showSingleExpr) {
+        lines.push('        if (this.w' + c.slot + ' != null) {')
+        if (c.itemExpr) lines.push('            this.w' + c.slot + '.setItem(' + c.itemExpr.code + ');')
+        if (c.showSingleExpr) lines.push('            this.w' + c.slot + '.setShowSingleCount(' + toBooleanExpr(c.showSingleExpr) + ');')
+        lines.push('        }')
+      }
+    } else if (c.tag === 'item-grid') {
+      lines.push('        if (this.w' + c.slot + ' != null) {')
+      lines.push('            List<IGameObjectRenderer.IItemHandle> nextItems = ' + c.itemsExpr.code + ';')
+      lines.push('            List<IGameObjectRenderer.IItemHandle> snap = nextItems == null ? List.of() : List.copyOf(nextItems);')
+      lines.push('            if (!Objects.equals(snap, this.lastGridItems' + c.slot + ')) {')
+      lines.push('                this.lastGridItems' + c.slot + ' = snap;')
+      lines.push('                this.w' + c.slot + '.setItems(snap);')
+      lines.push('            }')
+      lines.push('        }')
+    } else if (c.tag === 'fluid-slot') {
+      const lvl = c.levelExpr.type === 'float' || c.levelExpr.type === 'Float'
+        ? c.levelExpr.code : '(float) (' + c.levelExpr.code + ')'
+      lines.push('        if (this.w' + c.slot + ' != null) {')
+      if (c.fluidExpr) lines.push('            this.w' + c.slot + '.setFluid(' + c.fluidExpr.code + ');')
+      lines.push('            this.w' + c.slot + '.setLevel(' + lvl + ');')
+      lines.push('        }')
+    } else if (c.tag === 'entity-preview') {
+      if (c.entityExpr || c.yawExpr || c.pitchExpr) {
+        lines.push('        if (this.w' + c.slot + ' != null) {')
+        if (c.entityExpr) lines.push('            this.w' + c.slot + '.setEntity(' + c.entityExpr.code + ');')
+        if (c.yawExpr || c.pitchExpr) {
+          const y = c.yawExpr ? (c.yawExpr.type === 'float' || c.yawExpr.type === 'Float' ? c.yawExpr.code : '(float) (' + c.yawExpr.code + ')') : 'this.w' + c.slot + '.yaw()'
+          const p = c.pitchExpr ? (c.pitchExpr.type === 'float' || c.pitchExpr.type === 'Float' ? c.pitchExpr.code : '(float) (' + c.pitchExpr.code + ')') : 'this.w' + c.slot + '.pitch()'
+          lines.push('            this.w' + c.slot + '.setView(' + y + ', ' + p + ');')
+        }
+        lines.push('        }')
+      }
+    } else if (c.tag === 'model-preview') {
+      if (c.modelExpr || c.zoomExpr || c.orthoExpr) {
+        lines.push('        if (this.w' + c.slot + ' != null) {')
+        if (c.modelExpr) lines.push('            this.w' + c.slot + '.setModel(' + c.modelExpr.code + ');')
+        if (c.zoomExpr) {
+          const z = c.zoomExpr.type === 'float' || c.zoomExpr.type === 'Float' ? c.zoomExpr.code : '(float) (' + c.zoomExpr.code + ')'
+          lines.push('            this.w' + c.slot + '.setZoom(' + z + ');')
+        }
+        if (c.orthoExpr) lines.push('            this.w' + c.slot + '.setOrthographic(' + toBooleanExpr(c.orthoExpr) + ');')
         lines.push('        }')
       }
     }
@@ -3086,6 +3298,42 @@ const name = ref('HiOre')
     }
     const missingClassSfc = `<script setup lang="ts">\nimport { ref } from 'vue'; const x = ref('')\n</script>\n<template><form><div direction="row" class="nope"><input v-model="x" /></div></form></template>`
     assert.throws(() => compileToJava(missingClassSfc, 'missing.vue', 'p', 'Bad'), { code: 'UNKNOWN_CSS_CLASS' })
+
+    // Game widgets Vue -> pure Java AOT regression (B3-a)
+    const gameWidgetsSfc = `<script setup lang="ts">
+interface Props {
+  item: ItemHandle
+  items: ItemHandle[]
+  fluid: FluidHandle
+  entity: EntityHandle
+  model: ModelHandle
+  level: Float
+}
+const props = defineProps<Props>()
+</script>
+<template>
+  <form theme="ore">
+    <div direction="row" gap="sm">
+      <item-slot id="slot1" slot-style="large" :item="props.item" :show-single="true" />
+      <item-grid id="grid1" columns="3" slot-style="standard" :items="props.items" />
+      <fluid-slot id="tank1" :fluid="props.fluid" :level="props.level" />
+      <entity-preview id="ent1" :entity="props.entity" :yaw="30" :pitch="10" />
+      <model-preview id="mdl1" mode="auto" :model="props.model" :zoom="1.2" :orthographic="false" />
+    </div>
+  </form>
+</template>`
+    const gameJava = compileToJava(gameWidgetsSfc, 'game-widgets.vue', 'p', 'GameWidgetsScene')
+    assert.ok(gameJava.includes('new OreItemSlot(ctx, SlotStyle.LARGE_26)'))
+    assert.ok(gameJava.includes('new OreItemGrid(ctx, 3, SlotStyle.STANDARD_18)'))
+    assert.ok(gameJava.includes('new OreFluidSlot(ctx)'))
+    assert.ok(gameJava.includes('new OreEntityPreview(ctx)'))
+    assert.ok(gameJava.includes('new OreModelPreview(ctx)'))
+    assert.ok(gameJava.includes('ModelPreviewMode.AUTO_ORBIT'))
+    assert.ok(gameJava.includes('IGameObjectRenderer.IItemHandle'))
+    assert.ok(gameJava.includes('IModelPreviewHandle'))
+    assert.ok(!gameJava.includes('net.minecraft'))
+    assert.ok(!gameJava.includes('org.graalvm'))
+    assert.ok(!/\b0x[0-9a-fA-F]+/.test(gameJava))
 
     console.log('compile-java.cjs --test passed')
     return

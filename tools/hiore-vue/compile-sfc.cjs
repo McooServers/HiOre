@@ -74,9 +74,15 @@ function emitDts() {
     ' * - Handlers: function name(p: Type) { local const/let; if/else; ref.value = expr; props.host.method(...); return; }.',
     ' * - Unsupported in AOT: try/catch, Array.isArray, .find(), .map(), object spread, eval().',
     ' * - Styles: optional <style scoped> or <style> restricted CSS subset (single class selectors .foo only; flexbox, gap, padding, margin, width/height via var(--space-*) and var(--size-*); zero px/hex colors).',
+    ' * - Game widgets: item-slot, item-grid, fluid-slot, entity-preview, model-preview accept opaque handles (ItemHandle, FluidHandle, EntityHandle, ModelHandle) via defineProps.',
     ' * - Template: pass entry.id (not whole record) if host/handler expects string; <label> inside <grid> requires v-if.',
     ' */',
     'export type HiOreTheme = ' + validThemes.map(t => JSON.stringify(t)).join(' | ') + ';',
+    'export type Float = number;',
+    'export type ItemHandle = { readonly __hioreBrand: \'ItemHandle\' };',
+    'export type FluidHandle = { readonly __hioreBrand: \'FluidHandle\' };',
+    'export type EntityHandle = { readonly __hioreBrand: \'EntityHandle\' };',
+    'export type ModelHandle = { readonly __hioreBrand: \'ModelHandle\' };',
     '',
     'export interface HiOreLayoutAttrs {'
   ]
@@ -718,6 +724,40 @@ const v = ref('')
 </script>
 <template><form><div direction="row" class="missing"><input v-model="v" /></div></form></template>`
       assert.throws(() => compile(unknownCls, null, 'unknown-cls.vue'), { code: 'UNKNOWN_CSS_CLASS' })
+
+      // Verify game widgets compile and appear in emitted .d.ts
+      assert.ok(dts.includes('export type ItemHandle ='))
+      assert.ok(dts.includes('export type FluidHandle ='))
+      assert.ok(dts.includes('export type EntityHandle ='))
+      assert.ok(dts.includes('export type ModelHandle ='))
+      for (const gtag of ['item-slot', 'item-grid', 'fluid-slot', 'entity-preview', 'model-preview']) {
+        assert.ok(dts.includes(JSON.stringify(gtag) + ':'), 'missing d.ts entry for ' + gtag)
+      }
+      const gameSfc = `<script setup lang="ts">
+interface Props {
+  item: ItemHandle
+  items: ItemHandle[]
+  fluid: FluidHandle
+  entity: EntityHandle
+  model: ModelHandle
+  level: Float
+}
+const props = defineProps<Props>()
+</script>
+<template>
+  <form theme="ore">
+    <div direction="row" gap="sm">
+      <item-slot id="slot1" slot-style="large" :item="props.item" :show-single="true" />
+      <item-grid id="grid1" columns="3" slot-style="standard" :items="props.items" />
+      <fluid-slot id="tank1" :fluid="props.fluid" :level="props.level" />
+      <entity-preview id="ent1" :entity="props.entity" :yaw="30" :pitch="10" />
+      <model-preview id="mdl1" mode="auto" :model="props.model" :zoom="1.2" :orthographic="false" />
+    </div>
+  </form>
+</template>`
+      const gameControls = []
+      compile(gameSfc, gameControls, 'game.vue')
+      assert.equal(gameControls.length, 5)
     } finally {
       app.close()
     }

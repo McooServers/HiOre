@@ -145,7 +145,10 @@ public final class HiOreValidateCli {
         boolean usesAotOnlyTags = srcText.contains("<slider") || srcText.contains("<choice")
                 || srcText.contains("<dropdown") || srcText.contains("<surface")
                 || srcText.contains("<modal") || srcText.contains("<virtual-list")
-                || srcText.contains("<slot") || srcText.contains("<style");
+                || srcText.contains("<slot") || srcText.contains("<style")
+                || srcText.contains("<item-slot") || srcText.contains("<item-grid")
+                || srcText.contains("<fluid-slot") || srcText.contains("<entity-preview")
+                || srcText.contains("<model-preview");
         if (aotCompiler != null && Files.isRegularFile(aotCompiler)) {
             Path aotDir = Files.createTempDirectory("hiore-validate-aot-");
             try {

@@ -49,6 +49,7 @@ class HiOreVuePluginFunctionalTest {
         try (ZipFile zip = new ZipFile(consumerJar.toFile())) {
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/SamplePresetAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/StyledCardAotScene.class"));
+            assertNotNull(zip.getEntry("com/example/thirdparty/ui/GameWidgetsAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/catalog/PackBrowserAotScene.class"));
             List<String> leaks = zip.stream()
                     .map(ZipEntry::getName)
@@ -286,6 +287,32 @@ class HiOreVuePluginFunctionalTest {
                 </style>
                 """);
 
+        writeFile(vueRoot.resolve("GameWidgets.vue"), """
+                <script setup lang="ts">
+                interface Props {
+                  item: ItemHandle
+                  items: ItemHandle[]
+                  fluid: FluidHandle
+                  entity: EntityHandle
+                  model: ModelHandle
+                  level: Float
+                }
+                const props = defineProps<Props>()
+                </script>
+
+                <template>
+                  <form theme="ore">
+                    <div direction="row" gap="sm">
+                      <item-slot id="slot1" slot-style="large" :item="props.item" :show-single="true" />
+                      <item-grid id="grid1" columns="3" slot-style="standard" :items="props.items" />
+                      <fluid-slot id="tank1" :fluid="props.fluid" :level="props.level" />
+                      <entity-preview id="ent1" :entity="props.entity" :yaw="30" :pitch="10" />
+                      <model-preview id="mdl1" mode="auto" :model="props.model" :zoom="1.2" :orthographic="false" />
+                    </div>
+                  </form>
+                </template>
+                """);
+
         writeFile(vueRoot.resolve("catalog/PackBrowser.vue"), """
                 <script setup lang="ts">
                 import { ref, computed } from 'vue'
@@ -369,6 +396,7 @@ class HiOreVuePluginFunctionalTest {
         writeFile(target, """
                 package com.example.thirdparty;
 
+                import com.example.thirdparty.ui.GameWidgetsAotScene;
                 import com.example.thirdparty.ui.SamplePresetAotScene;
                 import com.example.thirdparty.ui.StyledCardAotScene;
                 import com.example.thirdparty.ui.catalog.PackBrowserAotScene;
@@ -376,7 +404,9 @@ class HiOreVuePluginFunctionalTest {
                 import dev.hiore.components.ComponentTree;
                 import dev.hiore.components.OreTextField;
                 import dev.hiore.components.platform.IClipboard;
+                import dev.hiore.components.platform.IGameObjectRenderer;
                 import dev.hiore.components.platform.IKeybindBridge;
+                import dev.hiore.components.platform.IModelPreviewHandle;
                 import dev.hiore.components.platform.ISoundPlayer;
                 import dev.hiore.components.platform.ITextMeasurer;
                 import dev.hiore.components.platform.ITextSource;
@@ -405,6 +435,26 @@ class HiOreVuePluginFunctionalTest {
                         styledTree.layout(new Rect2f(0f, 0f, 720f, 450f));
                         styledTree.update(0.016f);
                         styled.sync(styledTree);
+
+                        IGameObjectRenderer.IItemHandle item = new IGameObjectRenderer.IItemHandle() {
+                            @Override public boolean isEmpty() { return false; }
+                            @Override public int count() { return 1; }
+                            @Override public boolean isDamageable() { return false; }
+                            @Override public int durability() { return 0; }
+                            @Override public int durabilityMax() { return 0; }
+                        };
+                        IGameObjectRenderer.IFluidHandle fluid = new IGameObjectRenderer.IFluidHandle() { };
+                        IGameObjectRenderer.IEntityHandle entity = new IGameObjectRenderer.IEntityHandle() { };
+                        IModelPreviewHandle model = new IModelPreviewHandle() {
+                            @Override public String key() { return "demo:model"; }
+                            @Override public boolean isReady() { return false; }
+                        };
+                        GameWidgetsAotScene game = new GameWidgetsAotScene(item, List.of(item), fluid, entity, model, 0.5f);
+                        ComponentContext gameCtx = offlineContext(game.theme());
+                        ComponentTree gameTree = game.scene().instantiate(gameCtx).tree();
+                        gameTree.layout(new Rect2f(0f, 0f, 720f, 450f));
+                        gameTree.update(0.016f);
+                        game.sync(gameTree);
 
                         String json = "[{\\"id\\":\\"p1\\",\\"name\\":\\"Alpha\\",\\"detail\\":\\"OK\\",\\"favorite\\":false,\\"canOpen\\":true}]";
                         PackBrowserAotScene.PackHost host = new PackBrowserAotScene.PackHost() {

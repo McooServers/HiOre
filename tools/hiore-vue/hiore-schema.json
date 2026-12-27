@@ -56,12 +56,12 @@
     "form": {
       "roles": ["title", "heading", "label"],
       "containers": ["div", "surface", "modal", "virtual-list", "slot"],
-      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button"]
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview"]
     },
     "hub": {
       "roles": ["title", "heading", "label"],
       "containers": ["div", "grid", "surface", "modal", "virtual-list", "slot"],
-      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "tool-card"]
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "tool-card", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview"]
     }
   },
   "containers": {
@@ -232,6 +232,66 @@
         ":can-open": { "kind": "bind", "type": "boolean", "required": true },
         "@open": { "kind": "event", "payload": "void", "required": true },
         "@toggle": { "kind": "event", "payload": "void", "required": true }
+      }
+    },
+    "item-slot": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "slot-style": { "kind": "static", "enum": ["standard", "large", "output", "ghost"], "default": "standard" },
+        ":item": { "kind": "bind", "type": "ItemHandle", "optional": true },
+        ":show-single": { "kind": "bind", "type": "boolean", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "item-grid": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "columns": { "kind": "static", "enum": ["3", "4", "5", "6", "7", "8", "9"], "default": "9" },
+        "slot-style": { "kind": "static", "enum": ["standard", "large", "output", "ghost"], "default": "standard" },
+        ":items": { "kind": "bind", "type": "ItemHandle[]", "required": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "fluid-slot": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":fluid": { "kind": "bind", "type": "FluidHandle", "optional": true },
+        ":level": { "kind": "bind", "type": "number", "required": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "entity-preview": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":entity": { "kind": "bind", "type": "EntityHandle", "optional": true },
+        ":yaw": { "kind": "bind", "type": "number", "optional": true },
+        ":pitch": { "kind": "bind", "type": "number", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "model-preview": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "mode": { "kind": "static", "enum": ["free", "auto", "fixed"], "default": "free" },
+        ":model": { "kind": "bind", "type": "ModelHandle", "optional": true },
+        ":zoom": { "kind": "bind", "type": "number", "optional": true },
+        ":orthographic": { "kind": "bind", "type": "boolean", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
       }
     }
   }
