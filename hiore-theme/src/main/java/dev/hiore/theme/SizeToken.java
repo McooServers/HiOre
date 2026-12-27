@@ -58,7 +58,14 @@ public enum SizeToken {
     TOOL_WIDTH(232),
     TOOL_HEIGHT(60),
     TOOL_TITLE(140),
-    TOOL_STAR(28);
+    TOOL_STAR(28),
+    HUB_DRAWER_WIDTH(640),
+    HUB_DRAWER_HEIGHT(360),
+    HUB_TILE_WIDTH(144),
+    HUB_TILE_HEIGHT(100),
+    HUB_TILE_ICON_BOX(40),
+    HUB_TILE_ICON(20),
+    HUB_TILE_TEXT(124);
 
     private final int value;
 

@@ -38,6 +38,7 @@ public final class HiOreExampleClient implements ClientModInitializer {
     private static final boolean TEMPLATES = Boolean.parseBoolean(System.getProperty("hiore.templates", "false"));
 
     private int ticks;
+    private int hubOpenedAt = -1;
     private int stopAt = -1;
     private int captureAt = -1;
     private boolean titleSeen;
@@ -75,6 +76,7 @@ public final class HiOreExampleClient implements ClientModInitializer {
                     client.gui.setScreen(new HiOreTemplatePreviewScreen());
                     LOG.info("[hiore] template preview opened");
                 } else if (HUB) {
+                    hubOpenedAt = ticks;
                     client.gui.setScreen(new HiOreModHubScreen(client.gui.screen()));
                     LOG.info("[hiore] Mod hub opened for manual testing");
                 } else if (WORLD) {
@@ -101,7 +103,8 @@ public final class HiOreExampleClient implements ClientModInitializer {
                     LOG.info("[hiore] {} screen opened at title", SCENE ? "scene demo" : "showcase");
                 }
             }
-            if (HUB && !captured && client.gui.screen() instanceof HiOreModHubScreen && ticks > 100
+            if (HUB && !captured && client.gui.screen() instanceof HiOreModHubScreen
+                    && hubOpenedAt >= 0 && ticks - hubOpenedAt >= 12
                     && System.getProperty("hiore.shot") != null) {
                 captured = true;
                 Screenshot.grab(client.gameDirectory, SHOT_NAME, client.gameRenderer.mainRenderTarget(), 1,

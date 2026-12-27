@@ -24,6 +24,7 @@ public final class OreLabel extends OreWidget {
     private int inkTop;
     private int inkHeight;
     private int textGeneration;
+    private ColorRole colorOverride;
 
     public OreLabel(ComponentContext context, IText text, TypeRole role, LabelOverflow overflow,
                     int maxWidth) {
@@ -45,6 +46,11 @@ public final class OreLabel extends OreWidget {
     public void setText(IText text) {
         this.text = text;
         refresh();
+    }
+
+    public OreLabel setColorOverride(ColorRole colorRole) {
+        this.colorOverride = colorRole;
+        return this;
     }
 
     public List<String> lines() {
@@ -105,7 +111,7 @@ public final class OreLabel extends OreWidget {
 
     @Override
     public void renderForeground(IRenderContext ctx) {
-        ColorRole color = context.theme().type(role).color();
+        ColorRole color = colorOverride != null ? colorOverride : context.theme().type(role).color();
         float lineHeight = context.theme().type(role).lineHeight();
         float inkOffset = inkHeight > 0
                 ? Math.round((lineHeight - inkHeight) * 0.5f) - inkTop : 0f;

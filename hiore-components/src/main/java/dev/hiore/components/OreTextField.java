@@ -4,6 +4,7 @@ import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.ITextInputHost;
 import dev.hiore.components.platform.TextMetrics;
+import dev.hiore.core.color.ColorMath;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Border;
@@ -16,6 +17,7 @@ import dev.hiore.theme.TypeRole;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.function.Consumer;
 
 public final class OreTextField extends OreInteractive {
     private static final int MAX_UNDO = 32;
@@ -33,6 +35,11 @@ public final class OreTextField extends OreInteractive {
     private String shownValue = "";
     private String shownPreedit = "";
     private IText display;
+    private IText placeholder;
+    private TextMetrics placeholderMetrics;
+    private int placeholderGeneration = -1;
+    private Consumer<String> onChange;
+    private String lastNotified = "";
     private TextMetrics metrics;
     private float caretWidth;
     private float scrollX;
@@ -40,7 +47,9 @@ public final class OreTextField extends OreInteractive {
     private float selEndX;
     private boolean dragging;
     private float blinkElapsed;
+    private IconKey leadingIcon;
     private final Rect2f contentClip = new Rect2f();
+    private final Rect2f pillInner = new Rect2f();
 
     public OreTextField(ComponentContext context, InputValidation validation, int maxLength) {
         this(context, validation, maxLength,
@@ -71,12 +80,33 @@ public final class OreTextField extends OreInteractive {
         }
         value.setLength(0);
         value.append(next);
+        lastNotified = next;
         caret = value.length();
         selectionAnchor = caret;
         if (inputHost != null) {
             inputHost.setValue(next);
         }
         markDirty();
+    }
+
+    public void setPlaceholder(IText placeholder) {
+        this.placeholder = placeholder;
+        this.placeholderMetrics = null;
+        this.placeholderGeneration = -1;
+    }
+
+    public void setOnChange(Consumer<String> onChange) {
+        this.onChange = onChange;
+        this.lastNotified = value.toString();
+    }
+
+    public OreTextField setLeadingIcon(IconKey key) {
+        this.leadingIcon = key;
+        return this;
+    }
+
+    private float leadingInset() {
+        return leadingIcon == null ? 0f : SizeToken.ICON_MD.value() + Space.SM.value();
     }
 
     public int caret() {
@@ -113,7 +143,7 @@ public final class OreTextField extends OreInteractive {
 
     public float contentWidth() {
         float insetX = insetX();
-        return Math.max(Border.HAIRLINE.value(), bounds().width() - insetX * 2f);
+        return Math.max(Border.HAIRLINE.value(), bounds().width() - insetX * 2f - leadingInset());
     }
 
     public float textWidth() {
@@ -441,26 +471,48 @@ public final class OreTextField extends OreInteractive {
     public void renderBackground(IRenderContext ctx) {
         float x = bounds().x();
         float y = bounds().y();
+        float w = bounds().width();
+        float h = bounds().height();
         FormAppearance form = context.theme().formAppearance();
         if (form != FormAppearance.ORE) {
             float edge = Border.HAIRLINE.value();
-            float inset = form == FormAppearance.ROUNDED ? context.theme().radius(Radius.LG) : 0;
-            if (form == FormAppearance.ROUNDED) {
-                fillForm(ctx, isFocused() ? ColorRole.FOCUS_RING : ColorRole.SWITCH_TRACK,
-                        x, y, bounds().width(), bounds().height(), Radius.LG);
-                fillForm(ctx, ColorRole.SURFACE_SUNKEN, x + edge, y + edge,
-                        bounds().width() - edge * 2f, bounds().height() - edge * 2f, Radius.LG);
+            if (form == FormAppearance.ROUNDED && leadingIcon != null) {
+                float r = h * 0.5f;
+                int rim = isFocused() ? color(ColorRole.FOCUS_RING)
+                        : ColorMath.withAlpha(color(ColorRole.TEXT_PRIMARY), 56);
+                int fillArgb = ColorMath.withAlpha(color(ColorRole.SURFACE_SUNKEN), 216);
+                ctx.submitSdfRect(bounds(), rim, r, 0f);
+                pillInner.set(x + edge, y + edge, w - edge * 2f, h - edge * 2f);
+                ctx.submitSdfRect(pillInner, fillArgb, Math.max(0f, r - edge), 0f);
             } else {
-                fillForm(ctx, ColorRole.SURFACE_SUNKEN, x, y, bounds().width(), bounds().height(), Radius.NONE);
+                float inset = form == FormAppearance.ROUNDED ? context.theme().radius(Radius.LG) : 0;
+                if (form == FormAppearance.ROUNDED) {
+                    fillForm(ctx, isFocused() ? ColorRole.FOCUS_RING : ColorRole.SWITCH_TRACK,
+                            x, y, w, h, Radius.LG);
+                    fillForm(ctx, ColorRole.SURFACE_SUNKEN, x + edge, y + edge,
+                            w - edge * 2f, h - edge * 2f, Radius.LG);
+                } else {
+                    fillForm(ctx, ColorRole.SURFACE_SUNKEN, x, y, w, h, Radius.NONE);
+                }
+                fill(ctx, isFocused() ? ColorRole.FOCUS_RING
+                        : form == FormAppearance.ROUNDED ? ColorRole.ACCENT_DEFAULT : ColorRole.SWITCH_TRACK,
+                        x + inset, y + h - edge, w - inset * 2, edge);
             }
-            fill(ctx, isFocused() ? ColorRole.FOCUS_RING
-                    : form == FormAppearance.ROUNDED ? ColorRole.ACCENT_DEFAULT : ColorRole.SWITCH_TRACK,
-                    x + inset, y + bounds().height() - edge, bounds().width() - inset * 2, edge);
+            if (leadingIcon != null) {
+                int iconSize = SizeToken.ICON_MD.value();
+                icon(ctx, leadingIcon, x + insetX() + Space.XXS.value(), y + (h - iconSize) * 0.5f,
+                        iconSize, isFocused() ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_MUTED);
+            }
             drawFocus(ctx);
             return;
         }
-        fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, bounds().width(), bounds().height());
-        outline(ctx, ColorRole.BORDER_OUTER, x, y, bounds().width(), bounds().height(), Border.HAIRLINE.value());
+        fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, w, h);
+        outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Border.HAIRLINE.value());
+        if (leadingIcon != null) {
+            int iconSize = SizeToken.ICON_MD.value();
+            icon(ctx, leadingIcon, x + insetX() + Space.XXS.value(), y + (h - iconSize) * 0.5f,
+                    iconSize, isFocused() ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_MUTED);
+        }
         drawFocus(ctx);
     }
 
@@ -468,7 +520,7 @@ public final class OreTextField extends OreInteractive {
         if (value.length() == 0) {
             return 0;
         }
-        float insetX = insetX();
+        float insetX = insetX() + leadingInset();
         float target = (x - (bounds().x() + insetX)) + scrollX;
         if (target <= 0f) {
             return 0;
@@ -505,6 +557,10 @@ public final class OreTextField extends OreInteractive {
 
     private void refreshDisplay() {
         int nextGeneration = context.textSource().generation();
+        if (placeholder != null && (placeholderMetrics == null || placeholderGeneration != nextGeneration)) {
+            placeholderGeneration = nextGeneration;
+            placeholderMetrics = context.textMeasurer().measure(placeholder, TypeRole.BODY, 0f);
+        }
         String preedit = inputHost == null || !isFocused() ? "" : inputHost.preeditText();
         float width = bounds().width();
         if (generation == nextGeneration && shownCaret == caret && shownAnchor == selectionAnchor
@@ -545,6 +601,10 @@ public final class OreTextField extends OreInteractive {
             scrollX = caretWidth;
         }
         scrollX = Math.clamp(scrollX, 0f, maxScroll);
+        if (onChange != null && !current.equals(lastNotified)) {
+            lastNotified = current;
+            onChange.accept(current);
+        }
     }
 
     @Override
@@ -553,12 +613,13 @@ public final class OreTextField extends OreInteractive {
             return;
         }
         float insetX = insetX();
-        float clipW = bounds().width() - insetX * 2f;
+        float lead = leadingInset();
+        float clipW = bounds().width() - insetX * 2f - lead;
         float clipH = bounds().height() - Border.THICK.value();
         if (clipW <= 0f || clipH <= 0f) {
             return;
         }
-        contentClip.set(bounds().x() + insetX, bounds().y() + Border.HAIRLINE.value(), clipW, clipH);
+        contentClip.set(bounds().x() + insetX + lead, bounds().y() + Border.HAIRLINE.value(), clipW, clipH);
         float originX = contentClip.x() - scrollX;
         ColorRole color = isEnabled() ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_DISABLED;
         ctx.pushClip(contentClip);
@@ -570,8 +631,14 @@ public final class OreTextField extends OreInteractive {
                     fill(ctx, ColorRole.SELECTION, sx, bounds().y() + Space.XS.value(), ex - sx, Space.MD.value());
                 }
             }
-            text(ctx, display, originX, textCenterY(contentClip.y(), contentClip.height(), metrics),
-                    TypeRole.BODY, color);
+            if (value.length() == 0 && shownPreedit.isEmpty() && placeholder != null && placeholderMetrics != null) {
+                text(ctx, placeholder, contentClip.x(),
+                        textCenterY(contentClip.y(), contentClip.height(), placeholderMetrics),
+                        TypeRole.BODY, ColorRole.TEXT_MUTED);
+            } else {
+                text(ctx, display, originX, textCenterY(contentClip.y(), contentClip.height(), metrics),
+                        TypeRole.BODY, color);
+            }
             if (isFocused()) {
                 float period = Motion.CARET_BLINK.millis() / 1000f;
                 if ((blinkElapsed % (period * Border.THICK.value())) < period) {

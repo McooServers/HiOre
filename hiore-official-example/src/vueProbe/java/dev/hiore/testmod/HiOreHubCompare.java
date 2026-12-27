@@ -101,8 +101,8 @@ public final class HiOreHubCompare {
     }
 
     private static Metrics benchJava(int count) {
-        ToolHubScene.Labels labels = new ToolHubScene.Labels("模组中心", "全部模组", "我的收藏", "可打开",
-                "这里还没有模组", "提示", "ESC 返回");
+        ToolHubScene.Labels labels = new ToolHubScene.Labels("模组中心", "搜索模组...",
+                "这里还没有模组");
         long[] mounts = new long[RUNS];
         long[] pins = new long[RUNS];
         long[] tabs = new long[RUNS];
@@ -152,16 +152,18 @@ public final class HiOreHubCompare {
         }
 
         OreTabs tabWidget = findTabs(tree.root());
-        for (int i = -WARMUP; i < RUNS; i++) {
-            long t0 = System.nanoTime();
-            tabWidget.select(1);
-            tree.layout(VIEW_S2);
-            tabWidget.select(2);
-            tree.layout(VIEW_S2);
-            tabWidget.select(0);
-            tree.layout(VIEW_S2);
-            long t1 = System.nanoTime();
-            if (i >= 0) tabs[i] = t1 - t0;
+        if (tabWidget != null) {
+            for (int i = -WARMUP; i < RUNS; i++) {
+                long t0 = System.nanoTime();
+                tabWidget.select(1);
+                tree.layout(VIEW_S2);
+                tabWidget.select(2);
+                tree.layout(VIEW_S2);
+                tabWidget.select(0);
+                tree.layout(VIEW_S2);
+                long t1 = System.nanoTime();
+                if (i >= 0) tabs[i] = t1 - t0;
+            }
         }
 
         long steadyNs = benchSteadyLayout(tree, VIEW_S2);

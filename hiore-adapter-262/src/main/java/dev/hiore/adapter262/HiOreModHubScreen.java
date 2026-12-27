@@ -1,18 +1,33 @@
 package dev.hiore.adapter262;
 
 import dev.hiore.components.scene.ToolHubScene;
+import dev.hiore.theme.OreTheme;
+import dev.hiore.theme.OreTokens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-/** Aggregate page for discovered HiOre mods. */
+/** Zero-tab app-drawer aggregate page for discovered HiOre mods with crisp SVG icons. */
 public final class HiOreModHubScreen extends Screen {
+    private static final OreTheme[] THEMES = { OreTokens.SOFT, OreTokens.MODERN, OreTokens.DARK };
+
     private final Screen parent;
     private HiOreHost host;
+    private int themeIndex;
 
     public HiOreModHubScreen(Screen parent) {
         super(Component.literal("HiOre Mod Hub"));
         this.parent = parent;
+        this.themeIndex = initialThemeIndex();
+    }
+
+    private static int initialThemeIndex() {
+        String prop = System.getProperty("hiore.hubTheme", "soft").toLowerCase(java.util.Locale.ROOT);
+        return switch (prop) {
+            case "modern" -> 1;
+            case "ore", "dark" -> 2;
+            default -> 0;
+        };
     }
 
     public static void open(Screen parent) {
@@ -22,13 +37,22 @@ public final class HiOreModHubScreen extends Screen {
     @Override
     protected void init() {
         if (host == null || !host.isMounted()) {
-            var labels = new ToolHubScene.Labels("模组中心", "全部模组", "我的收藏", "可打开",
-                    "这里还没有模组", "点击星标收藏  ·  绿色标记的卡片可直接打开", "ESC  返回");
+            var labels = new ToolHubScene.Labels("模组中心", "搜索模组名称或 ID...",
+                    "没有找到匹配的模组");
+            OreTheme theme = THEMES[themeIndex];
             host = HiOreHost.mount(this, ToolHubScene.create(() -> HiOreModCatalog.entries().stream()
                     .map(item -> new ToolHubScene.Tool(item.id(), item.displayName(),
-                            item.canOpen() ? "打开界面  >" : "未提供入口", null, item.favorite(),
+                            item.canOpen() ? "点击打开" : "已安装", null, item.favorite(),
                             item.canOpen() ? () -> HiOreModCatalog.open(item.id()) : null,
-                            () -> HiOreModCatalog.toggleFavorite(item.id()))).toList(), labels, this::onClose));
+                            () -> HiOreModCatalog.toggleFavorite(item.id()))).toList(),
+                    labels, theme, this::onClose, this::cycleTheme), theme);
+        }
+    }
+
+    private void cycleTheme() {
+        themeIndex = (themeIndex + 1) % THEMES.length;
+        if (host != null && host.isMounted()) {
+            host.setTheme(THEMES[themeIndex]);
         }
     }
 

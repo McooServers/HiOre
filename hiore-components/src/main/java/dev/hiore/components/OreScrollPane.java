@@ -33,6 +33,7 @@ public final class OreScrollPane extends OreWidget {
     private boolean draggingThumb;
     private boolean focused;
     private float dragOffset;
+    private boolean backgroundVisible = true;
 
     public OreScrollPane(ComponentContext context, OreWidget content, ScrollBarPolicy policy) {
         super(context);
@@ -199,18 +200,25 @@ public final class OreScrollPane extends OreWidget {
         super.update(deltaSeconds);
     }
 
+    public OreScrollPane setBackgroundVisible(boolean visible) {
+        this.backgroundVisible = visible;
+        return this;
+    }
+
     @Override
     public void renderBackground(IRenderContext ctx) {
         if (bounds().width() <= 0f || bounds().height() <= 0f) {
             return;
         }
         FormAppearance form = context.theme().formAppearance();
-        if (form == FormAppearance.ROUNDED) {
-            fillForm(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(),
-                    bounds().width(), bounds().height(), Radius.LG);
-        } else {
-            fill(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(), bounds().width(), bounds().height());
-            outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
+        if (backgroundVisible) {
+            if (form == FormAppearance.ROUNDED) {
+                fillForm(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(),
+                        bounds().width(), bounds().height(), Radius.LG);
+            } else {
+                fill(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(), bounds().width(), bounds().height());
+                outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
+            }
         }
         ctx.pushClip(bounds());
         ctx.pushTransform(0f, -scrollY, Border.HAIRLINE.value());

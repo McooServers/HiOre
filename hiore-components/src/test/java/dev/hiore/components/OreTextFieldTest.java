@@ -461,4 +461,52 @@ class OreTextFieldTest {
         public void popOpacity() {
         }
     }
+
+    @Test
+    void placeholderRendersWhenEmptyAndOnChangeIgnoresProgrammaticSetText() {
+        ComponentContext context = TestFixtures.context();
+        OreTextField field = new OreTextField(context, InputValidation.SEARCH, 32);
+        field.style().width(120f).height(20f);
+        field.setPlaceholder(new LiteralText("Search mods..."));
+        List<String> changes = new ArrayList<>();
+        field.setOnChange(changes::add);
+        ComponentTree tree = new ComponentTree(field);
+        tree.layout(new Rect2f(0f, 0f, 120f, 20f));
+        tree.update(0f);
+
+        RecordingRenderContext render = new RecordingRenderContext();
+        field.renderForeground(render);
+        assertEquals(1, render.textCount);
+
+        field.setText("preset");
+        tree.update(0f);
+        assertTrue(changes.isEmpty());
+
+        field.setFocused(true);
+        field.charTyped('!');
+        tree.update(0f);
+        assertEquals(List.of("preset!"), changes);
+    }
+
+    @Test
+    void leadingIconReducesContentWidthAndRendersSvgInSpotlightMode() {
+        ComponentContext context = TestFixtures.context();
+        context.setTheme(OreTokens.SOFT);
+        OreTextField field = new OreTextField(context, InputValidation.SEARCH, 32)
+                .setLeadingIcon(OreToolCard.SVG_SEARCH);
+        field.style().width(160f).height(24f);
+        ComponentTree tree = new ComponentTree(field);
+        tree.layout(new Rect2f(0f, 0f, 160f, 24f));
+        tree.update(0f);
+        assertTrue(field.contentWidth() < 140f);
+        int[] svgCalls = { 0 };
+        TestRenderContext render = new TestRenderContext() {
+            @Override
+            public void submitSvg(SvgDocument svg, Rect2f rect, int tintArgb) {
+                svgCalls[0]++;
+            }
+        };
+        field.renderBackground(render);
+        assertEquals(1, svgCalls[0]);
+    }
 }

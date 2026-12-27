@@ -3,7 +3,10 @@ package dev.hiore.components;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.AssetKey;
+import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.SoundRole;
@@ -130,14 +133,27 @@ public final class OreIconButton extends OreInteractive {
         if (bounds().isEmpty()) {
             return;
         }
+        FormAppearance form = context.theme().formAppearance();
         if (active) {
-            fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x(), bounds().y(),
-                    bounds().width(), bounds().height());
-            outline(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(), bounds().y(),
-                    bounds().width(), bounds().height(), 1f);
+            if (form == FormAppearance.ROUNDED) {
+                fillForm(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x(), bounds().y(),
+                        bounds().width(), bounds().height(), Radius.MD);
+                fillForm(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(), bounds().y(),
+                        bounds().width(), Border.HAIRLINE.value(), Radius.SM);
+            } else {
+                fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x(), bounds().y(),
+                        bounds().width(), bounds().height());
+                outline(ctx, ColorRole.ACCENT_DEFAULT, bounds().x(), bounds().y(),
+                        bounds().width(), bounds().height(), Border.HAIRLINE.value());
+            }
         } else if (state() == dev.hiore.theme.ControlState.HOVER && hoverBackgroundVisible) {
-            fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x(), bounds().y(),
-                    bounds().width(), bounds().height());
+            if (form == FormAppearance.ROUNDED) {
+                fillForm(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x(), bounds().y(),
+                        bounds().width(), bounds().height(), Radius.MD);
+            } else {
+                fill(ctx, ColorRole.SURFACE_RAISED_HOVER, bounds().x(), bounds().y(),
+                        bounds().width(), bounds().height());
+            }
         }
         ColorRole role = active ? ColorRole.ACCENT_DEFAULT
                 : state() == dev.hiore.theme.ControlState.HOVER ? hoverColor : iconColor;
