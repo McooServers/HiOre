@@ -35,7 +35,12 @@ public final class HiOreModCatalog {
     }
 
     public record Item(String id, String displayName, IText title, String iconTextureId,
-                       boolean favorite, boolean available, Runnable launcher) {
+                       String description, boolean favorite, boolean available, Runnable launcher) {
+        public Item(String id, String displayName, IText title, String iconTextureId,
+                    boolean favorite, boolean available, Runnable launcher) {
+            this(id, displayName, title, iconTextureId, "", favorite, available, launcher);
+        }
+
         public Item {
             if (id == null || id.isBlank()) {
                 throw new IllegalArgumentException("catalog id must be non-blank");
@@ -44,6 +49,7 @@ public final class HiOreModCatalog {
                 displayName = id;
             }
             title = title == null ? new LiteralText(displayName) : title;
+            description = description == null ? "" : description;
         }
 
         public boolean canOpen() {
@@ -113,13 +119,15 @@ public final class HiOreModCatalog {
             String id = mod.getKey();
             String name = id;
             String icon = null;
+            String description = id;
             try {
                 name = safeName(mod.getValue());
                 icon = iconId(mod.getValue());
+                description = safeDescription(mod.getValue());
             } catch (RuntimeException failure) {
                 org.slf4j.LoggerFactory.getLogger("hiore-adapter").warn("Missing card metadata for {}", id, failure);
             }
-            result.add(item(id, name, icon, screens.remove(id)));
+            result.add(item(id, name, icon, description, screens.remove(id)));
         }
         for (var entry : screens.values()) {
             String name;
@@ -128,7 +136,7 @@ public final class HiOreModCatalog {
             } catch (RuntimeException failure) {
                 name = entry.id();
             }
-            result.add(item(entry.id(), name, entry.textureIconId(), entry));
+            result.add(item(entry.id(), name, entry.textureIconId(), entry.id(), entry));
         }
         result.sort(Comparator.comparing(Item::favorite).reversed()
                 .thenComparing(Item::displayName, String.CASE_INSENSITIVE_ORDER)
@@ -136,14 +144,15 @@ public final class HiOreModCatalog {
         return List.copyOf(result);
     }
 
-    private static Item item(String id, String name, String icon, HiOreScreenRegistry.Entry entry) {
+    private static Item item(String id, String name, String icon, String description,
+                             HiOreScreenRegistry.Entry entry) {
         Runnable launcher = LAUNCHERS.get(id);
         boolean available = true;
         if (launcher == null && entry != null) {
             available = isAvailable(entry);
             launcher = entry.opener();
         }
-        return new Item(id, name, null, icon, FAVORITE_IDS.contains(id), available, launcher);
+        return new Item(id, name, null, icon, description, FAVORITE_IDS.contains(id), available, launcher);
     }
 
     public static boolean open(String modId) {
@@ -183,6 +192,14 @@ public final class HiOreModCatalog {
     private static String safeName(ModContainer mod) {
         String name = mod.getMetadata().getName();
         return name == null || name.isBlank() ? mod.getMetadata().getId() : name;
+    }
+
+    private static String safeDescription(ModContainer mod) {
+        String desc = mod.getMetadata().getDescription();
+        if (desc == null || desc.isBlank()) {
+            return mod.getMetadata().getId();
+        }
+        return desc.replaceAll("\\s+", " ").trim();
     }
 
     private static String iconId(ModContainer mod) {

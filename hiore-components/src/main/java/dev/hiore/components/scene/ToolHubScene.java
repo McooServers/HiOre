@@ -6,6 +6,7 @@ import dev.hiore.components.IconKey;
 import dev.hiore.components.InputValidation;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
+import dev.hiore.components.OreDivider;
 import dev.hiore.components.OreIcon;
 import dev.hiore.components.OreIconButton;
 import dev.hiore.components.OreLabel;
@@ -13,11 +14,13 @@ import dev.hiore.components.OreScrollPane;
 import dev.hiore.components.OreSurface;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreToolCard;
+import dev.hiore.components.Orientation;
 import dev.hiore.components.ScrollBarPolicy;
 import dev.hiore.components.SurfaceVariant;
 import dev.hiore.components.TextAlign;
 import dev.hiore.components.layout.OreLayoutGroup;
 import dev.hiore.core.geom.Insets;
+import dev.hiore.core.text.TextGeometry;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.OreTheme;
@@ -32,16 +35,32 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
- * Open modern web-style app-drawer mod portal: transparent floating stage over the blurred game
- * viewport, centered hero header + Spotlight pill search bar with SVG icon, 4-column colored-glass
- * squircle SVG tiles, pinned-first alphabetical ordering, and in-place {@link OreToolCard} reuse.
+ * Open modern web-style mod portal: transparent floating stage, centered hero header + Spotlight
+ * pill search bar, 3-column horizontal nav-site cards ({@code 192×76}), pinned section separated by
+ * a divider, and Windows Start Menu style A–Z standalone letter rows (empty letters hidden).
  */
 public final class ToolHubScene {
-    private static final int COLUMNS = 4;
+    private static final int COLUMNS = 3;
     private static final int SEARCH_MAX_LENGTH = 48;
+    private static final Comparator<Tool> BY_NAME = Comparator
+            .comparing(Tool::name, String.CASE_INSENSITIVE_ORDER)
+            .thenComparing(Tool::id);
+    private static final Comparator<Character> BY_INITIAL = (a, b) -> {
+        if (a.equals(b)) {
+            return 0;
+        }
+        if (a == '#') {
+            return 1;
+        }
+        if (b == '#') {
+            return -1;
+        }
+        return Character.compare(a, b);
+    };
 
     public record Tool(String id, String name, String detail, IconKey icon, boolean favorite,
                        Runnable open, Runnable toggle) {
@@ -61,7 +80,7 @@ public final class ToolHubScene {
                                     Runnable close, Runnable onToggleTheme) {
         OreTheme activeTheme = theme == null ? OreTokens.SOFT : theme;
         return new SceneModel(SizeToken.HUB_DRAWER_WIDTH.value(), SizeToken.HUB_DRAWER_HEIGHT.value(),
-                activeTheme, Space.MD, Space.MD,
+                activeTheme, Space.MD, Space.XS,
                 List.of(ctx -> buildBody(ctx, source, labels, close, onToggleTheme)),
                 FitPolicy.CONTAIN, 0.1f, 16f, Space.SM.value(), 0)
                 .withTransparentRoot();
@@ -69,7 +88,7 @@ public final class ToolHubScene {
 
     private static OreLayoutGroup buildBody(ComponentContext ctx, Supplier<List<Tool>> source,
                                             Labels labels, Runnable close, Runnable onToggleTheme) {
-        OreLayoutGroup root = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.MD);
+        OreLayoutGroup root = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.XS);
         root.style().height(0f).flexGrow(1f);
 
         int btnSize = SizeToken.CONTROL_HEIGHT_LG.value();
@@ -77,7 +96,7 @@ public final class ToolHubScene {
 
         // Row 1: Centered hero header with balanced floating top-right utility icons
         OreLayoutGroup heroRow = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.SM);
-        heroRow.style().height(Space.XXL.value() - Space.XS.value())
+        heroRow.style().height(btnSize)
                 .alignItems(LayoutStyle.Align.CENTER).flexGrow(0f);
 
         OreLayoutGroup leftBalance = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW);
@@ -122,7 +141,7 @@ public final class ToolHubScene {
 
         // Row 2: Centered Spotlight pill search bar with SVG leading icon
         OreLayoutGroup searchRow = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW);
-        searchRow.style().height(btnSize + Space.XXS.value())
+        searchRow.style().height(btnSize)
                 .justifyContent(LayoutStyle.Justify.CENTER)
                 .alignItems(LayoutStyle.Align.CENTER)
                 .flexGrow(0f);
@@ -133,11 +152,11 @@ public final class ToolHubScene {
         searchRow.addChild(search);
         root.addChild(searchRow);
 
-        // Open frameless 4-column card grid (4*144 + 3*8 = 600 inside 616 -> 8px left/right)
-        int padXs = Space.XS.value();
+        // Open frameless scrollable directory (3*192 + 2*12 = 600 inside 616 -> 8px left/right)
+        int padXxs = Space.XXS.value();
         int padSm = Space.SM.value();
-        OreLayoutGroup grid = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.SM);
-        grid.style().padding(new Insets(padXs, padSm, padSm, padSm));
+        OreLayoutGroup grid = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.XXS);
+        grid.style().padding(new Insets(padXxs, padSm, padXxs, padSm));
         OreScrollPane scroll = new OreScrollPane(ctx, grid, ScrollBarPolicy.AUTO)
                 .setBackgroundVisible(false);
         scroll.style().height(0f).flexGrow(1f);
@@ -159,21 +178,25 @@ public final class ToolHubScene {
             grid.removeChild(child);
         }
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        List<Tool> visible = new ArrayList<>();
+        List<Tool> pinned = new ArrayList<>();
+        List<Tool> unpinned = new ArrayList<>();
         for (Tool tool : source.get()) {
             if (!needle.isEmpty()
                     && !tool.name().toLowerCase(Locale.ROOT).contains(needle)
-                    && !tool.id().toLowerCase(Locale.ROOT).contains(needle)) {
+                    && !tool.id().toLowerCase(Locale.ROOT).contains(needle)
+                    && (tool.detail() == null || !tool.detail().toLowerCase(Locale.ROOT).contains(needle))) {
                 continue;
             }
-            visible.add(tool);
+            if (tool.favorite()) {
+                pinned.add(tool);
+            } else {
+                unpinned.add(tool);
+            }
         }
-        visible.sort(Comparator.comparing(Tool::favorite).reversed()
-                .thenComparing(Tool::name, String.CASE_INSENSITIVE_ORDER)
-                .thenComparing(Tool::id));
-        countLabel.setText(new LiteralText(visible.size() + " 个模组"));
+        int total = pinned.size() + unpinned.size();
+        countLabel.setText(new LiteralText(total + " 个模组"));
 
-        if (visible.isEmpty()) {
+        if (total == 0) {
             int padLg = Space.LG.value();
             OreSurface emptyCard = new OreSurface(ctx, SurfaceVariant.CARD);
             emptyCard.style().direction(LayoutStyle.Direction.COLUMN).gap(Space.XS.value())
@@ -186,10 +209,57 @@ public final class ToolHubScene {
             return;
         }
 
+        if (!pinned.isEmpty()) {
+            pinned.sort(BY_NAME);
+            OreLayoutGroup pinHeader = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.XS);
+            pinHeader.style().height(SizeToken.BADGE_HEIGHT.value())
+                    .alignItems(LayoutStyle.Align.CENTER)
+                    .padding(new Insets(0f, 0f, 0f, Space.XXS.value()));
+            pinHeader.addChild(new OreIcon(ctx, OreToolCard.SVG_STAR_FILLED,
+                    SizeToken.ICON_SM.value() + Space.XXS.value(), ColorRole.TOAST_WARNING_ACCENT));
+            pinHeader.addChild(new OreLabel(ctx, new LiteralText("已收藏"), TypeRole.CAPTION,
+                    LabelOverflow.ELLIPSIS, SizeToken.TAB_WIDTH_SM.value(), 1, TextAlign.START)
+                    .setColorOverride(ColorRole.TOAST_WARNING_ACCENT));
+            grid.addChild(pinHeader);
+            appendRows(ctx, grid, pinned, cache, refresh);
+        }
+
+        if (!pinned.isEmpty() && !unpinned.isEmpty()) {
+            OreLayoutGroup sep = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN);
+            sep.style().padding(new Insets(Space.XXS.value(), 0f, Space.XXS.value(), 0f)).flexGrow(0f);
+            sep.addChild(new OreDivider(ctx, Orientation.HORIZONTAL));
+            grid.addChild(sep);
+        }
+
+        if (!unpinned.isEmpty()) {
+            Map<Character, List<Tool>> groups = new TreeMap<>(BY_INITIAL);
+            for (Tool tool : unpinned) {
+                char initial = TextGeometry.initialGroup(tool.name());
+                groups.computeIfAbsent(initial, ignored -> new ArrayList<>()).add(tool);
+            }
+            for (Map.Entry<Character, List<Tool>> entry : groups.entrySet()) {
+                List<Tool> group = entry.getValue();
+                group.sort(BY_NAME);
+                OreLayoutGroup letterRow = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW);
+                letterRow.style().height(SizeToken.BADGE_HEIGHT.value())
+                        .alignItems(LayoutStyle.Align.CENTER)
+                        .padding(new Insets(0f, 0f, 0f, Space.XXS.value()));
+                letterRow.addChild(new OreLabel(ctx, new LiteralText(String.valueOf(entry.getKey())),
+                        TypeRole.HEADING, LabelOverflow.CLIP, Space.XL.value(), 1, TextAlign.START)
+                        .setColorOverride(ColorRole.TEXT_PRIMARY));
+                grid.addChild(letterRow);
+                appendRows(ctx, grid, group, cache, refresh);
+            }
+        }
+        grid.markDirty();
+    }
+
+    private static void appendRows(ComponentContext ctx, OreLayoutGroup grid, List<Tool> tools,
+                                   Map<String, OreToolCard> cache, Runnable refresh) {
         OreLayoutGroup row = null;
-        for (Tool tool : visible) {
+        for (Tool tool : tools) {
             if (row == null || row.children().size() == COLUMNS) {
-                row = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.SM);
+                row = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.MD);
                 row.style().height(SizeToken.HUB_TILE_HEIGHT.value()).flexShrink(0);
                 grid.addChild(row);
             }
@@ -209,6 +279,5 @@ public final class ToolHubScene {
             }
             row.addChild(card);
         }
-        grid.markDirty();
     }
 }

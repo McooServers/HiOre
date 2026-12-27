@@ -42,7 +42,8 @@ public final class HiOreModHubScreen extends Screen {
             OreTheme theme = THEMES[themeIndex];
             host = HiOreHost.mount(this, ToolHubScene.create(() -> HiOreModCatalog.entries().stream()
                     .map(item -> new ToolHubScene.Tool(item.id(), item.displayName(),
-                            item.canOpen() ? "点击打开" : "已安装", null, item.favorite(),
+                            item.description() == null || item.description().isBlank() ? item.id() : item.description(),
+                            null, item.favorite(),
                             item.canOpen() ? () -> HiOreModCatalog.open(item.id()) : null,
                             () -> HiOreModCatalog.toggleFavorite(item.id()))).toList(),
                     labels, theme, this::onClose, this::cycleTheme), theme);

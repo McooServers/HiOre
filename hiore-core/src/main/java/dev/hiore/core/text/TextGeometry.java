@@ -1,5 +1,7 @@
 package dev.hiore.core.text;
 
+import java.nio.charset.Charset;
+
 public final class TextGeometry {
     public static final String ELLIPSIS = "…";
     private static final String START_FORBIDDEN = "，。、；：？！）】》」』%,.;:?!)]}";
@@ -8,6 +10,19 @@ public final class TextGeometry {
     private static final int CJK_PUNCT_END = 12351;
     private static final int FULLWIDTH_START = 65280;
     private static final int FULLWIDTH_END = 65535;
+    private static final int GB2312_FIRST = 45217;
+    private static final int GB2312_LAST = 55289;
+    private static final int[] PINYIN_BOUNDS = {
+            45217, 45253, 45761, 46318, 46826, 47010, 47297, 47614,
+            48119, 49062, 49324, 49896, 50371, 50614, 50622, 50906,
+            51387, 51446, 52218, 52698, 52980, 53689, 54481
+    };
+    private static final char[] PINYIN_LETTERS = {
+            'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H',
+            'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q',
+            'R', 'S', 'T', 'W', 'X', 'Y', 'Z'
+    };
+    private static final Charset GBK = Charset.forName("GBK");
 
     private TextGeometry() {
     }
@@ -132,6 +147,45 @@ public final class TextGeometry {
             }
             candidate.setLength(candidate.length() - Character.charCount(candidate.codePointBefore(candidate.length())));
         }
+    }
+
+    /**
+     * Returns the A–Z grouping initial for directory headings (ASCII letters directly, GB2312 Level-1
+     * Han characters via Pinyin initial lookup, otherwise {@code '#'}).
+     */
+    public static char initialGroup(String text) {
+        if (text == null) {
+            return '#';
+        }
+        int idx = 0;
+        int len = text.length();
+        while (idx < len && Character.isWhitespace(text.codePointAt(idx))) {
+            idx += Character.charCount(text.codePointAt(idx));
+        }
+        if (idx >= len) {
+            return '#';
+        }
+        int cp = text.codePointAt(idx);
+        if (cp >= 'A' && cp <= 'Z') {
+            return (char) cp;
+        }
+        if (cp >= 'a' && cp <= 'z') {
+            return Character.toUpperCase((char) cp);
+        }
+        if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN) {
+            byte[] bytes = new String(Character.toChars(cp)).getBytes(GBK);
+            if (bytes.length == 2) {
+                int code = (bytes[0] & 255) * 256 + (bytes[1] & 255);
+                if (code >= GB2312_FIRST && code <= GB2312_LAST) {
+                    for (int i = PINYIN_BOUNDS.length - 1; i >= 0; i--) {
+                        if (code >= PINYIN_BOUNDS[i]) {
+                            return PINYIN_LETTERS[i];
+                        }
+                    }
+                }
+            }
+        }
+        return '#';
     }
 
     private static boolean isCjk(int codePoint) {

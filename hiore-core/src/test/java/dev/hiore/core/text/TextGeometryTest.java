@@ -143,6 +143,19 @@ class TextGeometryTest {
         assertEquals("短", layout.line(0));
     }
 
+    @Test
+    void initialGroupMapsLatinChinesePinyinAndFallback() {
+        assertEquals('A', TextGeometry.initialGroup("alpha"));
+        assertEquals('Z', TextGeometry.initialGroup("  Zeta Mod"));
+        assertEquals('J', TextGeometry.initialGroup("极序"));
+        assertEquals('J', TextGeometry.initialGroup("即时设计"));
+        assertEquals('H', TextGeometry.initialGroup("红石"));
+        assertEquals('M', TextGeometry.initialGroup("模组"));
+        assertEquals('#', TextGeometry.initialGroup("123"));
+        assertEquals('#', TextGeometry.initialGroup(""));
+        assertEquals('#', TextGeometry.initialGroup(null));
+    }
+
     private static boolean isCjk(int codePoint) {
         return Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN
                 || (codePoint >= 12288 && codePoint <= 12351)

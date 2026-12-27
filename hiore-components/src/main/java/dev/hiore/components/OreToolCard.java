@@ -31,6 +31,7 @@ public final class OreToolCard extends OreInteractive {
     public static final IconKey SVG_CLOSE = IconKey.of("hiore:svg/close");
     public static final IconKey SVG_THEME = IconKey.of("hiore:svg/theme");
     public static final IconKey SVG_SEARCH = IconKey.of("hiore:svg/search");
+    public static final IconKey SVG_ARROW_UP_RIGHT = IconKey.of("hiore:svg/arrow_up_right");
 
     private static final IconKey[] GLYPHS = {
             IconKey.of("hiore:svg/mod_cube"),
@@ -82,6 +83,10 @@ public final class OreToolCard extends OreInteractive {
                         + "<circle cx='11' cy='11' r='6.5' fill='none' stroke='currentColor' stroke-width='2'/>"
                         + "<line x1='16' y1='16' x2='20.5' y2='20.5' stroke='currentColor'"
                         + " stroke-width='2' stroke-linecap='round'/></svg>");
+        IconRegistry.registerSvg(SVG_ARROW_UP_RIGHT,
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
+                        + "<path d='M7 17L17 7M9 7h8v8' fill='none' stroke='currentColor'"
+                        + " stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
 
         IconRegistry.registerSvg(GLYPHS[0],
                 "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
@@ -146,7 +151,8 @@ public final class OreToolCard extends OreInteractive {
     private final IconKey glyph;
     private final Rect2f cardInner = new Rect2f();
     private final Rect2f badgeRect = new Rect2f();
-    private final Rect2f pillRect = new Rect2f();
+    private OreLabel titleLabel;
+    private OreLabel detailLabel;
     private Runnable open;
     private Runnable toggle;
     private boolean pinned;
@@ -173,18 +179,24 @@ public final class OreToolCard extends OreInteractive {
         if (this.cardStyle == CardStyle.TILE) {
             int tileW = SizeToken.HUB_TILE_WIDTH.value();
             int tileH = SizeToken.HUB_TILE_HEIGHT.value();
-            int textW = SizeToken.HUB_TILE_TEXT.value();
-            int starBox = SizeToken.CONTROL_HEIGHT_SM.value() + Space.XXS.value() * 3;
+            int box = SizeToken.HUB_TILE_ICON_BOX.value();
+            int descW = SizeToken.HUB_TILE_TEXT.value();
+            int pad = Space.MD.value();
+            int titleLeft = pad + box + Space.SM.value() + Space.XXS.value();
+            int starBox = SizeToken.CONTROL_HEIGHT_MD.value();
+            int titleW = tileW - titleLeft - starBox - Space.SM.value();
+            boolean launchable = open != null;
             style().width(tileW).height(tileH).flexShrink(0);
-            tileLabel(title, TypeRole.HEADING, 59, textW, tileW, null);
-            tileLabel(detail, TypeRole.CAPTION, 80, textW, tileW,
-                    open != null ? ColorRole.TEXT_PRIMARY : null);
+            titleLabel = tileLabel(title, TypeRole.HEADING, titleLeft, 16, titleW,
+                    launchable ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_SECONDARY);
+            detailLabel = tileLabel(detail, TypeRole.CAPTION, pad, 41, descW,
+                    launchable ? ColorRole.TEXT_SECONDARY : ColorRole.TEXT_MUTED);
             star = new OreIconButton(context, pinned ? SVG_STAR_FILLED : SVG_STAR, SizeToken.ICON_MD,
                     () -> this.toggle.run())
                     .setIconColor(pinned ? ColorRole.TOAST_WARNING_ACCENT : ColorRole.TEXT_MUTED)
                     .setHoverColor(ColorRole.TOAST_WARNING_ACCENT).setHitPadding(Space.XXS);
             star.style().position(LayoutStyle.Position.ABSOLUTE).width(starBox).height(starBox)
-                    .left(tileW - starBox - Space.XS.value()).top(Space.XS.value());
+                    .left(tileW - starBox - Space.XS.value() - Space.XXS.value()).top(Space.MD.value());
             addChild(star);
         } else {
             int width = SizeToken.TOOL_WIDTH.value();
@@ -208,11 +220,12 @@ public final class OreToolCard extends OreInteractive {
         addChild(label);
     }
 
-    private void tileLabel(IText text, TypeRole role, int top, int textW, int tileW, ColorRole colorOverride) {
-        OreLabel label = new OreLabel(context, text, role, LabelOverflow.ELLIPSIS, textW, 1, TextAlign.CENTER)
+    private OreLabel tileLabel(IText text, TypeRole role, int left, int top, int width, ColorRole colorOverride) {
+        OreLabel label = new OreLabel(context, text, role, LabelOverflow.ELLIPSIS, width, 1, TextAlign.START)
                 .setColorOverride(colorOverride);
-        label.style().position(LayoutStyle.Position.ABSOLUTE).left((tileW - textW) / 2).top(top);
+        label.style().position(LayoutStyle.Position.ABSOLUTE).left(left).top(top);
         addChild(label);
+        return label;
     }
 
     public String toolId() {
@@ -241,7 +254,14 @@ public final class OreToolCard extends OreInteractive {
     public void updateActions(Runnable open, Runnable toggle) {
         this.open = open;
         this.toggle = toggle == null ? () -> { } : toggle;
-        setEnabled(open != null);
+        boolean launchable = open != null;
+        setEnabled(launchable);
+        if (titleLabel != null) {
+            titleLabel.setColorOverride(launchable ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_SECONDARY);
+        }
+        if (detailLabel != null) {
+            detailLabel.setColorOverride(launchable ? ColorRole.TEXT_SECONDARY : ColorRole.TEXT_MUTED);
+        }
     }
 
     @Override
@@ -296,69 +316,76 @@ public final class OreToolCard extends OreInteractive {
                             float pixel, FormAppearance form, int fillColor, boolean hot) {
         float box = SizeToken.HUB_TILE_ICON_BOX.value();
         int iconSize = SizeToken.HUB_TILE_ICON.value();
-        float boxX = x + (w - box) * 0.5f;
-        float boxY = y + Space.MD.value() + Space.XXS.value();
+        float boxX = x + Space.MD.value();
+        float boxY = y + Space.SM.value();
+        boolean launchable = isEnabled();
         int accent = color(TINTS[tintVariant]);
-        int borderArgb = hot
-                ? color(form == FormAppearance.ORE ? ColorRole.ACCENT_HIGHLIGHT : ColorRole.ACCENT_HIGHLIGHT)
-                : pinned
-                ? ColorMath.withAlpha(color(ColorRole.TOAST_WARNING_ACCENT), 130)
-                : ColorMath.withAlpha(color(ColorRole.TEXT_PRIMARY), form == FormAppearance.ROUNDED ? 36 : 40);
-        float pillW = Space.XXL.value() + Space.LG.value() + Space.SM.value() + Border.THICK.value();
-        float pillH = SizeToken.BADGE_HEIGHT.value() + pixel;
-        float pillX = x + (w - pillW) * 0.5f;
-        float pillY = y + h - pillH - Space.SM.value() - pixel;
+        int arrowSize = SizeToken.ICON_SM.value() + Space.XXS.value();
+        float arrowX = x + w - arrowSize - Space.SM.value() - Space.XXS.value();
+        float arrowY = y + 42f;
 
         if (form == FormAppearance.ORE) {
-            ctx.submitPixelRect(bounds(), fillColor);
-            outline(ctx, hot ? ColorRole.ACCENT_HIGHLIGHT
-                    : pinned ? ColorRole.TOAST_WARNING_ACCENT : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
-            fill(ctx, ColorRole.BEVEL_LIGHT, x + pixel, y + pixel, w - Border.THICK.value(), pixel);
-            fill(ctx, ColorRole.SURFACE_SUNKEN, boxX, boxY, box, box);
-            outline(ctx, ColorRole.BORDER_OUTER, boxX, boxY, box, box, pixel);
-            if (isEnabled()) {
-                pillRect.set(pillX, pillY, pillW, pillH);
-                ctx.submitPixelRect(pillRect, ColorMath.withAlpha(color(ColorRole.ACCENT_HIGHLIGHT), 160));
-                pillRect.set(pillX + pixel, pillY + pixel, pillW - pixel * 2f, pillH - pixel * 2f);
-                ctx.submitPixelRect(pillRect, ColorMath.withAlpha(color(ColorRole.ACCENT_DEFAULT), 110));
+            if (launchable) {
+                ctx.submitPixelRect(bounds(), fillColor);
+                outline(ctx, hot ? ColorRole.ACCENT_HIGHLIGHT
+                        : pinned ? ColorRole.TOAST_WARNING_ACCENT : ColorRole.ACCENT_DEFAULT, x, y, w, h, pixel);
+                fill(ctx, ColorRole.BEVEL_LIGHT, x + pixel, y + pixel, w - Border.THICK.value(), pixel);
+            } else {
+                fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, w, h);
+                outline(ctx, pinned ? ColorRole.TOAST_WARNING_ACCENT : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
             }
+            fill(ctx, launchable ? ColorRole.SURFACE_SUNKEN : ColorRole.SURFACE_BASE, boxX, boxY, box, box);
+            outline(ctx, ColorRole.BORDER_OUTER, boxX, boxY, box, box, pixel);
         } else if (form == FormAppearance.FLAT) {
-            int bodyArgb = ColorMath.withAlpha(fillColor, hot ? 245 : 226);
+            int bodyArgb = launchable
+                    ? ColorMath.withAlpha(fillColor, hot ? 248 : 238)
+                    : ColorMath.withAlpha(color(ColorRole.SURFACE_SUNKEN), 175);
+            int borderArgb = launchable
+                    ? (hot ? color(ColorRole.ACCENT_HIGHLIGHT)
+                        : pinned ? ColorMath.withAlpha(color(ColorRole.TOAST_WARNING_ACCENT), 150)
+                        : ColorMath.withAlpha(color(ColorRole.ACCENT_HIGHLIGHT), 120))
+                    : (pinned ? ColorMath.withAlpha(color(ColorRole.TOAST_WARNING_ACCENT), 115)
+                        : ColorMath.withAlpha(color(ColorRole.TEXT_PRIMARY), 24));
             ctx.submitPixelRect(bounds(), borderArgb);
             cardInner.set(x + pixel, y + pixel, w - pixel * 2f, h - pixel * 2f);
             ctx.submitPixelRect(cardInner, bodyArgb);
+            int badgeRim = launchable ? ColorMath.withAlpha(accent, 96)
+                    : ColorMath.withAlpha(color(ColorRole.TEXT_MUTED), 36);
+            int badgeFill = launchable ? ColorMath.withAlpha(accent, 44)
+                    : ColorMath.withAlpha(color(ColorRole.TEXT_MUTED), 22);
             badgeRect.set(boxX, boxY, box, box);
-            ctx.submitPixelRect(badgeRect, ColorMath.withAlpha(accent, 96));
+            ctx.submitPixelRect(badgeRect, badgeRim);
             badgeRect.set(boxX + pixel, boxY + pixel, box - pixel * 2f, box - pixel * 2f);
-            ctx.submitPixelRect(badgeRect, ColorMath.withAlpha(accent, 44));
-            if (isEnabled()) {
-                pillRect.set(pillX, pillY, pillW, pillH);
-                ctx.submitPixelRect(pillRect, ColorMath.withAlpha(color(ColorRole.ACCENT_HIGHLIGHT), 120));
-                pillRect.set(pillX + pixel, pillY + pixel, pillW - pixel * 2f, pillH - pixel * 2f);
-                ctx.submitPixelRect(pillRect, ColorMath.withAlpha(color(ColorRole.ACCENT_DEFAULT), 78));
-            }
+            ctx.submitPixelRect(badgeRect, badgeFill);
         } else {
             float r = Math.min(context.theme().radius(Radius.LG) + Border.THICK.value(), Math.min(w, h) * 0.5f);
-            int bodyArgb = ColorMath.withAlpha(fillColor, hot ? 242 : 218);
+            int bodyArgb = launchable
+                    ? ColorMath.withAlpha(fillColor, hot ? 248 : 240)
+                    : ColorMath.withAlpha(color(ColorRole.SURFACE_SUNKEN), 158);
+            int borderArgb = launchable
+                    ? (hot ? color(ColorRole.ACCENT_HIGHLIGHT)
+                        : pinned ? ColorMath.withAlpha(color(ColorRole.TOAST_WARNING_ACCENT), 150)
+                        : ColorMath.withAlpha(color(ColorRole.ACCENT_HIGHLIGHT), 115))
+                    : (pinned ? ColorMath.withAlpha(color(ColorRole.TOAST_WARNING_ACCENT), 115)
+                        : ColorMath.withAlpha(color(ColorRole.TEXT_PRIMARY), 20));
             ctx.submitSdfRect(bounds(), borderArgb, r, 0f);
             cardInner.set(x + pixel, y + pixel, w - pixel * 2f, h - pixel * 2f);
             ctx.submitSdfRect(cardInner, bodyArgb, Math.max(0f, r - pixel), 0f);
-            float br = context.theme().radius(Radius.LG) + Border.THICK.value();
+            float br = context.theme().radius(Radius.MD) + Border.THICK.value();
+            int badgeRim = launchable ? ColorMath.withAlpha(accent, 96)
+                    : ColorMath.withAlpha(color(ColorRole.TEXT_MUTED), 38);
+            int badgeFill = launchable ? ColorMath.withAlpha(accent, 46)
+                    : ColorMath.withAlpha(color(ColorRole.TEXT_MUTED), 20);
             badgeRect.set(boxX, boxY, box, box);
-            ctx.submitSdfRect(badgeRect, ColorMath.withAlpha(accent, 92), br, 0f);
+            ctx.submitSdfRect(badgeRect, badgeRim, br, 0f);
             badgeRect.set(boxX + pixel, boxY + pixel, box - pixel * 2f, box - pixel * 2f);
-            ctx.submitSdfRect(badgeRect, ColorMath.withAlpha(accent, 42), Math.max(0f, br - pixel), 0f);
-            if (isEnabled()) {
-                float pr = pillH * 0.5f;
-                pillRect.set(pillX, pillY, pillW, pillH);
-                ctx.submitSdfRect(pillRect, ColorMath.withAlpha(color(ColorRole.ACCENT_HIGHLIGHT), 120), pr, 0f);
-                pillRect.set(pillX + pixel, pillY + pixel, pillW - pixel * 2f, pillH - pixel * 2f);
-                ctx.submitSdfRect(pillRect, ColorMath.withAlpha(color(ColorRole.ACCENT_DEFAULT), 72),
-                        Math.max(0f, pr - pixel), 0f);
-            }
+            ctx.submitSdfRect(badgeRect, badgeFill, Math.max(0f, br - pixel), 0f);
         }
         icon(ctx, glyph, boxX + (box - iconSize) * 0.5f, boxY + (box - iconSize) * 0.5f,
-                iconSize, TINTS[tintVariant]);
+                iconSize, launchable ? TINTS[tintVariant] : ColorRole.TEXT_MUTED);
+        if (launchable) {
+            icon(ctx, SVG_ARROW_UP_RIGHT, arrowX, arrowY, arrowSize, ColorRole.ACCENT_HIGHLIGHT);
+        }
     }
 
     private void renderRow(IRenderContext ctx, float x, float y, float w, float h,

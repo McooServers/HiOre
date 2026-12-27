@@ -18,17 +18,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OreToolCardTest {
     private final AtomicInteger opened = new AtomicInteger();
-    private final Rect2f viewport = new Rect2f(0, 0, 640, 360);
+    private final Rect2f viewport = new Rect2f(0, 0, 640, 400);
 
     private static final class MutableTool {
         final String id;
         final String name;
+        final String detail;
         boolean favorite;
         final boolean canOpen;
 
-        MutableTool(String id, String name, boolean favorite, boolean canOpen) {
+        MutableTool(String id, String name, String detail, boolean favorite, boolean canOpen) {
             this.id = id;
             this.name = name;
+            this.detail = detail;
             this.favorite = favorite;
             this.canOpen = canOpen;
         }
@@ -36,14 +38,14 @@ class OreToolCardTest {
 
     private ComponentTree hub(List<MutableTool> data) {
         var model = ToolHubScene.create(() -> data.stream()
-                        .map(t -> new ToolHubScene.Tool(t.id, t.name, t.canOpen ? "点击打开" : "已安装",
+                        .map(t -> new ToolHubScene.Tool(t.id, t.name, t.detail,
                                 null, t.favorite, t.canOpen ? opened::incrementAndGet : null,
                                 () -> t.favorite = !t.favorite))
                         .toList(),
                 new ToolHubScene.Labels("Mods", "Search...", "Empty"),
                 OreTokens.SOFT, () -> { }, () -> { });
         assertTrue(model.transparentRoot());
-        assertEquals(16f / 9f, model.width() / model.height(), 0.001f);
+        assertEquals(16f / 10f, model.width() / model.height(), 0.001f);
         var tree = model.instantiate(TestFixtures.context()).tree();
         tree.layout(viewport);
         return tree;
@@ -61,6 +63,31 @@ class OreToolCardTest {
         for (OreWidget child : node.children()) {
             collectCards(child, out);
         }
+    }
+
+    private static void collectHeaders(OreWidget node, List<String> out) {
+        if (node instanceof OreLabel label && !(node.parent() instanceof OreToolCard)
+                && label.lines().size() == 1) {
+            String text = label.lines().get(0);
+            if (text.length() == 1 || text.equals("已收藏")) {
+                out.add(text);
+            }
+        }
+        for (OreWidget child : node.children()) {
+            collectHeaders(child, out);
+        }
+    }
+
+    private static boolean hasDivider(OreWidget node) {
+        if (node instanceof OreDivider) {
+            return true;
+        }
+        for (OreWidget child : node.children()) {
+            if (hasDivider(child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static OreTextField findSearch(OreWidget node) {
@@ -93,28 +120,41 @@ class OreToolCardTest {
     }
 
     @Test
-    void appDrawerHasNoTabsPinsFirstAlphabeticallyAndReusesCards() {
+    void groupsByInitialHidesEmptyLettersSeparatesPinnedWithDividerAndReusesCards() {
         List<MutableTool> data = new ArrayList<>(List.of(
-                new MutableTool("zeta", "Zeta Mod", false, true),
-                new MutableTool("alpha", "Alpha Mod", false, false),
-                new MutableTool("gamma", "Gamma Mod", false, true),
-                new MutableTool("beta", "Beta Mod", false, true)));
+                new MutableTool("zeta", "Zeta Mod", "Zeta desc", false, true),
+                new MutableTool("alpha", "Alpha Mod", "Alpha desc", false, false),
+                new MutableTool("jixu", "极序", "Jixu desc", false, true),
+                new MutableTool("jishi", "即时设计", "Jishi desc", false, false)));
         var tree = hub(data);
+
+        // No favorites yet -> no divider, only A, J, Z letter headers (empty letters hidden!)
+        assertFalse(hasDivider(tree.root()));
+        List<String> headers = new ArrayList<>();
+        collectHeaders(tree.root(), headers);
+        assertEquals(List.of("A", "J", "Z"), headers);
+
         List<OreToolCard> cards = new ArrayList<>();
         collectCards(tree.root(), cards);
-        assertEquals(List.of("alpha", "beta", "gamma", "zeta"),
+        assertEquals(List.of("alpha", "jishi", "jixu", "zeta"),
                 cards.stream().map(OreToolCard::toolId).toList());
 
-        // Pin the last card ("zeta") -> floats to index 0 and reuses the exact same instance
+        // Pin "zeta" in group Z (fits directly on 640x400) -> moves into "已收藏" section
+        // separated by OreDivider, reusing the exact same OreToolCard instance.
         OreToolCard zetaBefore = cards.get(3);
         Rect2f star = findStar(zetaBefore).bounds();
         click(tree, star.x() + star.width() * 0.5f, star.y() + star.height() * 0.5f);
         tree.layout(viewport);
         assertEquals(0, opened.get());
 
+        assertTrue(hasDivider(tree.root()));
+        headers.clear();
+        collectHeaders(tree.root(), headers);
+        assertEquals(List.of("已收藏", "A", "J"), headers);
+
         cards.clear();
         collectCards(tree.root(), cards);
-        assertEquals(List.of("zeta", "alpha", "beta", "gamma"),
+        assertEquals(List.of("zeta", "alpha", "jishi", "jixu"),
                 cards.stream().map(OreToolCard::toolId).toList());
         assertSame(zetaBefore, cards.get(0));
         assertTrue(zetaBefore.isPinned());
@@ -125,25 +165,25 @@ class OreToolCardTest {
         assertEquals(1, opened.get());
         assertTrue(zetaBefore.isPinned());
 
-        // Real-time search filters cards cleanly
+        // Real-time search matches description as well as name/id
         OreTextField search = findSearch(tree.root());
         assertNotNull(search);
         search.setFocused(true);
-        for (char c : "gam".toCharArray()) {
+        for (char c : "jixu".toCharArray()) {
             search.charTyped(c);
         }
         tree.update(0.016f);
         tree.layout(viewport);
         cards.clear();
         collectCards(tree.root(), cards);
-        assertEquals(List.of("gamma"), cards.stream().map(OreToolCard::toolId).toList());
+        assertEquals(List.of("jixu"), cards.stream().map(OreToolCard::toolId).toList());
     }
 
     @Test
-    void rendersVectorSvgIconsForHubAndCards() {
+    void rendersArrowOnlyOnClickableCardsAndSvgIconsEverywhere() {
         List<MutableTool> data = List.of(
-                new MutableTool("alpha", "Alpha Mod", false, true),
-                new MutableTool("beta", "Beta Mod", true, true));
+                new MutableTool("alpha", "Alpha Mod", "Read only", false, false),
+                new MutableTool("beta", "Beta Mod", "Launchable", true, true));
         var tree = hub(data);
         Set<SvgDocument> svgs = new HashSet<>();
         var render = new TestRenderContext() {
@@ -156,38 +196,41 @@ class OreToolCardTest {
             }
         };
         renderAll(tree.root(), render);
-        assertTrue(render.svgCalls >= 5, "Expected SVG calls for logo/close/theme/stars/mod icons");
+        assertTrue(render.svgCalls >= 6);
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_HUB_LOGO)));
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_SEARCH)));
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_STAR)));
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_STAR_FILLED)));
+        assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_ARROW_UP_RIGHT)));
         assertTrue(svgs.contains(IconRegistry.getSvg(OreToolCard.SVG_CLOSE)));
-    }
 
-    @Test
-    void setPinnedUpdatesStateWithoutRecreatingCard() {
-        var card = new OreToolCard(TestFixtures.context(), "alpha-toolkit",
-                new LiteralText("Alpha"), new LiteralText("Detail"), null, false, () -> { }, () -> { },
+        // Non-clickable card must NOT submit launch arrow SVG or carry "可点击打开"/"仅展示" text
+        var readOnlyCard = new OreToolCard(TestFixtures.context(), "ro",
+                new LiteralText("Read Only"), new LiteralText("Desc"), null, false, null, () -> { },
                 OreToolCard.CardStyle.TILE);
-        assertEquals("alpha-toolkit", card.toolId());
-        assertEquals(OreToolCard.CardStyle.TILE, card.cardStyle());
-        assertFalse(card.isPinned());
-        var tree = new ComponentTree(card);
-        tree.layout(new Rect2f(0, 0, 144, 100));
-        var render = new TestRenderContext();
-        card.setPinned(true);
-        assertTrue(card.isPinned());
-        card.renderBackground(render);
-        card.setPinned(false);
-        assertFalse(card.isPinned());
-        card.renderBackground(render);
-        assertTrue(render.rectCount() > 0);
+        readOnlyCard.layoutNode().frame().set(0, 0, 192, 60);
+        readOnlyCard.syncFrames();
+        for (OreWidget child : readOnlyCard.children()) {
+            if (child instanceof OreLabel label && !label.lines().isEmpty()) {
+                assertFalse(label.lines().get(0).contains("可点击打开"));
+                assertFalse(label.lines().get(0).contains("仅展示"));
+            }
+        }
+        Set<SvgDocument> roSvgs = new HashSet<>();
+        readOnlyCard.renderBackground(new TestRenderContext() {
+            @Override
+            public void submitSvg(SvgDocument svg, Rect2f rect, int tintArgb) {
+                roSvgs.add(svg);
+            }
+        });
+        assertFalse(roSvgs.contains(IconRegistry.getSvg(OreToolCard.SVG_ARROW_UP_RIGHT)));
     }
 
     @Test
     void steadyLayoutBudgetAndScroll() {
         List<MutableTool> data = IntStream.range(0, 32)
-                .mapToObj(i -> new MutableTool("tool" + i, "Tool " + i, i == 31, i % 2 == 0))
+                .mapToObj(i -> new MutableTool("tool" + i, ((char) ('A' + (i % 10))) + " Tool " + i,
+                        "Mod description " + i, i == 31, i % 2 == 0))
                 .toList();
         var tree = hub(data);
         assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.WHEEL, 320, 200, -5, 0, (char) 0)));
@@ -199,7 +242,7 @@ class OreToolCardTest {
             tree.layout(viewport);
         }
         long mean = (System.nanoTime() - start) / 1000;
-        System.out.println("32 tile cards steady layout ns " + mean);
+        System.out.println("32 horizontal cards steady layout ns " + mean);
         assertTrue(mean < 200000);
     }
 }
