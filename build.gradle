@@ -117,7 +117,8 @@ tasks.register('verifyDocs') {
             }
             def rel = root.toPath().relativize(file.toPath()).toString().replace('\\', '/')
             if (rel.startsWith('build/') || rel.startsWith('.gradle/') || rel.startsWith('run/')
-                    || rel.startsWith('.arts/') || rel.startsWith('.codeartsdoer/')) {
+                    || rel.startsWith('.arts/') || rel.startsWith('.codeartsdoer/')
+                    || rel == 'GEMINI.md') {
                 return
             }
             if (!rel.contains('/') && allowed.contains(rel)) {

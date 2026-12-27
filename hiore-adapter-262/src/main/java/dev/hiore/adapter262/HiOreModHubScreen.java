@@ -11,8 +11,8 @@ import net.minecraft.network.chat.Component;
 
 /** Zero-tab app-drawer aggregate page for discovered HiOre mods with crisp SVG icons. */
 public final class HiOreModHubScreen extends Screen {
-    private static final OreTheme[] THEMES = { OreTokens.SOFT, OreTokens.MODERN, OreTokens.DARK };
-    private static final String[] THEME_NAMES = { "soft", "modern", "ore" };
+    private static final OreTheme[] THEMES = { OreTokens.DARK, OreTokens.MODERN, OreTokens.SOFT };
+    private static final String[] THEME_NAMES = { "ore", "modern", "soft" };
     private static final float ULTRAWIDE_ASPECT = 2.05f;
 
     private final Screen parent;
@@ -32,9 +32,9 @@ public final class HiOreModHubScreen extends Screen {
         String prop = System.getProperty("hiore.hubTheme");
         String selected = (prop != null && !prop.isBlank()) ? prop : HiOreModCatalog.hubThemeName();
         return switch (selected.trim().toLowerCase(java.util.Locale.ROOT)) {
-            case "soft" -> 0;
             case "modern" -> 1;
-            default -> 2;
+            case "soft" -> 2;
+            default -> 0;
         };
     }
 
