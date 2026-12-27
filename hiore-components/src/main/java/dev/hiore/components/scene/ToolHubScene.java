@@ -153,10 +153,11 @@ public final class ToolHubScene {
         root.addChild(searchRow);
 
         // Open frameless scrollable directory (4*164 + 3*8 = 680 inside 696 -> 8px left/right)
-        int padXxs = Space.XXS.value();
+        int padXs = Space.XS.value();
         int padSm = Space.SM.value();
-        OreLayoutGroup grid = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.XXS);
-        grid.style().padding(new Insets(padXxs, padSm, padXxs, padSm));
+        int rowGap = Space.XS.value() + Space.XXS.value();
+        OreLayoutGroup grid = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN);
+        grid.style().gap(rowGap).padding(new Insets(padXs, padSm, padXs, padSm));
         OreScrollPane scroll = new OreScrollPane(ctx, grid, ScrollBarPolicy.AUTO)
                 .setBackgroundVisible(false);
         scroll.style().height(0f).flexGrow(1f);
@@ -226,7 +227,7 @@ public final class ToolHubScene {
 
         if (!pinned.isEmpty() && !unpinned.isEmpty()) {
             OreLayoutGroup sep = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN);
-            sep.style().padding(new Insets(Space.XXS.value(), 0f, Space.XXS.value(), 0f)).flexGrow(0f);
+            sep.style().padding(new Insets(Space.XS.value(), 0f, Space.XS.value(), 0f)).flexGrow(0f);
             sep.addChild(new OreDivider(ctx, Orientation.HORIZONTAL));
             grid.addChild(sep);
         }
@@ -237,18 +238,21 @@ public final class ToolHubScene {
                 char initial = TextGeometry.initialGroup(tool.name());
                 groups.computeIfAbsent(initial, ignored -> new ArrayList<>()).add(tool);
             }
+            int groupIdx = 0;
             for (Map.Entry<Character, List<Tool>> entry : groups.entrySet()) {
                 List<Tool> group = entry.getValue();
                 group.sort(BY_NAME);
+                int topPad = groupIdx == 0 ? 0 : Space.XS.value();
                 OreLayoutGroup letterRow = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW);
-                letterRow.style().height(SizeToken.BADGE_HEIGHT.value())
+                letterRow.style().height(SizeToken.BADGE_HEIGHT.value() + topPad)
                         .alignItems(LayoutStyle.Align.CENTER)
-                        .padding(new Insets(0f, 0f, 0f, Space.XXS.value()));
+                        .padding(new Insets(topPad, 0f, 0f, Space.XXS.value()));
                 letterRow.addChild(new OreLabel(ctx, new LiteralText(String.valueOf(entry.getKey())),
                         TypeRole.HEADING, LabelOverflow.CLIP, Space.XL.value(), 1, TextAlign.START)
                         .setColorOverride(ColorRole.TEXT_PRIMARY));
                 grid.addChild(letterRow);
                 appendRows(ctx, grid, group, cache, refresh);
+                groupIdx++;
             }
         }
         grid.markDirty();
