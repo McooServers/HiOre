@@ -200,4 +200,29 @@ public final class PageLayout {
         return WizardPage.create(context, spec);
     }
 
+    /** Official DashboardPage factory (B3-c, KPI metric cards and scrollable sections). */
+    public static DashboardPage dashboard(ComponentContext context, DashboardSpec spec) {
+        return DashboardPage.create(context, spec);
+    }
+
+    /** Official InventoryPage factory (B3-c, machine panel + container/player item grids). */
+    public static InventoryPage inventory(ComponentContext context, InventorySpec spec) {
+        return InventoryPage.create(context, spec);
+    }
+
+    /** Official ModelEditorPage factory (B3-c, 3D model preview + scrollable inspector). */
+    public static ModelEditorPage modelEditor(ComponentContext context, ModelEditorSpec spec) {
+        return ModelEditorPage.create(context, spec);
+    }
+
+    /** Official HudLayout factory (B3-c, corner/edge anchored HUD without opaque background). */
+    public static HudLayout hud(ComponentContext context, HudSpec spec) {
+        return HudLayout.create(context, spec);
+    }
+
+    /** Official DocumentPage factory (B3-c, TOC sidebar and scrollable wrapped document pane). */
+    public static DocumentPage document(ComponentContext context, DocumentSpec spec) {
+        return DocumentPage.create(context, spec);
+    }
+
 }

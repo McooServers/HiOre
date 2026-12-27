@@ -7,6 +7,7 @@ import org.joml.Matrix3x2f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -102,5 +103,18 @@ class Fabric26RenderContextClipTest {
         stack.pushClip(host, new Matrix3x2f(), new Rect2f(0, 0, SCENE_W, SCENE_H));
         assertEquals(new ScreenRectangle(0, 0, (int) VIEW_W, (int) VIEW_H), host.peek());
         stack.end(host);
+    }
+
+    @Test
+    void sdfRectStateClipsBoundsAgainstScissorAndDropsEmptyOrDisjoint() {
+        Matrix3x2f identity = new Matrix3x2f();
+        assertNull(new SdfRectState(null, identity, 10f, 10f, 50f, 50f, -1, 4, 0,
+                ScreenRectangle.empty()).bounds());
+        assertNull(new SdfRectState(null, identity, 10f, 10f, 50f, 50f, -1, 4, 0,
+                new ScreenRectangle(100, 100, 40, 40)).bounds());
+        assertEquals(new ScreenRectangle(20, 20, 30, 30),
+                new SdfRectState(null, identity, 10f, 10f, 50f, 50f, -1, 4, 0,
+                        new ScreenRectangle(20, 20, 100, 100)).bounds());
+        assertNull(new SdfRectState(null, identity, 10f, 10f, 10f, 10f, -1, 4, 0, null).bounds());
     }
 }

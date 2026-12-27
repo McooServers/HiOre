@@ -32,8 +32,16 @@ final class SdfRectState implements GuiElementRenderState {
         this.color = color;
         this.radius = radius;
         this.border = border;
-        this.bounds = new ScreenRectangle(Math.round(x0), Math.round(y0),
+        ScreenRectangle raw = new ScreenRectangle(Math.round(x0), Math.round(y0),
                 Math.round(x1 - x0), Math.round(y1 - y0)).transformMaxBounds(pose);
+        if (scissor == null) {
+            this.bounds = raw.width() > 0 && raw.height() > 0 ? raw : null;
+        } else if (scissor.width() <= 0 || scissor.height() <= 0) {
+            this.bounds = null;
+        } else {
+            ScreenRectangle clipped = raw.intersection(scissor);
+            this.bounds = (clipped != null && clipped.width() > 0 && clipped.height() > 0) ? clipped : null;
+        }
         this.scissor = scissor;
     }
 

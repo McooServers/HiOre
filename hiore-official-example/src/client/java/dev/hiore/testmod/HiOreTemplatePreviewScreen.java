@@ -3,6 +3,7 @@ package dev.hiore.testmod;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.AccordionMode;
+import dev.hiore.components.BadgeSeverity;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ControlSize;
 import dev.hiore.components.InputValidation;
@@ -10,6 +11,7 @@ import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreAccordion;
 import dev.hiore.components.OreButton;
+import dev.hiore.components.OreFluidSlot;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreProgressBar;
 import dev.hiore.components.OreSlider;
@@ -24,15 +26,41 @@ import dev.hiore.components.SurfaceVariant;
 import dev.hiore.components.ToastSeverity;
 import dev.hiore.components.layout.BrowserPage;
 import dev.hiore.components.layout.BrowserSpec;
+import dev.hiore.components.layout.CollectionPage;
+import dev.hiore.components.layout.CollectionSpec;
+import dev.hiore.components.layout.DashboardPage;
+import dev.hiore.components.layout.DashboardSpec;
 import dev.hiore.components.layout.DialogPage;
 import dev.hiore.components.layout.DialogSize;
 import dev.hiore.components.layout.DialogSpec;
+import dev.hiore.components.layout.DocSection;
+import dev.hiore.components.layout.DocumentPage;
+import dev.hiore.components.layout.DocumentSpec;
+import dev.hiore.components.layout.HudAnchor;
+import dev.hiore.components.layout.HudEntry;
+import dev.hiore.components.layout.HudLayout;
+import dev.hiore.components.layout.HudSpec;
+import dev.hiore.components.layout.InventoryPage;
+import dev.hiore.components.layout.InventorySpec;
+import dev.hiore.components.layout.MasterDetailItem;
+import dev.hiore.components.layout.MasterDetailPage;
+import dev.hiore.components.layout.MasterDetailSpec;
+import dev.hiore.components.layout.MetricCard;
+import dev.hiore.components.layout.ModelEditorPage;
+import dev.hiore.components.layout.ModelEditorSpec;
 import dev.hiore.components.layout.OreLayoutGroup;
 import dev.hiore.components.layout.PageLayout;
+import dev.hiore.components.layout.Section;
 import dev.hiore.components.layout.SettingsGroup;
 import dev.hiore.components.layout.SettingsPage;
 import dev.hiore.components.layout.SettingsRow;
 import dev.hiore.components.layout.SettingsSpec;
+import dev.hiore.components.layout.SidebarPage;
+import dev.hiore.components.layout.SidebarPageSpec;
+import dev.hiore.components.layout.SidebarSection;
+import dev.hiore.components.layout.WizardPage;
+import dev.hiore.components.layout.WizardSpec;
+import dev.hiore.components.layout.WizardStep;
 import dev.hiore.components.scene.SceneModel;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
@@ -47,6 +75,7 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -60,6 +89,19 @@ public final class HiOreTemplatePreviewScreen extends Screen {
         "dialog-ore", "dialog-modern", "dialog-soft",
         "aux-ore", "aux-modern", "aux-soft"
     };
+    private static final String[] B3_SLIDE_NAMES = {
+        "sidebar-ore", "sidebar-modern", "sidebar-soft",
+        "collection-ore", "collection-modern", "collection-soft",
+        "master-ore", "master-modern", "master-soft",
+        "wizard-ore", "wizard-modern", "wizard-soft",
+        "dashboard-ore", "dashboard-modern", "dashboard-soft",
+        "inventory-ore", "inventory-modern", "inventory-soft",
+        "modeleditor-ore", "modeleditor-modern", "modeleditor-soft",
+        "hud-ore", "hud-modern", "hud-soft",
+        "document-ore", "document-modern", "document-soft"
+    };
+    private static final boolean B3_BATCH = "b3".equalsIgnoreCase(System.getProperty("hiore.templateBatch", ""));
+    private static final String[] ACTIVE_SLIDES = B3_BATCH ? B3_SLIDE_NAMES : SLIDE_NAMES;
     private static final OreTheme[] THEMES = { OreTokens.DARK, OreTokens.MODERN, OreTokens.SOFT };
 
     private final String prefix;
@@ -87,20 +129,54 @@ public final class HiOreTemplatePreviewScreen extends Screen {
         }
         int kind = index / 3;
         OreTheme theme = THEMES[index % 3];
-        SceneModel model = switch (kind) {
-            case 0 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
-                    Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildSettings))
-                    .withFit(FitPolicy.CONTAIN, Space.SM);
-            case 1 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
-                    Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildBrowser))
-                    .withFit(FitPolicy.CONTAIN, Space.SM);
-            case 2 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
-                    Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildDialog))
-                    .withFit(FitPolicy.CONTAIN, Space.SM);
-            default -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
-                    Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildAux))
-                    .withFit(FitPolicy.CONTAIN, Space.SM);
-        };
+        SceneModel model;
+        if (B3_BATCH) {
+            model = switch (kind) {
+                case 0 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildSidebar))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 1 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildCollection))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 2 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildMasterDetail))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 3 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildWizard))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 4 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildDashboard))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 5 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildInventory))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 6 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildModelEditor))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 7 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildHud))
+                        .withFit(FitPolicy.CONTAIN, Space.SM)
+                        .withTransparentRoot();
+                default -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildDocument))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+            };
+        } else {
+            model = switch (kind) {
+                case 0 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildSettings))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 1 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildBrowser))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                case 2 -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildDialog))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+                default -> new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT, theme,
+                        Space.NONE, Space.NONE, List.of(HiOreTemplatePreviewScreen::buildAux))
+                        .withFit(FitPolicy.CONTAIN, Space.SM);
+            };
+        }
         host = HiOreHost.mount(this, model, theme);
         waitTicks = 0;
     }
@@ -227,6 +303,150 @@ public final class HiOreTemplatePreviewScreen extends Screen {
         return root;
     }
 
+    private static OreWidget buildSidebar(ComponentContext ctx) {
+        SidebarPage page = PageLayout.sidebarPage(ctx, new SidebarPageSpec(
+                new LiteralText("侧栏导航模板"),
+                new LiteralText("SidebarPage · 三主题与窄屏滚动核验"),
+                List.of(
+                        SidebarSection.of("general", "常规设置", () -> demoCardWide(ctx, "常规选项", "左侧选中项自动高亮为 PRIMARY 按钮。")),
+                        SidebarSection.of("graphics", "画面渲染", () -> demoCardWide(ctx, "渲染选项", "可随时切换主题而不丢失布局。")),
+                        SidebarSection.of("audio", "音效提示", () -> demoCardWide(ctx, "音频选项", "支持超长内容自动滚动。"))),
+                List.of(new OreButton(ctx, ButtonVariant.SECONDARY, ControlSize.MD, new LiteralText("返回"), () -> { })),
+                null));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreWidget buildCollection(ComponentContext ctx) {
+        CollectionPage page = PageLayout.collection(ctx, new CollectionSpec(
+                new LiteralText("卡片集合模板"),
+                new LiteralText("CollectionPage · 三列等宽卡片网格"),
+                3,
+                List.of(
+                        demoCard(ctx, "红石工程", "自动化农场与分拣装置"),
+                        demoCard(ctx, "炼金合成", "流体储罐与药水酿造"),
+                        demoCard(ctx, "装备附魔", "自定义属性预览面板"),
+                        demoCard(ctx, "世界探索", "超长描述自动换行并保持卡片高度协调")),
+                List.of(),
+                new LiteralText("共 4 项 · 支持 1-4 列"),
+                null));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreWidget buildMasterDetail(ComponentContext ctx) {
+        MasterDetailPage page = PageLayout.masterDetail(ctx, MasterDetailSpec.of("主从详情模板", List.of(
+                MasterDetailItem.of("c1", "第一章 · 入门", "了解 HiOre 2.0 基础概念",
+                        () -> demoCard(ctx, "快速上手", "使用 Java API 或 Vue 3 SFC 均可构建原生界面。")),
+                MasterDetailItem.of("c2", "第二章 · 主题", "Ore / Modern / Soft",
+                        () -> demoCard(ctx, "设计系统", "零硬编码颜色与尺寸，全部基于 Token。")))));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreWidget buildWizard(ComponentContext ctx) {
+        WizardPage page = PageLayout.wizard(ctx, WizardSpec.of("创建项目向导", List.of(
+                WizardStep.of("步骤一 · 基础信息", "填写项目名称与目标平台", () -> {
+                    OreTextField name = new OreTextField(ctx, InputValidation.TEXT, 32);
+                    name.setText("示例模组");
+                    name.style().width(SizeToken.MODAL_W_SM.value());
+                    return name;
+                }),
+                WizardStep.of("步骤二 · 确认提交", "检查参数并完成创建", () -> demoCard(ctx, "就绪", "点击完成即可生成。"))),
+                () -> { }, () -> { }));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreWidget buildDashboard(ComponentContext ctx) {
+        DashboardPage page = PageLayout.dashboard(ctx, new DashboardSpec(
+                new LiteralText("运行状态仪表盘"),
+                new LiteralText("DashboardPage · KPI 指标卡与分区"),
+                List.of(
+                        MetricCard.of("TPS", "20.0", "稳定", BadgeSeverity.SUCCESS),
+                        MetricCard.of("内存", "42%", "正常", BadgeSeverity.INFO),
+                        MetricCard.of("区块", "1,284", "已加载")),
+                List.of(Section.of("近期事件", demoCard(ctx, "系统就绪", "所有模块运行正常，无异常告警。"))),
+                List.of(),
+                new LiteralText("已连接本地客户端"),
+                null));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreWidget buildInventory(ComponentContext ctx) {
+        OreLayoutGroup machine = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.SM);
+        machine.style().alignItems(LayoutStyle.Align.CENTER);
+        OreFluidSlot tank = new OreFluidSlot(ctx);
+        tank.setLevel(0.7f);
+        OreProgressBar arrow = new OreProgressBar(ctx, ProgressStyle.CONTINUOUS);
+        arrow.setValue(0.6f);
+        arrow.style().width(SizeToken.TAB_WIDTH_SM.value());
+        machine.addChild(tank);
+        machine.addChild(arrow);
+        InventoryPage page = PageLayout.inventory(ctx, new InventorySpec(
+                new LiteralText("机器容器模板"),
+                new LiteralText("InventoryPage · 机器槽位与背包网格"),
+                machine,
+                5, Collections.nCopies(5, null),
+                9, Collections.nCopies(27, null),
+                List.of(),
+                new LiteralText("槽位使用离线空句柄预览")));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreWidget buildModelEditor(ComponentContext ctx) {
+        ModelEditorPage page = PageLayout.modelEditor(ctx, ModelEditorSpec.of(
+                "3D 模型编辑器", null, List.of(
+                        new OreLabel(ctx, new LiteralText("显示阴影"), TypeRole.LABEL, LabelOverflow.ELLIPSIS,
+                                SizeToken.MODAL_W_SM.value() - Space.LG.value()),
+                        new OreToggle(ctx),
+                        new OreLabel(ctx, new LiteralText("缩放倍率"), TypeRole.LABEL, LabelOverflow.ELLIPSIS,
+                                SizeToken.MODAL_W_SM.value() - Space.LG.value()),
+                        new OreSlider(ctx, SliderMode.CONTINUOUS))));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreWidget buildHud(ComponentContext ctx) {
+        HudLayout hud = PageLayout.hud(ctx, HudSpec.of(List.of(
+                HudEntry.of(HudAnchor.TOP_LEFT, demoCard(ctx, "左上 HUD", "FPS 120 · Ping 12ms")),
+                HudEntry.of(HudAnchor.TOP_RIGHT, demoCard(ctx, "右上 HUD", "主世界 · 12:30")),
+                HudEntry.of(HudAnchor.BOTTOM_CENTER, demoCard(ctx, "底部中心", "生命 20 / 20 · 饱食 20 / 20")))));
+        hud.root().style().flexGrow(1f);
+        return hud.root();
+    }
+
+    private static OreWidget buildDocument(ComponentContext ctx) {
+        DocumentPage page = PageLayout.document(ctx, DocumentSpec.of("帮助文档模板", List.of(
+                DocSection.of("intro", "快速开始", List.of(
+                        "HiOre 2.0 提供 Java SceneBuilder 与构建期 AOT Vue 3 SFC 双入口，底层共用一套布局与渲染引擎。")),
+                DocSection.of("theme", "主题切换", List.of(
+                        "内置 Ore、Modern 与 Soft 三套主题，支持运行中零状态丢失热切换与自动对比度保障。")))));
+        page.root().style().flexGrow(1f);
+        return page.root();
+    }
+
+    private static OreSurface demoCard(ComponentContext ctx, String title, String body) {
+        return demoCard(ctx, title, body, SizeToken.TAB_WIDTH_MD.value());
+    }
+
+    private static OreSurface demoCardWide(ComponentContext ctx, String title, String body) {
+        return demoCard(ctx, title, body, SizeToken.MODAL_W_MD.value());
+    }
+
+    private static OreSurface demoCard(ComponentContext ctx, String title, String body, int maxLabelWidth) {
+        OreSurface card = new OreSurface(ctx, SurfaceVariant.CARD);
+        card.style().direction(LayoutStyle.Direction.COLUMN).gap(Space.XXS.value())
+                .padding(new Insets(Space.SM.value(), Space.MD.value(), Space.SM.value(), Space.MD.value()));
+        card.addChild(new OreLabel(ctx, new LiteralText(title), TypeRole.HEADING, LabelOverflow.ELLIPSIS,
+                maxLabelWidth));
+        card.addChild(new OreLabel(ctx, new LiteralText(body), TypeRole.BODY, LabelOverflow.WRAP,
+                maxLabelWidth));
+        return card;
+    }
+
     public void tickPreview(Minecraft client) {
         if (shotInFlight || host == null) {
             return;
@@ -236,13 +456,13 @@ public final class HiOreTemplatePreviewScreen extends Screen {
             return;
         }
         shotInFlight = true;
-        String name = prefix + "-" + SLIDE_NAMES[slideIndex];
+        String name = prefix + "-" + ACTIVE_SLIDES[slideIndex];
         Screenshot.grab(client.gameDirectory, name, client.gameRenderer.mainRenderTarget(), 1, msg -> {
             System.out.println("[Templates] shot=" + name);
             client.execute(() -> {
                 slideIndex++;
-                if (slideIndex >= SLIDE_NAMES.length) {
-                    System.out.println("[Templates] completed " + SLIDE_NAMES.length + " shots");
+                if (slideIndex >= ACTIVE_SLIDES.length) {
+                    System.out.println("[Templates] completed " + ACTIVE_SLIDES.length + " shots");
                     client.stop();
                 } else {
                     mountSlide(slideIndex);

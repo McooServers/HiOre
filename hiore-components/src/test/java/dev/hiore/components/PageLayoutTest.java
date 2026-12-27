@@ -255,6 +255,7 @@ class PageLayoutTest {
                     tree.update(0.016f);
                     tree.layout(vp);
                     assertTrue(root.bounds().width() > 0f && root.bounds().height() > 0f);
+                    assertScrollPanesPositive(root);
                     assertTrue(tree.failures().isEmpty());
                 }
             }
@@ -300,6 +301,121 @@ class PageLayoutTest {
             double avgMs = (System.nanoTime() - start) / 1e6 / 500.0;
             System.out.printf(java.util.Locale.ROOT, "b3b.steadyAvgMs=%.5f%n", avgMs);
             assertTrue(avgMs < 0.2, "B3-b template steady layout exceeded 0.2ms budget: " + avgMs);
+        }
+    }
+
+    @Test
+    void batchTwoTemplatesSupportMinimalLongEmptyNarrowThreeThemesAndBudget() {
+        ComponentContext ctx = TestFixtures.context();
+        List<Rect2f> viewports = List.of(new Rect2f(0f, 0f, 320f, 240f), new Rect2f(0f, 0f, 720f, 450f));
+        List<dev.hiore.theme.OreTheme> themes = List.of(OreTokens.DARK, OreTokens.MODERN, OreTokens.SOFT);
+
+        dev.hiore.components.layout.DashboardPage dashboard = PageLayout.dashboard(ctx,
+                new dev.hiore.components.layout.DashboardSpec(
+                        TestFixtures.text("运行仪表盘"),
+                        TestFixtures.text("实时状态总览"),
+                        List.of(
+                                dev.hiore.components.layout.MetricCard.of("TPS", "20.0", "稳定", BadgeSeverity.SUCCESS),
+                                dev.hiore.components.layout.MetricCard.of("能量", "84%", "剩余充足")),
+                        List.of(Section.of("事件", label(ctx, "无异常告警"))),
+                        List.of(),
+                        TestFixtures.text("已连接"),
+                        null));
+        dev.hiore.components.layout.DashboardPage emptyDashboard = PageLayout.dashboard(ctx,
+                dev.hiore.components.layout.DashboardSpec.of("空仪表盘", List.of(), List.of()));
+
+        dev.hiore.components.layout.InventoryPage inventory = PageLayout.inventory(ctx,
+                new dev.hiore.components.layout.InventorySpec(
+                        TestFixtures.text("机器容器"),
+                        TestFixtures.text("熔炉槽位与玩家背包"),
+                        new OreFluidSlot(ctx),
+                        3, java.util.Collections.nCopies(3, null),
+                        9, java.util.Collections.nCopies(27, null),
+                        List.of(),
+                        TestFixtures.text("拖拽或点击槽位")));
+
+        dev.hiore.components.layout.ModelEditorPage modelEditor = PageLayout.modelEditor(ctx,
+                dev.hiore.components.layout.ModelEditorSpec.of("模型编辑", null, List.of(
+                        label(ctx, "缩放 1.0"),
+                        new OreToggle(ctx))));
+        dev.hiore.components.layout.ModelEditorPage emptyModelEditor = PageLayout.modelEditor(ctx,
+                dev.hiore.components.layout.ModelEditorSpec.of("空编辑", null, List.of()));
+
+        dev.hiore.components.layout.HudLayout hud = PageLayout.hud(ctx,
+                dev.hiore.components.layout.HudSpec.of(List.of(
+                        dev.hiore.components.layout.HudEntry.of(
+                                dev.hiore.components.layout.HudAnchor.TOP_LEFT, label(ctx, "FPS 120")),
+                        dev.hiore.components.layout.HudEntry.of(
+                                dev.hiore.components.layout.HudAnchor.TOP_RIGHT, label(ctx, "12:30")),
+                        dev.hiore.components.layout.HudEntry.of(
+                                dev.hiore.components.layout.HudAnchor.BOTTOM_CENTER, label(ctx, "生命 20/20")))));
+
+        dev.hiore.components.layout.DocumentPage doc = PageLayout.document(ctx,
+                dev.hiore.components.layout.DocumentSpec.of("使用手册", List.of(
+                        dev.hiore.components.layout.DocSection.of("intro", "快速开始",
+                                List.of("第一段说明文字，用于验证自动换行与中文排版基线。")),
+                        dev.hiore.components.layout.DocSection.of("advanced", "进阶技巧超长章节标题",
+                                List.of("第二段内容较长，用于检查目录跳转与滚动条行为。")))));
+        dev.hiore.components.layout.DocumentPage emptyDoc = PageLayout.document(ctx,
+                dev.hiore.components.layout.DocumentSpec.of("空手册", List.of()));
+
+        List<OreWidget> roots = List.of(
+                dashboard.root(), emptyDashboard.root(),
+                inventory.root(),
+                modelEditor.root(), emptyModelEditor.root(),
+                hud.root(),
+                doc.root(), emptyDoc.root());
+
+        for (dev.hiore.theme.OreTheme theme : themes) {
+            ctx.setTheme(theme);
+            for (Rect2f vp : viewports) {
+                for (OreWidget root : roots) {
+                    ComponentTree tree = new ComponentTree(root);
+                    tree.layout(vp);
+                    tree.update(0.016f);
+                    tree.layout(vp);
+                    assertTrue(root.bounds().width() > 0f && root.bounds().height() > 0f);
+                    assertScrollPanesPositive(root);
+                    assertTrue(tree.failures().isEmpty());
+                }
+            }
+        }
+
+        // Verify HudLayout uses pure layout node (no opaque PANEL background)
+        assertInstanceOf(dev.hiore.components.layout.OreLayoutGroup.class, hud.root());
+        // Verify ModelEditorPage preview interactions
+        modelEditor.preview().setZoom(1.4f);
+        assertEquals(1.4f, modelEditor.preview().zoom(), 0.01f);
+        // Verify DocumentPage TOC jump API does not throw
+        doc.scrollToSection(1);
+        assertEquals(3, inventory.containerGrid().columns());
+        assertEquals(9, inventory.playerGrid().columns());
+
+        // Steady-state layout budget (< 0.2ms)
+        Rect2f budgetViewport = new Rect2f(0f, 0f, 720f, 450f);
+        for (OreWidget root : List.of(dashboard.root(), inventory.root(), modelEditor.root(), hud.root(), doc.root())) {
+            ComponentTree tree = new ComponentTree(root);
+            tree.layout(budgetViewport);
+            for (int i = 0; i < 100; i++) {
+                tree.layout(budgetViewport);
+            }
+            long start = System.nanoTime();
+            for (int i = 0; i < 500; i++) {
+                tree.layout(budgetViewport);
+            }
+            double avgMs = (System.nanoTime() - start) / 1e6 / 500.0;
+            System.out.printf(java.util.Locale.ROOT, "b3c.steadyAvgMs=%.5f%n", avgMs);
+            assertTrue(avgMs < 0.2, "B3-c template steady layout exceeded 0.2ms budget: " + avgMs);
+        }
+    }
+
+    private static void assertScrollPanesPositive(OreWidget node) {
+        if (node instanceof dev.hiore.components.OreScrollPane pane) {
+            assertTrue(pane.bounds().width() > 0f && pane.bounds().height() > 0f,
+                    "OreScrollPane collapsed to " + pane.bounds().width() + "x" + pane.bounds().height());
+        }
+        for (OreWidget child : node.children()) {
+            assertScrollPanesPositive(child);
         }
     }
 

@@ -9,6 +9,7 @@ import dev.hiore.components.OreSurface;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.SurfaceVariant;
 import dev.hiore.components.IWidgetFactory;
+import dev.hiore.components.layout.OreLayoutGroup;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.OreTheme;
@@ -36,6 +37,7 @@ public final class SceneModel {
     private final float maxFitScale;
     private final float fitMargin;
     private final int preferredGuiScale;
+    private final boolean transparentRoot;
 
     /**
      * Builds a scene directly without {@link SceneBuilder}, for advanced composition where the
@@ -46,26 +48,47 @@ public final class SceneModel {
     public SceneModel(SizeToken width, SizeToken height, OreTheme theme, Space padding, Space gap,
                       List<IWidgetFactory<? extends OreWidget>> entries) {
         this(width.value(), height.value(), theme, padding, gap, entries,
-                FitPolicy.NONE, 0.25f, 1f, 8f, 0);
+                FitPolicy.NONE, 0.25f, 1f, 8f, 0, false);
     }
 
     public SceneModel withFit(FitPolicy policy, Space margin) {
         FitPolicy nextPolicy = policy == null ? FitPolicy.NONE : policy;
         float nextMargin = margin == null ? fitMargin : theme.space(margin);
         return new SceneModel(width, height, theme, padding, gap, entries,
-                nextPolicy, 0.1f, 16f, nextMargin, preferredGuiScale);
+                nextPolicy, 0.1f, 16f, nextMargin, preferredGuiScale, transparentRoot);
+    }
+
+    /**
+     * Returns a copy that uses a transparent layout group root instead of an opaque
+     * {@link SurfaceVariant#PANEL} (used by HUD overlays and {@link dev.hiore.components.layout.HudLayout}).
+     */
+    public SceneModel withTransparentRoot() {
+        return transparentRoot ? this : new SceneModel(width, height, theme, padding, gap, entries,
+                fitPolicy, minFitScale, maxFitScale, fitMargin, preferredGuiScale, true);
+    }
+
+    public boolean transparentRoot() {
+        return transparentRoot;
     }
 
     // Float-dimension constructor stays package-private: ArchUnit forbids public constructors with
     // bare float dimensions (P26-6/铁律二). Wide scenes use SizeToken.SCENE_WIDE / SCENE_EXTRA_WIDE.
     SceneModel(float width, float height, OreTheme theme, Space padding, Space gap,
                List<IWidgetFactory<? extends OreWidget>> entries) {
-        this(width, height, theme, padding, gap, entries, FitPolicy.NONE, 0.25f, 1f, 8f, 0);
+        this(width, height, theme, padding, gap, entries, FitPolicy.NONE, 0.25f, 1f, 8f, 0, false);
     }
 
     SceneModel(float width, float height, OreTheme theme, Space padding, Space gap,
                List<IWidgetFactory<? extends OreWidget>> entries, FitPolicy fitPolicy,
                float minFitScale, float maxFitScale, float fitMargin, int preferredGuiScale) {
+        this(width, height, theme, padding, gap, entries, fitPolicy,
+                minFitScale, maxFitScale, fitMargin, preferredGuiScale, false);
+    }
+
+    SceneModel(float width, float height, OreTheme theme, Space padding, Space gap,
+               List<IWidgetFactory<? extends OreWidget>> entries, FitPolicy fitPolicy,
+               float minFitScale, float maxFitScale, float fitMargin, int preferredGuiScale,
+               boolean transparentRoot) {
         this.width = width;
         this.height = height;
         this.theme = Objects.requireNonNull(theme, "theme");
@@ -77,6 +100,7 @@ public final class SceneModel {
         this.maxFitScale = maxFitScale;
         this.fitMargin = fitMargin;
         this.preferredGuiScale = preferredGuiScale;
+        this.transparentRoot = transparentRoot;
     }
 
     public float width() {
@@ -128,7 +152,9 @@ public final class SceneModel {
     }
 
     public SceneInstance instantiate(ComponentContext context) {
-        OreSurface root = new OreSurface(context, SurfaceVariant.PANEL);
+        OreWidget root = transparentRoot
+                ? new OreLayoutGroup(context, LayoutStyle.Direction.COLUMN)
+                : new OreSurface(context, SurfaceVariant.PANEL);
         int p = padding.value();
         root.style().direction(LayoutStyle.Direction.COLUMN)
                 .width(width).height(height)

@@ -80,7 +80,7 @@ public final class WizardPage {
         header.addChild(titleRow);
 
         OreProgressBar progressBar = new OreProgressBar(context, ProgressStyle.SEGMENTED);
-        progressBar.style().height(Space.SM.value()).flexGrow(0f);
+        progressBar.style().width(Float.NaN).flexGrow(0f);
         header.addChild(progressBar);
         root.addChild(header);
 

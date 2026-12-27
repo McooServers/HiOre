@@ -201,6 +201,9 @@ public final class OreScrollPane extends OreWidget {
 
     @Override
     public void renderBackground(IRenderContext ctx) {
+        if (bounds().width() <= 0f || bounds().height() <= 0f) {
+            return;
+        }
         FormAppearance form = context.theme().formAppearance();
         if (form == FormAppearance.ROUNDED) {
             fillForm(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(),
@@ -244,6 +247,9 @@ public final class OreScrollPane extends OreWidget {
 
     @Override
     public void renderForeground(IRenderContext ctx) {
+        if (bounds().width() <= 0f || bounds().height() <= 0f) {
+            return;
+        }
         ctx.pushClip(bounds());
         ctx.pushTransform(0f, -scrollY, Border.HAIRLINE.value());
         try {

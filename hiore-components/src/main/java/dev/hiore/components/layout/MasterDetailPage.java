@@ -101,7 +101,7 @@ public final class MasterDetailPage {
 
         OreSurface detailCard = new OreSurface(context, SurfaceVariant.CARD);
         detailCard.style().direction(LayoutStyle.Direction.COLUMN).gap(0f)
-                .flexGrow(1f).padding(new Insets(padXs, padXs, padXs, padXs));
+                .width(0f).flexGrow(1f).padding(new Insets(padXs, padXs, padXs, padXs));
         OreLayoutGroup detailContainer = new OreLayoutGroup(context, LayoutStyle.Direction.COLUMN).gap(Space.SM);
         detailContainer.style().padding(new Insets(padSm, padSm, padSm, padSm));
         OreScrollPane detailScroll = new OreScrollPane(context, detailContainer, ScrollBarPolicy.AUTO);

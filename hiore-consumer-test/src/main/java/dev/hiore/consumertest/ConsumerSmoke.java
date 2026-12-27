@@ -10,11 +10,21 @@ import dev.hiore.components.layout.BrowserPage;
 import dev.hiore.components.layout.BrowserSpec;
 import dev.hiore.components.layout.CollectionPage;
 import dev.hiore.components.layout.CollectionSpec;
+import dev.hiore.components.layout.DashboardPage;
+import dev.hiore.components.layout.DashboardSpec;
 import dev.hiore.components.layout.DialogPage;
 import dev.hiore.components.layout.DialogSize;
 import dev.hiore.components.layout.DialogSpec;
+import dev.hiore.components.layout.DocumentPage;
+import dev.hiore.components.layout.DocumentSpec;
+import dev.hiore.components.layout.HudLayout;
+import dev.hiore.components.layout.HudSpec;
+import dev.hiore.components.layout.InventoryPage;
+import dev.hiore.components.layout.InventorySpec;
 import dev.hiore.components.layout.MasterDetailPage;
 import dev.hiore.components.layout.MasterDetailSpec;
+import dev.hiore.components.layout.ModelEditorPage;
+import dev.hiore.components.layout.ModelEditorSpec;
 import dev.hiore.components.layout.NavItem;
 import dev.hiore.components.layout.NavSpec;
 import dev.hiore.components.layout.PageLayout;
@@ -91,6 +101,29 @@ public final class ConsumerSmoke {
         return PageLayout.wizard(context, WizardSpec.of("Wizard", java.util.List.of(), () -> {
         }, () -> {
         }));
+    }
+
+    public static DashboardPage dashboardTemplate(ComponentContext context) {
+        return PageLayout.dashboard(context,
+                DashboardSpec.of("Dashboard", java.util.List.of(), java.util.List.of()));
+    }
+
+    public static InventoryPage inventoryTemplate(ComponentContext context) {
+        return PageLayout.inventory(context,
+                InventorySpec.of("Inventory", 9, java.util.List.of(), java.util.List.of()));
+    }
+
+    public static ModelEditorPage modelEditorTemplate(ComponentContext context) {
+        return PageLayout.modelEditor(context,
+                ModelEditorSpec.of("Model", null, java.util.List.of()));
+    }
+
+    public static HudLayout hudTemplate(ComponentContext context) {
+        return PageLayout.hud(context, HudSpec.of(java.util.List.of()));
+    }
+
+    public static DocumentPage documentTemplate(ComponentContext context) {
+        return PageLayout.document(context, DocumentSpec.of("Document", java.util.List.of()));
     }
 
     public static SceneModel declarativeScene() {

@@ -92,11 +92,14 @@ public final class SidebarPage {
         sideCard.addChild(sideScroll);
         body.addChild(sideCard);
 
+        OreLayoutGroup contentPane = new OreLayoutGroup(context, LayoutStyle.Direction.COLUMN);
+        contentPane.style().width(0f).flexGrow(1f);
         OreLayoutGroup contentContainer = new OreLayoutGroup(context, LayoutStyle.Direction.COLUMN).gap(Space.SM);
         contentContainer.style().padding(new Insets(padXs, padXs, padXs, padXs));
         OreScrollPane contentScroll = new OreScrollPane(context, contentContainer, ScrollBarPolicy.AUTO);
         contentScroll.style().height(0f).flexGrow(1f);
-        body.addChild(contentScroll);
+        contentPane.addChild(contentScroll);
+        body.addChild(contentPane);
         root.addChild(body);
 
         SidebarPage page = new SidebarPage(context, spec, root, contentScroll, contentContainer, navButtons);

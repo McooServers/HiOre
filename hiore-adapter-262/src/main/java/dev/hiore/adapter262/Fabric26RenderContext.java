@@ -11,6 +11,7 @@ import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.TypeRole;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.resources.Identifier;
@@ -101,13 +102,25 @@ public final class Fabric26RenderContext implements IRenderContext {
     @Override
     public void submitSdfRect(Rect2f rect, int argb, float radius, float border) {
         requireBegun();
+        if (rect == null || rect.width() <= 0f || rect.height() <= 0f) {
+            return;
+        }
+        ScreenRectangle scissor = extractor.scissorStack.peek();
+        if (scissor != null && (scissor.width() <= 0 || scissor.height() <= 0
+                || scissor.right() <= 0 || scissor.bottom() <= 0)) {
+            return;
+        }
         GuiRenderState state = OreGuiRenderState.state(extractor);
         if (state == null) {
             throw new IllegalStateException("GuiRenderState access unavailable");
         }
-        state.addGuiElement(new SdfRectState(Fabric26Pipelines.SDF, new Matrix3x2f(extractor.pose()),
+        SdfRectState sdf = new SdfRectState(Fabric26Pipelines.SDF, new Matrix3x2f(extractor.pose()),
                 rect.x(), rect.y(), rect.right(), rect.bottom(), applyOpacity(argb),
-                Math.round(radius), Math.round(border), extractor.scissorStack.peek()));
+                Math.round(radius), Math.round(border), scissor);
+        if (sdf.bounds() == null) {
+            return;
+        }
+        state.addGuiElement(sdf);
         if (SDF_LOGGED.compareAndSet(false, true)) {
             LOG.info("[hiore] sdf submit accepted");
         }

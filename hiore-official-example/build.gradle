@@ -72,6 +72,9 @@ loom {
             if (project.hasProperty('hioreTemplates')) {
                 vmArg "-Dhiore.templates=${project.property('hioreTemplates')}"
             }
+            if (project.hasProperty('hioreTemplateBatch')) {
+                vmArg "-Dhiore.templateBatch=${project.property('hioreTemplateBatch')}"
+            }
             if (System.getProperty('hiore.smoke') != null) {
                 vmArg "-Dhiore.smoke=${System.getProperty('hiore.smoke')}"
             }

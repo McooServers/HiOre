@@ -121,11 +121,11 @@ public final class CollectionPage {
                 int idx = i + c;
                 if (idx < items.size()) {
                     OreWidget item = items.get(idx);
-                    item.style().flexGrow(1f);
+                    item.style().width(0f).flexGrow(1f);
                     row.addChild(item);
                 } else {
                     OreLayoutGroup spacer = new OreLayoutGroup(context, LayoutStyle.Direction.COLUMN);
-                    spacer.style().flexGrow(1f);
+                    spacer.style().width(0f).flexGrow(1f);
                     row.addChild(spacer);
                 }
             }
