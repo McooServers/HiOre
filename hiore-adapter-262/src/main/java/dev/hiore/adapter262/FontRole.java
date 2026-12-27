@@ -12,7 +12,8 @@ final class FontRole {
     }
 
     static boolean useDisplay(TypeRole role, String text) {
-        return role == TypeRole.TITLE && isAscii(text);
+        return OreFonts.bodyFamily() == OreFonts.Family.DEFAULT
+                && role == TypeRole.TITLE && isAscii(text);
     }
 
     static boolean isAscii(String text) {

@@ -135,10 +135,17 @@ public final class Fabric26RenderContext implements IRenderContext {
     public void submitText(IText text, float x, float y, TypeRole role, ColorRole color, boolean shadow) {
         requireBegun();
         String resolved = textSource.resolve(text);
+        int argb = applyOpacity(theme.color(color));
+        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+            GuiRenderState state = OreGuiRenderState.state(extractor);
+            if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
+                    role, argb, shadow, extractor.scissorStack.peek(), null)) {
+                return;
+            }
+        }
         try {
             var font = FontRole.useDisplay(role, resolved) ? MinecraftFonts.display() : MinecraftFonts.body();
-            extractor.text(font, resolved, Math.round(x), Math.round(y),
-                    applyOpacity(theme.color(color)), shadow);
+            extractor.text(font, resolved, Math.round(x), Math.round(y), argb, shadow);
         } catch (IllegalStateException exception) {
             // Font providers are being reloaded; skip this frame instead of crashing.
         }
@@ -148,9 +155,17 @@ public final class Fabric26RenderContext implements IRenderContext {
     public void submitTextArgb(IText text, float x, float y, TypeRole role, int argb) {
         requireBegun();
         String resolved = textSource.resolve(text);
+        int finalArgb = applyOpacity(argb);
+        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+            GuiRenderState state = OreGuiRenderState.state(extractor);
+            if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
+                    role, finalArgb, false, extractor.scissorStack.peek(), null)) {
+                return;
+            }
+        }
         try {
             var font = FontRole.useDisplay(role, resolved) ? MinecraftFonts.display() : MinecraftFonts.body();
-            extractor.text(font, resolved, Math.round(x), Math.round(y), applyOpacity(argb), false);
+            extractor.text(font, resolved, Math.round(x), Math.round(y), finalArgb, false);
         } catch (IllegalStateException exception) {
             // Font providers are being reloaded; skip this frame instead of crashing.
         }
@@ -210,8 +225,39 @@ public final class Fabric26RenderContext implements IRenderContext {
         if (clip == null || clip.isEmpty()) {
             return;
         }
+        String resolved = textSource.resolve(text);
+        int argb = applyOpacity(theme.color(color));
+        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+            GuiRenderState state = OreGuiRenderState.state(extractor);
+            if (state != null) {
+                float poseScale = (float) Math.hypot(extractor.pose().m00(), extractor.pose().m01());
+                float physScale = Math.max(1f, OreGuiScale.minecraftScale() * poseScale);
+                float lineHeight = theme.type(role).lineHeight();
+                if (y + lineHeight <= clip.y() || y >= clip.bottom()) {
+                    return;
+                }
+                float maxWidth = clip.right() - Math.max(x, clip.x());
+                if (maxWidth <= 0f) {
+                    return;
+                }
+                float fullWidth = HiOreHdFont.width(resolved, role, physScale);
+                if (!Float.isNaN(fullWidth)) {
+                    String clipped = fullWidth <= maxWidth ? resolved
+                            : TextGeometry.clipToWidth(resolved, maxWidth, value -> {
+                                float w = HiOreHdFont.width(value.toString(), role, physScale);
+                                return Float.isNaN(w) ? 0 : (int) Math.ceil(w);
+                            });
+                    if (clipped.isEmpty()) {
+                        return;
+                    }
+                    if (HiOreHdFont.submitText(state, extractor.pose(), clipped, Math.max(x, clip.x()), y,
+                            role, argb, false, extractor.scissorStack.peek(), clip)) {
+                        return;
+                    }
+                }
+            }
+        }
         try {
-            String resolved = textSource.resolve(text);
             var font = FontRole.useDisplay(role, resolved) ? MinecraftFonts.display() : MinecraftFonts.body();
             if (y + font.lineHeight <= clip.y() || y >= clip.bottom()) {
                 return;
@@ -226,7 +272,7 @@ public final class Fabric26RenderContext implements IRenderContext {
                 return;
             }
             extractor.text(font, clipped, Math.round(Math.max(x, clip.x())), Math.round(y),
-                    applyOpacity(theme.color(color)), false);
+                    argb, false);
         } catch (IllegalStateException exception) {
             // Font providers are being reloaded; skip this frame instead of crashing.
         }

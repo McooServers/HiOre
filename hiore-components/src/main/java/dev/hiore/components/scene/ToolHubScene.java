@@ -40,11 +40,16 @@ import java.util.function.Supplier;
 
 /**
  * Open modern web-style mod portal: transparent floating stage, centered hero header + Spotlight
- * pill search bar, 3-column horizontal nav-site cards ({@code 192×76}), pinned section separated by
- * a divider, and Windows Start Menu style A–Z standalone letter rows (empty letters hidden).
+ * pill search bar, wide horizontal nav-site cards ({@code 228×62}, 3 columns on standard
+ * {@code 744×465} screens and 4 columns on 21:9 ultrawide {@code 980×465} screens), pinned section
+ * separated by a divider, and Windows Start Menu style A–Z standalone letter rows (empty letters hidden).
  */
 public final class ToolHubScene {
-    private static final int COLUMNS = 4;
+    public enum LayoutMode {
+        STANDARD,
+        ULTRAWIDE
+    }
+
     private static final int SEARCH_MAX_LENGTH = 48;
     private static final Comparator<Tool> BY_NAME = Comparator
             .comparing(Tool::name, String.CASE_INSENSITIVE_ORDER)
@@ -73,21 +78,33 @@ public final class ToolHubScene {
     }
 
     public static SceneModel create(Supplier<List<Tool>> source, Labels labels, Runnable close) {
-        return create(source, labels, OreTokens.SOFT, close, null);
+        return create(source, labels, OreTokens.SOFT, close, null, LayoutMode.STANDARD);
     }
 
     public static SceneModel create(Supplier<List<Tool>> source, Labels labels, OreTheme theme,
                                     Runnable close, Runnable onToggleTheme) {
+        return create(source, labels, theme, close, onToggleTheme, LayoutMode.STANDARD);
+    }
+
+    public static SceneModel create(Supplier<List<Tool>> source, Labels labels, OreTheme theme,
+                                    Runnable close, Runnable onToggleTheme, LayoutMode layoutMode) {
         OreTheme activeTheme = theme == null ? OreTokens.SOFT : theme;
-        return new SceneModel(SizeToken.HUB_DRAWER_WIDTH.value(), SizeToken.HUB_DRAWER_HEIGHT.value(),
+        LayoutMode mode = layoutMode == null ? LayoutMode.STANDARD : layoutMode;
+        int columns = mode == LayoutMode.ULTRAWIDE ? 4 : 3;
+        int width = mode == LayoutMode.ULTRAWIDE
+                ? SizeToken.HUB_ULTRAWIDE_WIDTH.value() : SizeToken.HUB_DRAWER_WIDTH.value();
+        int height = mode == LayoutMode.ULTRAWIDE
+                ? SizeToken.HUB_ULTRAWIDE_HEIGHT.value() : SizeToken.HUB_DRAWER_HEIGHT.value();
+        return new SceneModel(width, height,
                 activeTheme, Space.MD, Space.XS,
-                List.of(ctx -> buildBody(ctx, source, labels, close, onToggleTheme)),
+                List.of(ctx -> buildBody(ctx, source, labels, close, onToggleTheme, columns)),
                 FitPolicy.CONTAIN, 0.1f, 16f, Space.SM.value(), 0)
                 .withTransparentRoot();
     }
 
     private static OreLayoutGroup buildBody(ComponentContext ctx, Supplier<List<Tool>> source,
-                                            Labels labels, Runnable close, Runnable onToggleTheme) {
+                                            Labels labels, Runnable close, Runnable onToggleTheme,
+                                            int columns) {
         OreLayoutGroup root = new OreLayoutGroup(ctx, LayoutStyle.Direction.COLUMN).gap(Space.XS);
         root.style().height(0f).flexGrow(1f);
 
@@ -152,7 +169,7 @@ public final class ToolHubScene {
         searchRow.addChild(search);
         root.addChild(searchRow);
 
-        // Open frameless scrollable directory (4*164 + 3*8 = 680 inside 696 -> 8px left/right)
+        // Open frameless scrollable directory (3*228 + 2*8 = 700 in 720, or 4*228 + 3*8 = 936 in 956)
         int padXs = Space.XS.value();
         int padSm = Space.SM.value();
         int rowGap = Space.XS.value() + Space.XXS.value();
@@ -165,7 +182,8 @@ public final class ToolHubScene {
 
         Map<String, OreToolCard> cache = new HashMap<>();
         Runnable[] refreshRef = new Runnable[1];
-        refreshRef[0] = () -> populate(ctx, labels, source, grid, scroll, countLabel, search.text(), cache, refreshRef[0]);
+        refreshRef[0] = () -> populate(ctx, labels, source, grid, scroll, countLabel, search.text(),
+                cache, refreshRef[0], columns);
         search.setOnChange(ignored -> refreshRef[0].run());
         refreshRef[0].run();
         return root;
@@ -173,7 +191,8 @@ public final class ToolHubScene {
 
     private static void populate(ComponentContext ctx, Labels labels, Supplier<List<Tool>> source,
                                  OreLayoutGroup grid, OreScrollPane scroll, OreLabel countLabel,
-                                 String query, Map<String, OreToolCard> cache, Runnable refresh) {
+                                 String query, Map<String, OreToolCard> cache, Runnable refresh,
+                                 int columns) {
         scroll.scrollTo(0f);
         for (var child : List.copyOf(grid.children())) {
             grid.removeChild(child);
@@ -222,7 +241,7 @@ public final class ToolHubScene {
                     LabelOverflow.ELLIPSIS, SizeToken.TAB_WIDTH_SM.value(), 1, TextAlign.START)
                     .setColorOverride(ColorRole.TOAST_WARNING_ACCENT));
             grid.addChild(pinHeader);
-            appendRows(ctx, grid, pinned, cache, refresh);
+            appendRows(ctx, grid, pinned, cache, refresh, columns);
         }
 
         if (!pinned.isEmpty() && !unpinned.isEmpty()) {
@@ -251,7 +270,7 @@ public final class ToolHubScene {
                         TypeRole.HEADING, LabelOverflow.CLIP, Space.XL.value(), 1, TextAlign.START)
                         .setColorOverride(ColorRole.TEXT_PRIMARY));
                 grid.addChild(letterRow);
-                appendRows(ctx, grid, group, cache, refresh);
+                appendRows(ctx, grid, group, cache, refresh, columns);
                 groupIdx++;
             }
         }
@@ -259,10 +278,10 @@ public final class ToolHubScene {
     }
 
     private static void appendRows(ComponentContext ctx, OreLayoutGroup grid, List<Tool> tools,
-                                   Map<String, OreToolCard> cache, Runnable refresh) {
+                                   Map<String, OreToolCard> cache, Runnable refresh, int columns) {
         OreLayoutGroup row = null;
         for (Tool tool : tools) {
-            if (row == null || row.children().size() == COLUMNS) {
+            if (row == null || row.children().size() == columns) {
                 row = new OreLayoutGroup(ctx, LayoutStyle.Direction.ROW).gap(Space.SM);
                 row.style().height(SizeToken.HUB_TILE_HEIGHT.value()).flexShrink(0);
                 grid.addChild(row);

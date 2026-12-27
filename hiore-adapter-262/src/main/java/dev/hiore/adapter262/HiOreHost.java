@@ -279,11 +279,13 @@ public final class HiOreHost {
         }
         int previousScale = OreGuiScale.pushScope(preferredGuiScale);
         try {
+            HiOreHdFont.flushUploads();
             if (advance) {
                 driver.tick(OreGuiScale.width(), OreGuiScale.height(), sceneWidth, sceneHeight);
             } else {
                 driver.layout(OreGuiScale.width(), OreGuiScale.height(), sceneWidth, sceneHeight);
             }
+            HiOreHdFont.flushUploads();
         } finally {
             OreGuiScale.popScope(previousScale);
         }

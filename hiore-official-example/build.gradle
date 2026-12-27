@@ -72,6 +72,9 @@ loom {
             if (project.hasProperty('hioreHubTheme')) {
                 vmArg "-Dhiore.hubTheme=${project.property('hioreHubTheme')}"
             }
+            if (project.hasProperty('hioreHubLayout')) {
+                vmArg "-Dhiore.hubLayout=${project.property('hioreHubLayout')}"
+            }
             if (project.hasProperty('hioreTemplates')) {
                 vmArg "-Dhiore.templates=${project.property('hioreTemplates')}"
             }

@@ -25,6 +25,7 @@ public final class Fabric26TextMeasurer implements ITextMeasurer {
     private final Map<String, Ink> displayInk = new HashMap<>();
     private int fontGeneration = OreFonts.generation();
     private int textGeneration;
+    private int scaleCache = -1;
 
     public Fabric26TextMeasurer(ITextSource textSource, OreTheme theme) {
         this.textSource = textSource;
@@ -39,19 +40,46 @@ public final class Fabric26TextMeasurer implements ITextMeasurer {
         displayInk.clear();
         fontGeneration = OreFonts.generation();
         textGeneration = textSource.generation();
+        scaleCache = -1;
     }
 
     @Override
     public TextMetrics measure(IText text, TypeRole role, float maxWidth) {
         int font = OreFonts.generation();
-        if (font != fontGeneration || textSource.generation() != textGeneration) {
+        int currentScale = currentPhysScale();
+        if (font != fontGeneration || textSource.generation() != textGeneration || currentScale != scaleCache) {
             fontGeneration = font;
             textGeneration = textSource.generation();
+            scaleCache = currentScale;
             bodyInk.clear();
             displayInk.clear();
         }
         String resolved = textSource.resolve(text);
         TypeStyle style = theme.type(role);
+        if (OreFonts.bodyFamily() == OreFonts.Family.HARMONY && HiOreHdFont.isAvailable()) {
+            float physScale = Math.max(1f, currentScale);
+            HiOreHdFont.RunMetrics hd = HiOreHdFont.measure(resolved, role, physScale);
+            if (hd != null) {
+                int fullWidth = (int) Math.ceil(hd.widthLogical());
+                if (!(maxWidth > 0f) || fullWidth <= maxWidth) {
+                    return new TextMetrics(fullWidth, style.lineHeight(), hd.glyphHeight(),
+                            hd.inkTop(), hd.inkHeight(), List.of(resolved));
+                }
+                TextLayout layout = new TextLayout();
+                TextGeometry.wrap(resolved, maxWidth, value -> hdMeasureWidth(value, role, physScale), 64, layout);
+                int widest = 0;
+                for (String line : layout.lines()) {
+                    widest = Math.max(widest, hdMeasureWidth(line, role, physScale));
+                }
+                HiOreHdFont.RunMetrics first = layout.lines().isEmpty()
+                        ? hd : HiOreHdFont.measure(layout.lines().get(0), role, physScale);
+                if (first == null) {
+                    first = hd;
+                }
+                return new TextMetrics(widest, layout.size() * style.lineHeight(), first.glyphHeight(),
+                        first.inkTop(), first.inkHeight(), layout.lines());
+            }
+        }
         try {
             boolean display = FontRole.useDisplay(role, resolved);
             Font roleFont = display ? MinecraftFonts.display() : MinecraftFonts.body();
@@ -75,6 +103,19 @@ public final class Fabric26TextMeasurer implements ITextMeasurer {
         } catch (IllegalStateException exception) {
             return new TextMetrics(0, style.lineHeight(), style.lineHeight(), 0, 0,
                     List.of(resolved));
+        }
+    }
+
+    private static int hdMeasureWidth(CharSequence value, TypeRole role, float physScale) {
+        float w = HiOreHdFont.width(value.toString(), role, physScale);
+        return Float.isNaN(w) ? 0 : (int) Math.ceil(w);
+    }
+
+    private static int currentPhysScale() {
+        try {
+            return Math.max(1, OreGuiScale.scale());
+        } catch (RuntimeException exception) {
+            return 1;
         }
     }
 

@@ -69,8 +69,16 @@ public final class OreLabel extends OreWidget {
         if (measured.isEmpty()) {
             next.add("");
         } else if (overflow == LabelOverflow.WRAP) {
-            for (int i = 0; i < Math.min(maxLines, measured.size()); i++) {
-                next.add(measured.get(i));
+            if (measured.size() > maxLines && maxLines > 0) {
+                for (int i = 0; i < maxLines - 1; i++) {
+                    next.add(measured.get(i));
+                }
+                String tail = measured.get(maxLines - 1) + " " + measured.get(maxLines);
+                next.add(TextGeometry.ellipsize(tail, maxWidth, measure()));
+            } else {
+                for (int i = 0; i < Math.min(maxLines, measured.size()); i++) {
+                    next.add(measured.get(i));
+                }
             }
         } else if (overflow == LabelOverflow.CLIP) {
             String clipped = TextGeometry.ellipsize(context.textSource().resolve(text), maxWidth, measure());

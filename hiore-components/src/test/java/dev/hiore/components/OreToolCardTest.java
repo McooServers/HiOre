@@ -18,7 +18,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OreToolCardTest {
     private final AtomicInteger opened = new AtomicInteger();
-    private final Rect2f viewport = new Rect2f(0, 0, 720, 450);
+    private final Rect2f viewport = new Rect2f(0, 0, 744, 465);
+    private final Rect2f ultrawideViewport = new Rect2f(0, 0, 980, 465);
 
     private static final class MutableTool {
         final String id;
@@ -37,17 +38,22 @@ class OreToolCardTest {
     }
 
     private ComponentTree hub(List<MutableTool> data) {
+        return hub(data, ToolHubScene.LayoutMode.STANDARD, viewport, 16f / 10f);
+    }
+
+    private ComponentTree hub(List<MutableTool> data, ToolHubScene.LayoutMode mode,
+                              Rect2f area, float expectedAspect) {
         var model = ToolHubScene.create(() -> data.stream()
                         .map(t -> new ToolHubScene.Tool(t.id, t.name, t.detail,
                                 null, t.favorite, t.canOpen ? opened::incrementAndGet : null,
                                 () -> t.favorite = !t.favorite))
                         .toList(),
                 new ToolHubScene.Labels("Mods", "Search...", "Empty"),
-                OreTokens.SOFT, () -> { }, () -> { });
+                OreTokens.SOFT, () -> { }, () -> { }, mode);
         assertTrue(model.transparentRoot());
-        assertEquals(16f / 10f, model.width() / model.height(), 0.001f);
+        assertEquals(expectedAspect, model.width() / model.height(), 0.001f);
         var tree = model.instantiate(TestFixtures.context()).tree();
-        tree.layout(viewport);
+        tree.layout(area);
         return tree;
     }
 
@@ -208,7 +214,7 @@ class OreToolCardTest {
         var readOnlyCard = new OreToolCard(TestFixtures.context(), "ro",
                 new LiteralText("Read Only"), new LiteralText("Desc"), null, false, null, () -> { },
                 OreToolCard.CardStyle.TILE);
-        readOnlyCard.layoutNode().frame().set(0, 0, 164, 56);
+        readOnlyCard.layoutNode().frame().set(0, 0, 228, 62);
         readOnlyCard.syncFrames();
         for (OreWidget child : readOnlyCard.children()) {
             if (child instanceof OreLabel label && !label.lines().isEmpty()) {
@@ -247,7 +253,7 @@ class OreToolCardTest {
     }
 
     @Test
-    void fourCardsInSameInitialShareOneRow() {
+    void standardModePlacesThreeCardsPerRowAndWrapsFourth() {
         List<MutableTool> data = List.of(
                 new MutableTool("a1", "Alpha 1", "d1", false, true),
                 new MutableTool("a2", "Alpha 2", "d2", false, false),
@@ -258,8 +264,42 @@ class OreToolCardTest {
         collectCards(tree.root(), cards);
         assertEquals(4, cards.size());
         float firstY = cards.get(0).bounds().y();
+        assertEquals(firstY, cards.get(1).bounds().y(), 0.01f);
+        assertEquals(firstY, cards.get(2).bounds().y(), 0.01f);
+        assertTrue(cards.get(3).bounds().y() > firstY);
+    }
+
+    @Test
+    void ultrawideModePlacesFourCardsPerRow() {
+        List<MutableTool> data = List.of(
+                new MutableTool("a1", "Alpha 1", "d1", false, true),
+                new MutableTool("a2", "Alpha 2", "d2", false, false),
+                new MutableTool("a3", "Alpha 3", "d3", false, true),
+                new MutableTool("a4", "Alpha 4", "d4", false, false));
+        var tree = hub(data, ToolHubScene.LayoutMode.ULTRAWIDE, ultrawideViewport, 980f / 465f);
+        List<OreToolCard> cards = new ArrayList<>();
+        collectCards(tree.root(), cards);
+        assertEquals(4, cards.size());
+        float firstY = cards.get(0).bounds().y();
         for (OreToolCard card : cards) {
             assertEquals(firstY, card.bounds().y(), 0.01f);
         }
+    }
+
+    @Test
+    void longDescriptionWrapsToTwoLinesWithEllipsis() {
+        String longDesc = "HiOre Phase 65 automated mod catalog description that definitely spans "
+                + "more than two full lines inside the wide horizontal tile card viewport";
+        var card = new OreToolCard(TestFixtures.context(), "long",
+                new LiteralText("Long Description Mod"), new LiteralText(longDesc), null,
+                false, null, () -> { }, OreToolCard.CardStyle.TILE);
+        OreLabel detail = card.children().stream()
+                .filter(OreLabel.class::isInstance)
+                .map(OreLabel.class::cast)
+                .skip(1)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(2, detail.lines().size());
+        assertTrue(detail.lines().get(1).endsWith("…"));
     }
 }

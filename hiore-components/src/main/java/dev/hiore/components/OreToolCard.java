@@ -188,9 +188,11 @@ public final class OreToolCard extends OreInteractive {
             int titleW = tileW - titleLeft - starBox - Space.XS.value() - Space.XXS.value();
             boolean launchable = open != null;
             style().width(tileW).height(tileH).flexShrink(0);
-            titleLabel = tileLabel(title, TypeRole.HEADING, titleLeft, 14, titleW,
+            titleLabel = tileLabel(title, TypeRole.HEADING, titleLeft, 13, titleW,
+                    1, LabelOverflow.ELLIPSIS,
                     launchable ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_SECONDARY);
             detailLabel = tileLabel(detail, TypeRole.CAPTION, pad, 38, descW,
+                    2, LabelOverflow.WRAP,
                     launchable ? ColorRole.TEXT_SECONDARY : ColorRole.TEXT_MUTED);
             star = new OreIconButton(context, pinned ? SVG_STAR_FILLED : SVG_STAR, starIcon,
                     () -> this.toggle.run())
@@ -198,7 +200,7 @@ public final class OreToolCard extends OreInteractive {
                     .setHoverColor(ColorRole.TOAST_WARNING_ACCENT).setHitPadding(Space.XXS);
             star.style().position(LayoutStyle.Position.ABSOLUTE).width(starBox).height(starBox)
                     .left(tileW - starBox - Space.XS.value() - Space.XXS.value())
-                    .top(Space.SM.value() + Space.XXS.value() + 1);
+                    .top(Space.SM.value() + Space.XS.value());
             addChild(star);
         } else {
             int width = SizeToken.TOOL_WIDTH.value();
@@ -222,8 +224,9 @@ public final class OreToolCard extends OreInteractive {
         addChild(label);
     }
 
-    private OreLabel tileLabel(IText text, TypeRole role, int left, int top, int width, ColorRole colorOverride) {
-        OreLabel label = new OreLabel(context, text, role, LabelOverflow.ELLIPSIS, width, 1, TextAlign.START)
+    private OreLabel tileLabel(IText text, TypeRole role, int left, int top, int width,
+                               int maxLines, LabelOverflow overflow, ColorRole colorOverride) {
+        OreLabel label = new OreLabel(context, text, role, overflow, width, maxLines, TextAlign.START)
                 .setColorOverride(colorOverride);
         label.style().position(LayoutStyle.Position.ABSOLUTE).left(left).top(top);
         addChild(label);
@@ -319,12 +322,12 @@ public final class OreToolCard extends OreInteractive {
         float box = SizeToken.HUB_TILE_ICON_BOX.value();
         int iconSize = SizeToken.HUB_TILE_ICON.value();
         float boxX = x + Space.SM.value() + Space.XXS.value();
-        float boxY = y + Space.SM.value() - Border.HAIRLINE.value();
+        float boxY = y + Space.SM.value();
         boolean launchable = isEnabled();
         int accent = color(TINTS[tintVariant]);
         int arrowSize = SizeToken.ICON_SM.value() + Space.XXS.value();
         float arrowX = x + w - arrowSize - Space.SM.value();
-        float arrowY = y + 39f;
+        float arrowY = y + h - arrowSize - Space.XS.value() - Space.XXS.value() - Border.HAIRLINE.value();
 
         if (form == FormAppearance.ORE) {
             if (launchable) {

@@ -1,5 +1,6 @@
 package dev.hiore.adapter262;
 
+import com.mojang.blaze3d.platform.Window;
 import dev.hiore.components.scene.ToolHubScene;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
@@ -10,10 +11,12 @@ import net.minecraft.network.chat.Component;
 /** Zero-tab app-drawer aggregate page for discovered HiOre mods with crisp SVG icons. */
 public final class HiOreModHubScreen extends Screen {
     private static final OreTheme[] THEMES = { OreTokens.SOFT, OreTokens.MODERN, OreTokens.DARK };
+    private static final float ULTRAWIDE_ASPECT = 2.05f;
 
     private final Screen parent;
     private HiOreHost host;
     private OreFonts.Family previousFont;
+    private ToolHubScene.LayoutMode mountedMode;
     private int themeIndex;
 
     public HiOreModHubScreen(Screen parent) {
@@ -31,6 +34,19 @@ public final class HiOreModHubScreen extends Screen {
         };
     }
 
+    private static ToolHubScene.LayoutMode resolveLayoutMode() {
+        String prop = System.getProperty("hiore.hubLayout", "").toLowerCase(java.util.Locale.ROOT);
+        if ("ultrawide".equals(prop)) {
+            return ToolHubScene.LayoutMode.ULTRAWIDE;
+        }
+        if ("standard".equals(prop)) {
+            return ToolHubScene.LayoutMode.STANDARD;
+        }
+        Window window = Minecraft.getInstance().getWindow();
+        float aspect = (float) window.getWidth() / Math.max(1, window.getHeight());
+        return aspect >= ULTRAWIDE_ASPECT ? ToolHubScene.LayoutMode.ULTRAWIDE : ToolHubScene.LayoutMode.STANDARD;
+    }
+
     public static void open(Screen parent) {
         Minecraft.getInstance().gui.setScreen(new HiOreModHubScreen(parent));
     }
@@ -41,6 +57,11 @@ public final class HiOreModHubScreen extends Screen {
             previousFont = OreFonts.bodyFamily();
         }
         OreFonts.setBodyFamily(OreFonts.Family.HARMONY);
+        ToolHubScene.LayoutMode targetMode = resolveLayoutMode();
+        if (host != null && host.isMounted() && mountedMode != targetMode) {
+            host.unmount();
+            host = null;
+        }
         if (host == null || !host.isMounted()) {
             var labels = new ToolHubScene.Labels("模组中心", "搜索模组名称或 ID...",
                     "没有找到匹配的模组");
@@ -51,7 +72,8 @@ public final class HiOreModHubScreen extends Screen {
                             null, item.favorite(),
                             item.canOpen() ? () -> HiOreModCatalog.open(item.id()) : null,
                             () -> HiOreModCatalog.toggleFavorite(item.id()))).toList(),
-                    labels, theme, this::onClose, this::cycleTheme), theme);
+                    labels, theme, this::onClose, this::cycleTheme, targetMode), theme);
+            mountedMode = targetMode;
         }
     }
 

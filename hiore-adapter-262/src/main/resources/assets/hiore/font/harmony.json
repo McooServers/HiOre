@@ -4,7 +4,7 @@
       "type": "ttf",
       "file": "hiore:harmony_sans.ttf",
       "size": 11.0,
-      "oversample": 2.0,
+      "oversample": 4.0,
       "skip": ""
     }
   ]
