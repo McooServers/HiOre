@@ -1,6 +1,7 @@
 package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.anim.ScrollPhysics;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutEngine;
 import dev.hiore.theme.Border;
@@ -35,7 +36,7 @@ public final class OreVirtualList<T> extends OreWidget {
     private final LayoutEngine childEngine = new LayoutEngine();
     private float[] heights = new float[0];
     private float[] offsets = new float[1];
-    private float scroll;
+    private final ScrollPhysics physics = new ScrollPhysics();
     private int firstIndex;
     private final Rect2f thumb = new Rect2f();
     private boolean draggingThumb;
@@ -65,7 +66,7 @@ public final class OreVirtualList<T> extends OreWidget {
         while (index >= 0 && index < items.size() && rowFailures.containsKey(index)) index += direction;
         if (index < 0 || index >= items.size()) return false;
         float next = direction < 0 ? offsets[index] : offsets[index + 1] - bounds().height();
-        if ((next - scroll) * direction <= 0) return false;
+        if ((next - physics.position()) * direction <= 0) return false;
         if (direction > 0) next = Math.min(next, offsets[index]);
         else next = Math.max(next, offsets[index + 1] - bounds().height());
         setScroll(next);
@@ -74,7 +75,7 @@ public final class OreVirtualList<T> extends OreWidget {
 
     OreWidget focusRow(float x, float y) {
         if (!contains(x, y) || (scrollable() && overScrollbar(x))) return null;
-        int slot = findIndex(y - bounds().y() + scroll) - firstIndex;
+        int slot = findIndex(y - bounds().y() + physics.position()) - firstIndex;
         if (slot < 0 || slot >= rows.size()) return null;
         OreWidget row = rows.get(slot);
         if (row == null || row.isQuarantined()) return null;
@@ -118,7 +119,7 @@ public final class OreVirtualList<T> extends OreWidget {
     }
 
     public float scroll() {
-        return scroll;
+        return physics.position();
     }
 
     public int instantiatedRows() {
@@ -146,15 +147,15 @@ public final class OreVirtualList<T> extends OreWidget {
         rows.clear();
         if (inputTree != null) inputTree.virtualWindowChanged(this);
         rebuildHeights();
-        scroll = clampScroll(scroll);
+        physics.stopAt(clampScroll(physics.position()));
         rebuild();
         markDirty();
     }
 
     public void setScroll(float offset) {
         float next = clampScroll(offset);
-        if (next != scroll) cancelRowPress();
-        scroll = next;
+        if (next != physics.position()) cancelRowPress();
+        physics.stopAt(next);
         rebuild();
         if (!bounds().isEmpty()) {
             syncFrames();
@@ -184,7 +185,7 @@ public final class OreVirtualList<T> extends OreWidget {
                 continue;
             }
             try {
-                float top = bounds().y() + offsets[index] - scroll;
+                float top = bounds().y() + offsets[index] - physics.position();
                 row.layoutNode().frame().set(bounds().x() + BORDER, top, width, rowHeightAt(index));
                 if (!row.children().isEmpty()) {
                     childEngine.setRoot(row.layoutNode());
@@ -202,6 +203,7 @@ public final class OreVirtualList<T> extends OreWidget {
     private void measureWindow(float width) {
         int from = 0;
         while (from < rows.size()) {
+            float previousMax = maxScroll();
             for (int i = from; i < rows.size(); i++) {
                 OreWidget row = rows.get(i);
                 if (row == null || row.isQuarantined()) {
@@ -223,7 +225,12 @@ public final class OreVirtualList<T> extends OreWidget {
             }
             int previous = firstIndex;
             from = rows.size();
-            scroll = clampScroll(scroll);
+            float max = maxScroll();
+            if (max <= 0f) {
+                physics.stopAt(0f);
+            } else if (physics.position() > max && max < previousMax) {
+                physics.clampBounds(max);
+            }
             rebuild();
             if (firstIndex != previous) from = 0;
         }
@@ -231,6 +238,27 @@ public final class OreVirtualList<T> extends OreWidget {
 
     @Override
     public void update(float deltaSeconds) {
+        float max = maxScroll();
+        if (!draggingThumb) {
+            if (max <= 0f || context.theme().reducedMotion()) {
+                if (physics.isActive(max)) {
+                    physics.stopAt(Math.max(0f, Math.min(max, physics.position())));
+                    rebuild();
+                    if (!bounds().isEmpty()) {
+                        syncFrames();
+                    }
+                }
+            } else if (physics.isActive(max)) {
+                boolean moved = physics.advance(deltaSeconds, max,
+                        ScrollPhysics.defaultOverscrollLimit(bounds().height()));
+                if (moved) {
+                    rebuild();
+                    if (!bounds().isEmpty()) {
+                        syncFrames();
+                    }
+                }
+            }
+        }
         super.update(deltaSeconds);
         for (int i = 0; i < rows.size(); i++) {
             OreWidget row = rows.get(i);
@@ -263,7 +291,24 @@ public final class OreVirtualList<T> extends OreWidget {
 
     @Override
     public boolean wheel(int delta) {
-        setScroll(scroll - delta * estimatedRowHeight);
+        if (delta == 0) {
+            return false;
+        }
+        cancelRowPress();
+        if (inputTree != null) {
+            inputTree.virtualWindowChanged(this);
+        }
+        float max = maxScroll();
+        if (max <= 0f) {
+            return false;
+        }
+        float step = -delta * estimatedRowHeight;
+        if (context.theme().reducedMotion()) {
+            float before = physics.position();
+            setScroll(before + step);
+            return physics.position() != before;
+        }
+        physics.impulse(step, max, ScrollPhysics.defaultOverscrollLimit(bounds().height()));
         return true;
     }
 
@@ -391,11 +436,26 @@ public final class OreVirtualList<T> extends OreWidget {
             thumb.set(trackX, trackY, trackWidth, 0f);
             return;
         }
-        float thumbHeight = Math.max(SizeToken.SCROLLBAR_MIN_THUMB.value(),
+        float baseThumbHeight = Math.max(SizeToken.SCROLLBAR_MIN_THUMB.value(),
                 trackHeight * (trackHeight / Math.max(trackHeight, content)));
-        float maxScroll = Math.max(Border.HAIRLINE.value(), content - trackHeight);
-        float offset = (trackHeight - thumbHeight) * (scroll / maxScroll);
-        thumb.set(trackX, trackY + offset, trackWidth, thumbHeight);
+        float rawMax = maxScroll();
+        float overscroll = physics.overscroll(rawMax);
+        float thumbHeight;
+        float thumbY;
+        if (overscroll != 0f) {
+            float limit = ScrollPhysics.defaultOverscrollLimit(bounds().height());
+            float stretch = Math.abs(overscroll);
+            thumbHeight = Math.max(Math.min(baseThumbHeight, SizeToken.SCROLLBAR_MIN_THUMB.value() * 0.5f),
+                    baseThumbHeight / (1f + stretch / Math.max(1f, limit * 0.75f)));
+            thumbY = overscroll < 0f ? trackY : trackY + trackHeight - thumbHeight;
+        } else {
+            thumbHeight = baseThumbHeight;
+            float thumbMax = Math.max(Border.HAIRLINE.value(), content - trackHeight);
+            float clamped = Math.max(0f, Math.min(thumbMax, physics.position()));
+            float offset = (trackHeight - thumbHeight) * (clamped / thumbMax);
+            thumbY = trackY + offset;
+        }
+        thumb.set(trackX, thumbY, trackWidth, thumbHeight);
     }
 
     private void scrollThumbTo(float thumbTop) {
@@ -417,14 +477,15 @@ public final class OreVirtualList<T> extends OreWidget {
             return;
         }
         float height = bounds().height() > 0f ? bounds().height() : estimatedRowHeight;
-        int first = Math.max(0, findIndex(scroll) - 1);
+        float clampedScroll = clampScroll(physics.position());
+        int first = Math.max(0, findIndex(clampedScroll) - 1);
         int last;
         if (policy == RowHeightPolicy.FIXED) {
             int visible = Math.max(1, (int) Math.ceil(height / Math.max(Border.HAIRLINE.value(), estimatedRowHeight)));
             last = Math.min(items.size() - 1, first + visible + 1);
         } else {
-            last = findIndex(scroll + height);
-            if (offsets[last] < scroll + height && last + 1 < items.size()) last++;
+            last = findIndex(clampedScroll + height);
+            if (offsets[last] < clampedScroll + height && last + 1 < items.size()) last++;
         }
         if (firstIndex == first && rows.size() == last - first + 1) {
             return;
@@ -471,7 +532,7 @@ public final class OreVirtualList<T> extends OreWidget {
     }
 
     private boolean dispatchRow(float x, float y, Pointer action) {
-        int index = findIndex(y - bounds().y() + scroll);
+        int index = findIndex(y - bounds().y() + physics.position());
         int offset = index - firstIndex;
         OreWidget row = offset >= 0 && offset < rows.size() ? rows.get(offset) : null;
         if (action == Pointer.DOWN) cancelRowPress();
@@ -547,7 +608,9 @@ public final class OreVirtualList<T> extends OreWidget {
             return;
         }
         float delta = measured - heights[index];
-        if (offsets[index + 1] <= scroll) scroll += delta;
+        if (offsets[index + 1] <= physics.position()) {
+            physics.shift(delta);
+        }
         heights[index] = measured;
         for (int i = index + 1; i < offsets.length; i++) {
             offsets[i] += delta;
@@ -578,9 +641,13 @@ public final class OreVirtualList<T> extends OreWidget {
         return result;
     }
 
-    private float clampScroll(float value) {
+    private float maxScroll() {
         float content = totalHeight();
         float height = bounds().height() > 0f ? bounds().height() : content;
-        return Math.max(0f, Math.min(Math.max(0f, content - height), value));
+        return Math.max(0f, content - height);
+    }
+
+    private float clampScroll(float value) {
+        return Math.max(0f, Math.min(maxScroll(), value));
     }
 }

@@ -176,9 +176,11 @@ class ControlsTest {
         tree.layout(new Rect2f(0f, 0f, 100f, 20f));
         float before = pane.scrollY();
         assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.WHEEL, 5f, 5f, -1, 0, 0)));
+        tree.update(0.05f);
         assertTrue(pane.scrollY() > before);
         float scrolled = pane.scrollY();
         assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.WHEEL, 5f, 5f, 1, 0, 0)));
+        tree.update(0.05f);
         assertTrue(pane.scrollY() < scrolled);
     }
 }

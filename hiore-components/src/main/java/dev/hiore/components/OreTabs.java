@@ -3,6 +3,7 @@ package dev.hiore.components;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.TextMetrics;
+import dev.hiore.core.anim.ScrollPhysics;
 import dev.hiore.core.anim.Spring;
 import dev.hiore.core.text.TextGeometry;
 import dev.hiore.layout.LayoutStyle;
@@ -118,7 +119,7 @@ public final class OreTabs extends OreInteractive {
     private boolean scrollable = true;
     private boolean addButtonVisible;
     private int selected;
-    private float scrollOffset;
+    private final ScrollPhysics scrollPhysics = new ScrollPhysics();
     private int hoveredTab = -1;
     private boolean addHover;
     private final Spring indicatorStart = new Spring();
@@ -204,7 +205,7 @@ public final class OreTabs extends OreInteractive {
         } else if (selected >= tabs.size()) {
             selected = tabs.size() - 1;
         }
-        scrollOffset = 0f;
+        scrollPhysics.stopAt(0f);
         markDirty();
     }
 
@@ -218,7 +219,7 @@ public final class OreTabs extends OreInteractive {
         for (int i = 0; i < count && i < selected; i++) {
             start += tabLength(i, count);
         }
-        return start - Math.round(scrollOffset);
+        return start - Math.round(scrollPhysics.position());
     }
 
     private int selectedTargetLength() {
@@ -247,6 +248,14 @@ public final class OreTabs extends OreInteractive {
         super.update(deltaSeconds);
         if (bounds().isEmpty() || tabs.isEmpty()) {
             return;
+        }
+        int max = maxScroll(totalTabLength());
+        if (!scrollable || max <= 0 || context.theme().reducedMotion()) {
+            if (scrollPhysics.isActive(max)) {
+                scrollPhysics.stopAt(Math.max(0f, Math.min(max, scrollPhysics.position())));
+            }
+        } else if (scrollPhysics.isActive(max)) {
+            scrollPhysics.advance(deltaSeconds, max, ScrollPhysics.defaultOverscrollLimit(availableLength()));
         }
         if (animatedIndicator()) {
             if (!indicatorReady) {
@@ -336,6 +345,10 @@ public final class OreTabs extends OreInteractive {
         return scrollable;
     }
 
+    public float scrollOffset() {
+        return scrollPhysics.position();
+    }
+
     public int hoveredTab() {
         return hoveredTab;
     }
@@ -386,6 +399,15 @@ public final class OreTabs extends OreInteractive {
                 : Math.max(icon, line) + PAD_X * 2 + close;
     }
 
+    private int totalTabLength() {
+        int count = tabs.size();
+        int total = 0;
+        for (int i = 0; i < count; i++) {
+            total += tabLength(i, count);
+        }
+        return total;
+    }
+
     private int maxScroll(int total) {
         return scrollable ? Math.max(0, total - availableLength()) : 0;
     }
@@ -408,10 +430,10 @@ public final class OreTabs extends OreInteractive {
             total += length;
         }
         int max = maxScroll(total);
-        if (count == 0) {
-            scrollOffset = 0f;
-        } else {
-            scrollOffset = Math.max(0f, Math.min(max, scrollOffset));
+        if (count == 0 || !scrollable || max <= 0) {
+            scrollPhysics.stopAt(0f);
+        } else if (!scrollPhysics.isActive(max)) {
+            scrollPhysics.clampBounds(max);
         }
     }
 
@@ -558,21 +580,22 @@ public final class OreTabs extends OreInteractive {
 
     @Override
     public boolean wheel(int delta) {
-        if (!isEnabled() || tabs.isEmpty() || !scrollable) {
+        if (delta == 0 || !isEnabled() || tabs.isEmpty() || !scrollable) {
             return false;
         }
-        int count = tabs.size();
-        int total = 0;
-        for (int i = 0; i < count; i++) {
-            total += tabLength(i, count);
-        }
-        int max = maxScroll(total);
+        int max = maxScroll(totalTabLength());
         if (max <= 0) {
             return false;
         }
-        float before = scrollOffset;
-        scrollOffset = Math.max(0f, Math.min(max, scrollOffset - delta * SCROLL_STEP));
-        return scrollOffset != before;
+        float step = -delta * SCROLL_STEP;
+        if (context.theme().reducedMotion()) {
+            float before = scrollPhysics.position();
+            float next = Math.max(0f, Math.min(max, before + step));
+            scrollPhysics.stopAt(next);
+            return next != before;
+        }
+        scrollPhysics.impulse(step, max, ScrollPhysics.defaultOverscrollLimit(availableLength()));
+        return true;
     }
 
     @Override
@@ -582,12 +605,9 @@ public final class OreTabs extends OreInteractive {
         }
 
         int count = tabs.size();
-        int total = 0;
-        for (int i = 0; i < count; i++) {
-            total += tabLength(i, count);
-        }
-        int max = maxScroll(total);
-        scrollOffset = Math.max(0f, Math.min(max, scrollOffset));
+        int total = totalTabLength();
+        float offset = scrollPhysics.position();
+        int roundedOffset = Math.round(offset);
 
         float x = bounds().x();
         float y = bounds().y();
@@ -615,7 +635,7 @@ public final class OreTabs extends OreInteractive {
             fillForm(ctx, ColorRole.SURFACE_CARD, x, y, w, h, Radius.LG);
         }
 
-        boolean clipped = scrollable && scrollOffset > 0f;
+        boolean clipped = scrollable && (offset != 0f || maxScroll(total) > 0);
         if (clipped) {
             ctx.pushClip(bounds());
         }
@@ -623,7 +643,7 @@ public final class OreTabs extends OreInteractive {
             int start = 0;
             for (int i = 0; i < count; i++) {
                 int length = tabLength(i, count);
-                int viewStart = start - Math.round(scrollOffset);
+                int viewStart = start - roundedOffset;
                 if (i == selected) {
                     fillSelected(ctx, viewStart, length);
                 } else if (i == hoveredTab) {
@@ -670,11 +690,10 @@ public final class OreTabs extends OreInteractive {
             return;
         }
 
-        int total = 0;
-        for (int i = 0; i < tabs.size(); i++) {
-            total += tabLength(i, tabs.size());
-        }
-        boolean clipped = scrollable && scrollOffset > 0f;
+        int total = totalTabLength();
+        float offset = scrollPhysics.position();
+        int roundedOffset = Math.round(offset);
+        boolean clipped = scrollable && (offset != 0f || maxScroll(total) > 0);
         if (clipped) {
             ctx.pushClip(bounds());
         }
@@ -682,7 +701,7 @@ public final class OreTabs extends OreInteractive {
             int start = 0;
             for (int i = 0; i < tabs.size(); i++) {
                 int length = tabLength(i, tabs.size());
-                int viewStart = start - Math.round(scrollOffset);
+                int viewStart = start - roundedOffset;
                 drawTab(ctx, i, viewStart, length);
                 start += length;
             }
@@ -885,7 +904,7 @@ public final class OreTabs extends OreInteractive {
             start += tabLength(i, count);
         }
         int length = tabLength(index, count);
-        int viewStart = start - Math.round(scrollOffset);
+        int viewStart = start - Math.round(scrollPhysics.position());
         // Mirror drawTab's close-icon rectangle exactly. The old hit test spanned the whole cross
         // axis and an offset slab of the main axis, so clicking the tab body (or blank space next to
         // the icon) could close the tab. Only the glyph area (with a 1px tolerance) should close.
@@ -907,7 +926,7 @@ public final class OreTabs extends OreInteractive {
         if (!contains(x, y) || (addButtonVisible && isAddHovered(x, y))) {
             return -1;
         }
-        float main = (placement.vertical() ? y - bounds().y() : x - bounds().x()) + scrollOffset;
+        float main = (placement.vertical() ? y - bounds().y() : x - bounds().x()) + scrollPhysics.position();
         int count = tabs.size();
         int start = 0;
         for (int i = 0; i < count; i++) {

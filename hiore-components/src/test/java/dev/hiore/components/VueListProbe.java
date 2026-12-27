@@ -119,6 +119,9 @@ final class VueListProbe {
         assertTrue(original.isOn());
         assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_DOWN, 5, 25, 0, 0, 0)));
         assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.WHEEL, 5, 25, -1, 0, 0)));
+        for (int i = 0; i < 60; i++) {
+            tree.update(0.02f);
+        }
         sync();
         assertSame(original, tree.focused());
         assertFalse(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_UP, 5, 5, 0, 0, 0)));

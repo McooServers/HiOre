@@ -1,6 +1,7 @@
 package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.anim.ScrollPhysics;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutEngine;
 import dev.hiore.layout.LayoutStyle;
@@ -21,14 +22,15 @@ public final class OreScrollPane extends OreWidget {
     private static final float FADE_SECONDS = Motion.BASE.millis() / 1000f;
     private static final float SCROLLBAR_TRACK_W = SizeToken.SCROLLBAR_W.value();
     private static final float SCROLLBAR_MIN_THUMB = SizeToken.SCROLLBAR_MIN_THUMB.value();
-    private static final float KEY_STEP = Space.XL.value() * Space.XS.value();
+    private static final float WHEEL_STEP = Space.XL.value() * Border.THICK.value();
 
     private final OreWidget content;
     private final ScrollBarPolicy policy;
     private final Rect2f thumb = new Rect2f();
     private final LayoutEngine contentEngine = new LayoutEngine();
+    private final ScrollPhysics physics = new ScrollPhysics();
     private boolean contentEngineReady;
-    private float scrollY;
+    private float lastMaxScroll;
     private float idle = IDLE_SECONDS + FADE_SECONDS;
     private boolean draggingThumb;
     private boolean focused;
@@ -80,7 +82,14 @@ public final class OreScrollPane extends OreWidget {
             content.style().minHeight(target);
             markDirty();
         }
-        scrollBy(0f);
+        float max = maxScroll();
+        if (max <= 0f) {
+            physics.stopAt(0f);
+        } else if (physics.position() > max && max < lastMaxScroll) {
+            physics.clampBounds(max);
+        }
+        lastMaxScroll = max;
+        content.setInputOffsetY(physics.position());
     }
 
     @Override
@@ -98,7 +107,7 @@ public final class OreScrollPane extends OreWidget {
     }
 
     public float scrollY() {
-        return scrollY;
+        return physics.position();
     }
 
     @Override
@@ -118,16 +127,15 @@ public final class OreScrollPane extends OreWidget {
     }
 
     public void scrollBy(float delta) {
-        scrollTo(scrollY + delta);
+        scrollTo(physics.position() + delta);
     }
 
     public void scrollTo(float targetY) {
-        float contentHeight = contentHeight();
-        float max = Math.max(0f, contentHeight - bounds().height());
+        float max = maxScroll();
         float next = Math.max(0f, Math.min(max, targetY));
-        boolean changed = next != scrollY;
-        scrollY = next;
-        content.setInputOffsetY(scrollY);
+        boolean changed = next != physics.position() || physics.isActive(max);
+        physics.stopAt(next);
+        content.setInputOffsetY(next);
         if (changed) {
             wake();
         }
@@ -135,9 +143,22 @@ public final class OreScrollPane extends OreWidget {
 
     @Override
     public boolean wheel(int delta) {
-        float before = scrollY;
-        scrollBy(-delta * KEY_STEP);
-        return scrollY != before;
+        if (delta == 0) {
+            return false;
+        }
+        float max = maxScroll();
+        if (max <= 0f) {
+            return false;
+        }
+        float step = -delta * WHEEL_STEP;
+        if (context.theme().reducedMotion()) {
+            float before = physics.position();
+            scrollTo(before + step);
+            return physics.position() != before;
+        }
+        physics.impulse(step, max, overscrollLimit());
+        wake();
+        return true;
     }
 
     @Override
@@ -195,8 +216,21 @@ public final class OreScrollPane extends OreWidget {
 
     @Override
     public void update(float deltaSeconds) {
-        idle += deltaSeconds;
-        content.setInputOffsetY(scrollY);
+        float max = maxScroll();
+        if (!draggingThumb) {
+            if (max <= 0f || context.theme().reducedMotion()) {
+                if (physics.isActive(max)) {
+                    physics.stopAt(Math.max(0f, Math.min(max, physics.position())));
+                }
+            } else if (physics.isActive(max)) {
+                physics.advance(deltaSeconds, max, overscrollLimit());
+                wake();
+            }
+        }
+        if (!draggingThumb && !physics.isActive(max)) {
+            idle += deltaSeconds;
+        }
+        content.setInputOffsetY(physics.position());
         super.update(deltaSeconds);
     }
 
@@ -220,8 +254,9 @@ public final class OreScrollPane extends OreWidget {
                 outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
             }
         }
+        float offset = physics.position();
         ctx.pushClip(bounds());
-        ctx.pushTransform(0f, -scrollY, Border.HAIRLINE.value());
+        ctx.pushTransform(0f, -offset, Border.HAIRLINE.value());
         try {
             content.renderBackground(ctx);
         } finally {
@@ -258,8 +293,9 @@ public final class OreScrollPane extends OreWidget {
         if (bounds().width() <= 0f || bounds().height() <= 0f) {
             return;
         }
+        float offset = physics.position();
         ctx.pushClip(bounds());
-        ctx.pushTransform(0f, -scrollY, Border.HAIRLINE.value());
+        ctx.pushTransform(0f, -offset, Border.HAIRLINE.value());
         try {
             content.renderForeground(ctx);
         } finally {
@@ -291,6 +327,14 @@ public final class OreScrollPane extends OreWidget {
         return contentHeight() > bounds().height() + 0.5f;
     }
 
+    private float maxScroll() {
+        return Math.max(0f, contentHeight() - bounds().height());
+    }
+
+    private float overscrollLimit() {
+        return ScrollPhysics.defaultOverscrollLimit(bounds().height());
+    }
+
     private float contentHeight() {
         return Math.max(finite(content.bounds().height()), finite(content.style().height()));
     }
@@ -305,9 +349,23 @@ public final class OreScrollPane extends OreWidget {
         float trackHeight = Math.max(Border.HAIRLINE.value(), bounds().height() - Border.THICK.value());
         float contentHeight = contentHeight();
         float ratio = contentHeight <= bounds().height() ? Border.HAIRLINE.value() : bounds().height() / contentHeight;
-        float thumbHeight = Math.max(SCROLLBAR_MIN_THUMB, trackHeight * ratio);
-        float maxScroll = Math.max(Border.HAIRLINE.value(), contentHeight - bounds().height());
-        float thumbY = trackTop + (trackHeight - thumbHeight) * (scrollY / maxScroll);
+        float baseThumbHeight = Math.max(SCROLLBAR_MIN_THUMB, trackHeight * ratio);
+        float rawMax = Math.max(0f, contentHeight - bounds().height());
+        float overscroll = physics.overscroll(rawMax);
+        float thumbHeight;
+        float thumbY;
+        if (overscroll != 0f) {
+            float limit = overscrollLimit();
+            float stretch = Math.abs(overscroll);
+            thumbHeight = Math.max(Math.min(baseThumbHeight, SCROLLBAR_MIN_THUMB * 0.5f),
+                    baseThumbHeight / (1f + stretch / Math.max(1f, limit * 0.75f)));
+            thumbY = overscroll < 0f ? trackTop : trackTop + trackHeight - thumbHeight;
+        } else {
+            thumbHeight = baseThumbHeight;
+            float maxScroll = Math.max(Border.HAIRLINE.value(), rawMax);
+            float clamped = Math.max(0f, Math.min(rawMax, physics.position()));
+            thumbY = trackTop + (trackHeight - thumbHeight) * (clamped / maxScroll);
+        }
         thumb.set(trackX, thumbY, SCROLLBAR_TRACK_W, thumbHeight);
     }
 
@@ -319,7 +377,7 @@ public final class OreScrollPane extends OreWidget {
         float maxScroll = Math.max(Border.HAIRLINE.value(), contentHeight - bounds().height());
         float travel = Math.max(Border.HAIRLINE.value(), trackHeight - thumb.height());
         float ratio = Math.max(0f, Math.min(Border.HAIRLINE.value(), (thumbTop - trackTop) / travel));
-        scrollY = ratio * maxScroll;
-        content.setInputOffsetY(scrollY);
+        physics.stopAt(ratio * maxScroll);
+        content.setInputOffsetY(physics.position());
     }
 }
