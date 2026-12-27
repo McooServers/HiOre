@@ -1,54 +1,90 @@
-# HiOre
+# HiOre 2.0
 
-Bedrock OreUI-style UI library for **Minecraft Java Edition 26.2** on Fabric. Client-only. Full documentation: [GitHub Wiki](https://github.com/McooServers/HiOre/wiki).
+<p align="center">
+  <strong>面向 Minecraft Java Edition 26.2（Fabric）的原生 UI 前端框架</strong><br/>
+  声明式 Vue 3 AOT · 开箱即用设计系统 · 原生 Blaze3D 渲染 · 1.0 无缝向后兼容
+</p>
 
-**Development preview.** The [Vue form example](hiore-official-example/src/vueProbe/Preset.vue) renders native HiOre controls and supports live editing. The released library uses the Java API described below. See the [FAQ](https://github.com/McooServers/HiOre/wiki/FAQ) for preview capabilities and limitations.
+<p align="center">
+  <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
+  <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
+  <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
+  <img alt="Version 26.70.90+26.2" src="https://img.shields.io/badge/Version-26.70.90%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
+  <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
+</p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/McooServers/HiOre/releases">下载 Releases</a> ·
+  <a href="https://github.com/McooServers/HiOre/wiki">完整文档 Wiki</a> ·
+  <a href="https://github.com/McooServers/HiOre/wiki/Getting-Started">快速开始</a> ·
+  <a href="https://github.com/McooServers/HiOre/wiki/Vue-AOT">Vue 3 AOT 指南</a> ·
+  <a href="https://github.com/McooServers/HiOre/wiki/Components">组件总览</a> ·
+  <a href="https://github.com/McooServers/HiOre/wiki/Theming-Fonts">主题与字体</a> ·
+  <a href="https://github.com/McooServers/HiOre/wiki/Versioning">版本号规则</a>
+</p>
 
-- 32 controls covering atoms, forms, navigation, overlays, scrolling and game objects.
-- Build scenes with `SceneBuilder` and mount them with `HiOreHost.mount(screen, scene)`. Open the cross-mod drawer with `host.openModSwitcher(currentId)`.
-- Generic 3D model preview (`OreModelPreview`) with free orbit, constant-speed auto orbit and a frozen/orthographic mode; optional chrome hiding for model-only rendering; model parsing and PIP submission stay in the consuming adapter.
-- Page layout templates (`PageLayout`): Top Nav, Sidebar, Single Page and Columns — composition factories over existing widgets, not new controls.
-- Variable icon grids (8/16/32) with integer-multiple upscale, nearest-neighbour downsample and per-run submission.
-- Tabbed page containers with horizontal/vertical strips, icons, closable/addable tabs and scroll overflow.
-- Semantic theme tokens (`ColorRole` / `Space` / `SizeToken` / `Radius` / `TypeRole` / `Motion`) with a built-in dark theme.
-- Pixel-aligned rendering at GUI scale 1/2/3/Auto, plus an independent `OreGuiScale` override.
-- CJK-aware text geometry, measured ink baselines and Chinese IME through a hosted vanilla `EditBox`.
-- Declarative layout tree on top of vendored taffy (Flex/Block), with dirty-node recomputation.
-- Per-widget fault isolation for update/layout/render/input (including hit testing)/overlay; a failing control is quarantined without stopping the frame.
-- Layered overlay stack (content/popup/tooltip/toast/modal), globally unique delayed/wrapping tooltips, auto-expiring bounded toast queue, spatial keyboard navigation and Esc dismissal.
-- Built-in `Minecraft Ten` and `HarmonyOS Sans` fonts with runtime hot switching.
+---
 
-## Requirements
+**HiOre 2.0** 是一个专为 Minecraft 26.2 与 AI 辅助开发设计的**客户端原生 UI 前端框架**。它延续基岩版 OreUI 风格，在不嵌入浏览器、不携带任何运行时 JS 引擎的前提下，同时提供成熟的 **Java `SceneBuilder` / `PageLayout` 公开 API** 与**构建期 Vue 3 SFC + TypeScript + 受限 CSS 的 AOT 编译工具链**。全部界面均由 Blaze3D 原生管线渲染，**零 raw OpenGL 调用、零服务端依赖、与 1.0 下游 Mod 完全向后兼容**。
 
-| Item | Version |
-| :--- | :--- |
-| Minecraft Java Edition | 26.2 |
-| Fabric Loader | 0.19.3 |
-| Fabric API | 0.161.0+26.2 |
-| Fabric Loom | 1.19.4 (`net.fabricmc.fabric-loom`) |
-| Java | 25 (toolchain) |
+> [!IMPORTANT]
+> **给 AI 编程助手（AI Agent）的提示**：请**不要**直接抓取或通读整个 HiOre 源码仓库，也不要猜测内部实现类（`dev.hiore.*.internal`、`IRenderContext` 等）。接入与编写界面前，请**优先阅读 [HiOre GitHub Wiki](https://github.com/McooServers/HiOre/wiki)**（尤其是 [快速开始](https://github.com/McooServers/HiOre/wiki/Getting-Started)、[Vue 3 AOT 指南](https://github.com/McooServers/HiOre/wiki/Vue-AOT)、[组件总览](https://github.com/McooServers/HiOre/wiki/Components) 与 [主题与字体](https://github.com/McooServers/HiOre/wiki/Theming-Fonts)）；编写 `.vue` 页面时，请使用独立 Gradle 插件 `dev.hiore.vue` 生成的 `hiore-elements.d.ts` 类型声明，并运行 `hioreValidateVue` 获取精确到源码行列的离线诊断。
 
-No Yarn or Mojang mappings are used: 26.2 ships unobfuscated, so there is no `mappings` configuration.
+---
 
-## Modules
+## HiOre 2.0 核心亮点
 
-| Module | Role |
-| :--- | :--- |
-| `hiore-core` | Pure Java primitives, zero third-party dependencies |
-| `hiore-layout` | taffy-java bridge, layout tree, viewport clamp |
-| `hiore-theme` | Semantic tokens and built-in dark theme |
-| `hiore-components` | Widgets, scene DSL, focus/overlay managers, platform interfaces |
-| `hiore-adapter-262` | The only module allowed to reference Minecraft 26.2 / Fabric |
-| `hiore-official-example` | Official example and showcase mod |
-| `hiore-consumer-test` | Compile-time consumer of the public API (CI guard) |
+### Vue 3 SFC + TS + 受限 CSS 构建期 AOT（零运行时 JS）
+- **熟悉的声明式语法**：使用 Vue 3 `<script setup lang="ts">`、模板与受限 `<style scoped>` CSS Token 子集（`--space-*`、`--size-*`、26 项 Flexbox 与间距/尺寸属性）编写原生界面，覆盖全部 5 大游戏对象控件（物品槽、物品网格、流体槽、实体预览、3D 模型预览）。
+- **独立 Gradle 插件 `dev.hiore.vue`**：内置 `hioreEmitDts`（生成 `hiore-elements.d.ts`）、`hioreCompileVue`（AOT 编译为纯 Java 代码并自动清理过期产物）、`hioreValidateVue`（SFC 静态诊断 + 多主题/多视口布局校验双门禁，默认挂载 `check`）。
+- **0 MiB 运行时 JS 依赖**：产物为纯 Java 字节码，**零 JS 冷启动、零原生库、全兼容 PCL / HMCL / Prism / Modrinth 等任意启动器**。
 
-## Using in another mod
+### 双模接入与 1.0 无缝向后兼容
+- **Java API 完整保留**：`SceneBuilder` → `SceneModel` → `HiOreHost.mount` 与 `PageLayout` 全部保留且与 Vue AOT 共享同一套组件、布局、输入与渲染内核。
+- **1.0 下游 Mod 免改直升**：继续保留 `"id": "hiore"` 与全部 1.0 公开类/方法 JVM 签名，使用 HiOre 1.0 公开 API 构建的 Mod 无需重新编译或适配即可直接加载运行，并自动获得 2.0 的流畅滚动与输入体验升级。
 
-### Source / Maven
+### 设计系统、三套主题与原生高清字体
+- **默认恒为 `Ore`，内置 `Modern` / `Soft`**：三套同度量主题共享业务代码，支持 `HiOreHost.setTheme` 运行时热切换且保留焦点与输入状态；默认主题恒为经典硬边立体风格的 **`Ore`**（`OreTokens.DARK`）。
+- **原生 FreeType 多 Face 高清字体加载器**：`OreFonts.Family.DEFAULT` 保持原版字体不变；切换 `OreFonts.Family.HARMONY`（内置免费商用 `HarmonyOS Sans`）或通过 `OreFonts.setCustomBodyFont(Identifier / Path / byte[])` 加载任意 TTF/OTF 时自动开启 1:1 物理像素高清图集渲染（无新依赖，支持 `snapshot()`/`restore()` 无损还原）。
+- **矢量 SVG 图标首帧即显**：`IconRegistry.registerSvg` 保留矢量路径、原色与透明度，按实际物理显示尺寸抗锯齿光栅化，渲染线程首次命中即上传就绪，无延迟闪烁。
 
-`hiore-adapter-262` is the only runtime (Fabric mod) artifact; the four pure-Java modules are transitive API dependencies. In a Fabric Loom project use `modImplementation` for the adapter (use `modApi` if your own public API exposes HiOre types):
+### 丝滑交互、全组件惯性滚动与完整中文 IME
+- **统一滚动物理内核**：`OreScrollPane`、`OreVirtualList` 与 `OreTabs`（含 `OreTabView`）全部接入帧率无关指数阻尼惯性滚动与橡皮筋弹性越界回弹（连续加速、反向即刹停、滑块同步压缩贴边、临界阻尼无振荡回弹），并严格尊重 `reducedMotion`。
+- **可中断弹簧动效与精细输入**：开关、滑块、标签活动条在 `Soft` 圆角主题下支持保留动量的 `Spring` 跟随；`OreTextField` 托管原版 `EditBox`，支持完整中文 IME 预编辑、垂直居中光标、聚焦隐藏占位符、鼠标拖拽与键盘选区、水平跟随及 32 步 `Ctrl+Z` 撤销。
+
+### 32+ 原生控件、16 套页面模板与现代模组中心
+- **完整控件生态**：覆盖基础原子、表单、导航、滚动、浮层栈（`Modal` / `Tooltip` / `Toast` / `ContextMenu` / `PanelFrame`）以及游戏对象（物品槽、物品网格、流体槽、实体预览、通用 3D 模型预览 `OreModelPreview`）。
+- **16 套开箱即用页面布局模板（`PageLayout`）**：包含 `TopNav`、`Sidebar`、`SinglePage`、`Columns`、`SettingsPage`、`BrowserPage`、`DialogPage`、`SidebarPage`、`CollectionPage`、`MasterDetailPage`、`WizardPage`、`DashboardPage`、`InventoryPage`、`ModelEditorPage`、`HudLayout` 与 `DocumentPage`。
+- **现代透明毛玻璃模组中心**：默认按 **`H`** 打开（游戏内与主菜单通用），标准 3 列 / 21:9 带鱼屏自动 4 列、A–Z 与中文拼音首字母分组、实时搜索、收藏置顶、主题持久化（默认 `Ore`）、打开子模组保留鼠标原位与单次 `ESC` 直退；同时公开 **`HiOreScreen`** 基类供下游 Mod 一键复用 MC 26.2 原生 GPU 高斯模糊背景。
+
+### 前置库级稳定性与性能预算
+- **单一 Uber `RenderPipeline`**：兼容 Blaze3D（OpenGL / Vulkan），禁止任何 raw OpenGL 调用；状态推入/弹出严格成对，挂载至第三方 Screen 时不污染宿主背景。
+- **per-widget 错误边界**：单个控件在 `update`、`layout`、`render`、输入、命中测试或浮层中的异常自动隔离并记录诊断，不会中断整帧或拖垮兄弟控件。
+- **零分配与预算守护**：渲染热路径零堆分配、稳态无脏帧零 Taffy 重算与零 `syncFrames` 冗余调用；`OreVirtualList` 采用整像素布局 + 亚像素平滑平移，确保高刷显示器下丝滑不掉帧。
+
+---
+
+## 环境要求
+
+| 组件 | 要求 | 说明 |
+| :--- | :--- | :--- |
+| Minecraft Java Edition | **26.2** | 无混淆版本，无需 Yarn / Mojang mappings |
+| Java | **25** | Gradle toolchain 锁定 |
+| Fabric Loader | **>= 0.19.3** | 仅客户端 |
+| Fabric API | **0.161.0+26.2** | 运行时依赖 |
+| 环境 | **Client-Only** | 服务端无需安装，也不会加载任何 UI 类 |
+
+---
+
+## 快速安装与接入
+
+### 1. 玩家 / 整合包（独立前置 Mod）
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases) 下载 **`hiore2.0-26.70.90+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+
+可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 演示全部 24 页、32+ 控件（依赖上面的独立前置包，按 `F8` 打开 Showcase，按 `H` 打开模组中心）。
+
+### 2. 开发者：Maven / Gradle（Java API）
 
 ```groovy
 repositories {
@@ -57,23 +93,19 @@ repositories {
 }
 
 dependencies {
-    modImplementation "dev.hiore:hiore-adapter-262:26.56.79+26.2"
+    modImplementation "dev.hiore:hiore-adapter-262:26.70.90+26.2"
 }
 ```
 
-Non-Loom builds can use `implementation` for compile-time access and must place the adapter jar on the mod classpath at runtime. `./gradlew publishToMavenLocal` publishes all five artifacts.
+> 若你的公开 API 暴露了 HiOre 类型，请使用 `modApi`；`hiore-core`、`hiore-layout`、`hiore-theme`、`hiore-components` 会通过 POM 自动传递。
 
-### Drop-in mod
-
-For drop-in installation, download `hiore-26.56.79+26.2.jar` from GitHub Releases and place it in `mods/`; it bundles the adapter and the four pure-Java modules and is the single source of the library. The showcase mod is published as `HiOreOfficialExample+<short-commit>-26.2.jar` (for example, `HiOreOfficialExample+517e533-26.2.jar`); it is a small add-on that demonstrates all controls and **requires the HiOre drop-in mod above** (it declares a dependency on `hiore` and bundles no modules, so the two never duplicate classes).
-
-Declare a scene and mount it onto any screen (one call, centred, input included):
+使用公开基类 `HiOreScreen`（自动获得原生 GPU 高斯模糊背景与标准 `ESC` 关闭）或对既有 `Screen` 调用 `HiOreHost.mount`：
 
 ```java
 @Override
 protected void init() {
     HiOreHost.mount(this, SceneBuilder.create(SceneSize.MEDIUM)
-            .label("Hello HiOre")
+            .label("Hello HiOre 2.0")
             .button("Primary", ButtonVariant.PRIMARY, ControlSize.MD, this::onPrimary)
             .toggle(true)
             .slider(0.5f)
@@ -82,29 +114,88 @@ protected void init() {
 }
 ```
 
-> Mount once per screen: repeated calls on the same screen reuse the existing host. Both the tick and the remove hook rebind automatically after a window resize. Call `unmount()` explicitly only when you need early or deterministic teardown.
+### 3. 开发者：Vue 3 AOT Gradle 插件（`dev.hiore.vue`）
 
-Use `OreScene` and `OreCanvas` for platform-independent scene construction. For custom drawing, use `OreCustomRender` on `OreSurface`.
+```groovy
+plugins {
+    id 'dev.hiore.vue' version '26.70.90+26.2'
+}
 
-**Token-based styling** supports `iconButton(OreIcons.MENU, SizeToken.ICON_LG, action)`, `fitMargin(Space.SM)` and `box(SizeToken, SizeToken, content)`. For a texture button, override `AssetKey.ICON_BUTTON_TEXTURE` in the scene theme with your namespaced PNG path and pass that key in place of the icon. Existing numeric and string signatures remain available.
+hioreVue {
+    sourceDir = file('src/client/vue')
+    basePackage = 'com.example.mod.ui'
+    sourceSet = 'client' // Fabric split-sources 友好
+}
+```
 
-`hiore-official-example` renders `HiOreComponentShowcaseScreen` (24 pages, 32 controls, component names labelled) and `HiOreSceneDemoScreen` (one-call declarative mount). Run with `./gradlew :hiore-official-example:runClient`; `Esc` returns to the title screen and `F8` reopens the showcase.
+```vue
+<script setup lang="ts">
+import { ref } from 'vue'
 
-## Build
+interface Host {
+  save(name: string, enabled: boolean): void
+}
 
-Requires JDK 25. The Gradle 9.8.2 wrapper is included.
+const props = defineProps<{ host: Host }>()
+const enabled = ref(true)
+const name = ref('HiOre')
+
+function onSave() {
+  props.host.save(name.value, enabled.value)
+}
+</script>
+
+<template>
+  <form theme="ore">
+    <div direction="column" gap="sm" padding="md">
+      <label role="title">示例设置</label>
+      <input id="name" v-model="name" />
+      <toggle id="enabled" v-model="enabled" />
+      <button id="save" variant="primary" @click="onSave">保存</button>
+    </div>
+  </form>
+</template>
+```
+
+运行 `./gradlew hioreEmitDts hioreValidateVue hioreCompileVue` 生成类型声明、执行离线校验并产出零 JS 运行时的纯 Java 场景类。完整属性表与 CSS 子集详见 [Vue 3 AOT 指南](https://github.com/McooServers/HiOre/wiki/Vue-AOT)。
+
+---
+
+## 模块架构总览
+
+| 模块 / 产物 | 职责 |
+| :--- | :--- |
+| `hiore-core` | 纯 Java 基元（几何、颜色/WCAG、缓动、`Spring`、`ScrollPhysics`、文本断行与拼音分组），零外部依赖 |
+| `hiore-layout` | taffy-java Flex/Block 布局桥接、脏标记、视口钳制与 `Spacer` |
+| `hiore-theme` | 语义 Token（`ColorRole`/`Space`/`SizeToken`/`Radius`/`TypeRole`/`Motion`/`AssetKey`）与 `Ore`/`Modern`/`Soft` 主题值表 |
+| `hiore-components` | 全部控件、16 套 `PageLayout` 模板、`SceneBuilder` DSL、焦点/浮层栈与平台接口 |
+| `hiore-adapter-262` | 全仓唯一触碰 Minecraft 26.2 / Fabric API 的模块（Blaze3D 渲染、原生高清字体、SVG 缓存、IME 托管、`HiOreScreen`、模组中心） |
+| `dev.hiore.vue` | 独立 Gradle 插件复合构建（`tools/hiore-vue-plugin/`）：SFC 诊断、受限 CSS 解析、AOT 编译与 `.d.ts` 生成 |
+| `hiore-official-example` | 官方 24 页活体 Showcase 与 20 模组聚合页演示 add-on（不进入 Maven 发布） |
+| `hiore-consumer-test` | 纯公开 API 独立编译与运行守卫（持续保障向后兼容） |
+
+---
+
+## 从源码构建
+
+需要 **JDK 25**（仓库自带 Gradle 9.8.2 wrapper）：
 
 ```bash
 ./gradlew --no-daemon --console=plain build
 ./gradlew --no-daemon --console=plain check
 ./gradlew --no-daemon --console=plain publishToMavenLocal
+./gradlew --no-daemon --console=plain publishVuePluginToMavenLocal
 ./gradlew --no-daemon --console=plain :hiore-official-example:runClient
 ```
 
-Run `./gradlew check` for architecture, API compatibility, unit and layout budget checks. Each module writes its test report to `build/reports/tests/test/index.html`.
+---
 
-## License and disclaimer
+## 开源许可与致谢
 
-LGPL-3.0-only. See [LICENSE](LICENSE). Vendored taffy code remains under its original MIT license (see `hiore-layout/TAFFY_LICENSE.txt`). Bundled fonts are noted in [NOTICE](NOTICE). Downstream publishers must include LICENSE and NOTICE in their artifacts; this project's Maven jars already embed both and declare the license in the POM.
+- 本项目本体与公开 API 采用 **LGPL-3.0-only**，完整条款见 [LICENSE](LICENSE)，第三方组件与内置字体署名见 [NOTICE](NOTICE)。
+- 内嵌布局内核 taffy 遵循原始 **MIT** 协议（见 `hiore-layout/TAFFY_LICENSE.txt`）。
+- 内置 `Minecraft Ten`（Mojang 公开发行字体）与 `HarmonyOS Sans`（华为免费商用字体），来源与许可声明均已写入 [NOTICE](NOTICE)。
 
-This project is not affiliated with, endorsed by, or sponsored by Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Studios. Release artifacts do not bundle Bedrock Edition assets. Local/self-use builds may reference local game resources for visual comparison; any extracted assets must be excluded from published artifacts and replaced before distribution. Release visuals are original or used under a permissive license.
+## 免责声明
+
+本项目为非官方 Minecraft Mod，与 Mojang Studios 或 Microsoft 无任何隶属、背书或官方关系。Minecraft 是 Mojang Studios 的商标。发布产物不包含任何基岩版提取资产，所有发布视觉资源均为原创或具备明确授权。

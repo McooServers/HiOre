@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "hiore",
   "version": "${version}",
-  "name": "HiOre",
-  "description": "HiOre — OreUI-style UI library for Minecraft 26.2 (adapter and bundled fonts).",
+  "name": "HiOre 2.0",
+  "description": "HiOre 2.0 — Native UI framework for Minecraft 26.2 (Fabric): Ore/Modern/Soft themes, Vue 3 AOT, HD fonts & smooth scrolling.",
   "authors": [
     "HiOre"
   ],

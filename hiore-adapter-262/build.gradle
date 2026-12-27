@@ -27,7 +27,7 @@ def adapterJar = tasks.named('jar', Jar)
 tasks.register('standaloneJar', Jar) {
     group = 'build'
     description = 'Builds a drop-in HiOre front mod with the pure-Java modules flattened into the same jar.'
-    archiveBaseName = rootProject.archives_base_name
+    archiveBaseName = 'hiore2.0'
     archiveClassifier = 'standalone'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     dependsOn adapterJar, moduleJars

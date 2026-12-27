@@ -30,7 +30,7 @@ jobs:
           SHORT_SHA="$(git rev-parse --short=7 HEAD)"
           MC_VERSION="${VERSION#*+}"
           mkdir dist
-          cp "hiore-adapter-262/build/libs/hiore-${VERSION}-standalone.jar" "dist/hiore-${VERSION}.jar"
+          cp "hiore-adapter-262/build/libs/hiore2.0-${VERSION}-standalone.jar" "dist/hiore2.0-${VERSION}.jar"
           cp "hiore-official-example/build/libs/hiore-official-example-${VERSION}.jar" \
             "dist/HiOreOfficialExample+${SHORT_SHA}-${MC_VERSION}.jar"
           ls -l dist
@@ -38,20 +38,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cat > release-notes.txt <<'NOTES'
+          cat > release-notes.txt <<NOTES
           Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25
 
-          - 新增只读 HUD 挂载、真实物品与流体及实体绑定、主题化图标按钮和布局参数。
-          - 修复宿主裁剪与输入焦点、浮层派发、实体预览裁切、折叠闪动及滚动区翻页。
-          - 优化帧更新顺序与文本缓存，加入独立 jar 消费和发布检查。
+          HiOre 2.0 发布：原生声明式 Vue 3 前端体验。
 
-          将 hiore 前置包放入 mods。可选的 HiOreOfficialExample 示例包需要与前置包一起安装。
+          - 独立前置包 hiore2.0-${VERSION}.jar 放入 mods 即可；Mod ID 保持 "id": "hiore"，1.0 时代下游 Mod 零修改向后兼容。
+          - 独立 Gradle 插件 dev.hiore.vue：Vue 3 SFC 构建期 AOT，0 运行时 JS。
+          - 默认 Ore 主题，支持 Modern / Soft 热切换。
+          - 原生 FreeType 多 Face 高清字体与 SVG 首帧渲染。
+          - 全组件惯性滚动与弹性回弹。
+          - 16 套 PageLayout 页面模板。
+          - 现代透明模组中心（H）与 HiOreScreen 高斯模糊基类。
+          - 可选的 HiOreOfficialExample 示例包需要与前置包一起安装。
+
           [接入与更新说明](https://github.com/McooServers/HiOre/wiki/Versioning)
           NOTES
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/*.jar --clobber
           else
             gh release create "$GITHUB_REF_NAME" dist/*.jar \
-              --title "HiOre ${GITHUB_REF_NAME#v}" \
+              --title "HiOre 2.0 (${GITHUB_REF_NAME#v})" \
               --verify-tag --notes-file release-notes.txt --generate-notes
           fi
