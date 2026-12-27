@@ -180,4 +180,24 @@ public final class PageLayout {
         return DialogPage.create(context, spec);
     }
 
+    /** Official SidebarPage factory (B3-b, scrollable sidebar navigation + content pane). */
+    public static SidebarPage sidebarPage(ComponentContext context, SidebarPageSpec spec) {
+        return SidebarPage.create(context, spec);
+    }
+
+    /** Official CollectionPage factory (B3-b, responsive multi-column card grid). */
+    public static CollectionPage collection(ComponentContext context, CollectionSpec spec) {
+        return CollectionPage.create(context, spec);
+    }
+
+    /** Official MasterDetailPage factory (B3-b, split master list and scrollable detail pane). */
+    public static MasterDetailPage masterDetail(ComponentContext context, MasterDetailSpec spec) {
+        return MasterDetailPage.create(context, spec);
+    }
+
+    /** Official WizardPage factory (B3-b, multi-step wizard with progress and footer controls). */
+    public static WizardPage wizard(ComponentContext context, WizardSpec spec) {
+        return WizardPage.create(context, spec);
+    }
+
 }

@@ -196,6 +196,113 @@ class PageLayoutTest {
         }
     }
 
+    @Test
+    void batchOneTemplatesSupportMinimalLongEmptyNarrowThreeThemesAndNavigation() {
+        ComponentContext ctx = TestFixtures.context();
+        List<Rect2f> viewports = List.of(new Rect2f(0f, 0f, 320f, 240f), new Rect2f(0f, 0f, 720f, 450f));
+        List<dev.hiore.theme.OreTheme> themes = List.of(OreTokens.DARK, OreTokens.MODERN, OreTokens.SOFT);
+
+        dev.hiore.components.layout.SidebarPage sidebar = PageLayout.sidebarPage(ctx,
+                dev.hiore.components.layout.SidebarPageSpec.of("侧栏设置", List.of(
+                        dev.hiore.components.layout.SidebarSection.of("general", "常规选项", () -> label(ctx, "常规内容")),
+                        dev.hiore.components.layout.SidebarSection.of("advanced", "超长高级选项测试文本截断",
+                                () -> label(ctx, "高级内容")))));
+        dev.hiore.components.layout.SidebarPage emptySidebar = PageLayout.sidebarPage(ctx,
+                dev.hiore.components.layout.SidebarPageSpec.of("空侧栏", List.of()));
+
+        dev.hiore.components.layout.CollectionPage collection = PageLayout.collection(ctx,
+                new dev.hiore.components.layout.CollectionSpec(
+                        TestFixtures.text("图鉴集合"),
+                        TestFixtures.text("双列卡片集合模板"),
+                        3,
+                        List.of(label(ctx, "卡片一"), label(ctx, "卡片二"), label(ctx, "卡片三"), label(ctx, "超长卡片四名称")),
+                        List.of(),
+                        TestFixtures.text("共 4 项"),
+                        null));
+        dev.hiore.components.layout.CollectionPage emptyCollection = PageLayout.collection(ctx,
+                dev.hiore.components.layout.CollectionSpec.of("空图鉴", List.of()));
+
+        dev.hiore.components.layout.MasterDetailPage masterDetail = PageLayout.masterDetail(ctx,
+                dev.hiore.components.layout.MasterDetailSpec.of("任务指南", List.of(
+                        dev.hiore.components.layout.MasterDetailItem.of("m1", "第一章", "入门简介", () -> label(ctx, "第一章正文")),
+                        dev.hiore.components.layout.MasterDetailItem.of("m2", "第二章超长标题", "进阶内容", () -> label(ctx, "第二章正文")))));
+        dev.hiore.components.layout.MasterDetailPage emptyMaster = PageLayout.masterDetail(ctx,
+                dev.hiore.components.layout.MasterDetailSpec.of("空指南", List.of()));
+
+        boolean[] finished = { false };
+        boolean[] cancelled = { false };
+        dev.hiore.components.layout.WizardPage wizard = PageLayout.wizard(ctx,
+                dev.hiore.components.layout.WizardSpec.of("创建向导", List.of(
+                        dev.hiore.components.layout.WizardStep.of("基础信息", "填写名称与说明", () -> label(ctx, "步骤一")),
+                        dev.hiore.components.layout.WizardStep.of("确认提交", "检查并完成创建", () -> label(ctx, "步骤二"))),
+                        () -> finished[0] = true,
+                        () -> cancelled[0] = true));
+        dev.hiore.components.layout.WizardPage emptyWizard = PageLayout.wizard(ctx,
+                dev.hiore.components.layout.WizardSpec.of("空向导", List.of(), () -> { }, () -> { }));
+
+        List<OreWidget> roots = List.of(
+                sidebar.root(), emptySidebar.root(),
+                collection.root(), emptyCollection.root(),
+                masterDetail.root(), emptyMaster.root(),
+                wizard.root(), emptyWizard.root());
+
+        for (dev.hiore.theme.OreTheme theme : themes) {
+            ctx.setTheme(theme);
+            for (Rect2f vp : viewports) {
+                for (OreWidget root : roots) {
+                    ComponentTree tree = new ComponentTree(root);
+                    tree.layout(vp);
+                    tree.update(0.016f);
+                    tree.layout(vp);
+                    assertTrue(root.bounds().width() > 0f && root.bounds().height() > 0f);
+                    assertTrue(tree.failures().isEmpty());
+                }
+            }
+        }
+
+        // Interactive navigation checks
+        assertEquals(0, sidebar.selectedIndex());
+        sidebar.select(1);
+        assertEquals(1, sidebar.selectedIndex());
+        assertEquals(-1, emptySidebar.selectedIndex());
+
+        assertEquals(3, collection.columns());
+        collection.setItems(List.of());
+        collection.setStatus(TestFixtures.text("0 项"));
+
+        assertEquals(0, masterDetail.selectedIndex());
+        masterDetail.select(1);
+        assertEquals(1, masterDetail.selectedIndex());
+        assertEquals(-1, emptyMaster.selectedIndex());
+
+        assertEquals(0, wizard.stepIndex());
+        assertEquals(2, wizard.stepCount());
+        wizard.back();
+        assertEquals(0, wizard.stepIndex());
+        wizard.next();
+        assertEquals(1, wizard.stepIndex());
+        wizard.next();
+        assertTrue(finished[0]);
+        assertEquals(-1, emptyWizard.stepIndex());
+
+        // Steady-state layout budget (< 0.2ms)
+        Rect2f budgetViewport = new Rect2f(0f, 0f, 720f, 450f);
+        for (OreWidget root : List.of(sidebar.root(), collection.root(), masterDetail.root(), wizard.root())) {
+            ComponentTree tree = new ComponentTree(root);
+            tree.layout(budgetViewport);
+            for (int i = 0; i < 100; i++) {
+                tree.layout(budgetViewport);
+            }
+            long start = System.nanoTime();
+            for (int i = 0; i < 500; i++) {
+                tree.layout(budgetViewport);
+            }
+            double avgMs = (System.nanoTime() - start) / 1e6 / 500.0;
+            System.out.printf(java.util.Locale.ROOT, "b3b.steadyAvgMs=%.5f%n", avgMs);
+            assertTrue(avgMs < 0.2, "B3-b template steady layout exceeded 0.2ms budget: " + avgMs);
+        }
+    }
+
     private static OreLabel label(ComponentContext context, String text) {
         return new OreLabel(context, TestFixtures.text(text), TypeRole.BODY, LabelOverflow.CLIP, 100);
     }

@@ -117,11 +117,17 @@ public final class OreScrollPane extends OreWidget {
     }
 
     public void scrollBy(float delta) {
+        scrollTo(scrollY + delta);
+    }
+
+    public void scrollTo(float targetY) {
         float contentHeight = contentHeight();
         float max = Math.max(0f, contentHeight - bounds().height());
-        scrollY = Math.max(0f, Math.min(max, scrollY + delta));
+        float next = Math.max(0f, Math.min(max, targetY));
+        boolean changed = next != scrollY;
+        scrollY = next;
         content.setInputOffsetY(scrollY);
-        if (delta != 0f) {
+        if (changed) {
             wake();
         }
     }

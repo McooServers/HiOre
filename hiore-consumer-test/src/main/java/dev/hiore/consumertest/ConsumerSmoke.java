@@ -8,14 +8,22 @@ import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.layout.BrowserPage;
 import dev.hiore.components.layout.BrowserSpec;
+import dev.hiore.components.layout.CollectionPage;
+import dev.hiore.components.layout.CollectionSpec;
 import dev.hiore.components.layout.DialogPage;
 import dev.hiore.components.layout.DialogSize;
 import dev.hiore.components.layout.DialogSpec;
+import dev.hiore.components.layout.MasterDetailPage;
+import dev.hiore.components.layout.MasterDetailSpec;
 import dev.hiore.components.layout.NavItem;
 import dev.hiore.components.layout.NavSpec;
 import dev.hiore.components.layout.PageLayout;
 import dev.hiore.components.layout.SettingsPage;
 import dev.hiore.components.layout.SettingsSpec;
+import dev.hiore.components.layout.SidebarPage;
+import dev.hiore.components.layout.SidebarPageSpec;
+import dev.hiore.components.layout.WizardPage;
+import dev.hiore.components.layout.WizardSpec;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
 
@@ -65,6 +73,24 @@ public final class ConsumerSmoke {
 
     public static DialogPage dialogTemplate(ComponentContext context) {
         return PageLayout.dialog(context, DialogSpec.of("Dialog", DialogSize.STANDARD, null, java.util.List.of()));
+    }
+
+    public static SidebarPage sidebarTemplate(ComponentContext context) {
+        return PageLayout.sidebarPage(context, SidebarPageSpec.of("Sidebar", java.util.List.of()));
+    }
+
+    public static CollectionPage collectionTemplate(ComponentContext context) {
+        return PageLayout.collection(context, CollectionSpec.of("Collection", java.util.List.of()));
+    }
+
+    public static MasterDetailPage masterDetailTemplate(ComponentContext context) {
+        return PageLayout.masterDetail(context, MasterDetailSpec.of("Master", java.util.List.of()));
+    }
+
+    public static WizardPage wizardTemplate(ComponentContext context) {
+        return PageLayout.wizard(context, WizardSpec.of("Wizard", java.util.List.of(), () -> {
+        }, () -> {
+        }));
     }
 
     public static SceneModel declarativeScene() {

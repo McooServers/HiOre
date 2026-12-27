@@ -19,11 +19,11 @@ public final class OreButton extends OreInteractive {
     private static final float HAIRLINE = Border.HAIRLINE.value();
     private static final float THICK = Border.THICK.value();
 
-    private final ButtonVariant variant;
+    private ButtonVariant variant;
     private final ControlSize size;
     private IText text;
     private final Runnable action;
-    private final TypeRole fontRole;
+    private TypeRole fontRole;
     private LiteralText display;
     private TextMetrics metrics;
     private float measuredWidth = Float.NaN;
@@ -44,6 +44,16 @@ public final class OreButton extends OreInteractive {
     public void setText(IText text) {
         this.text = text;
         measuredWidth = Float.NaN;
+    }
+
+    public void setVariant(ButtonVariant next) {
+        if (next == null || this.variant == next) {
+            return;
+        }
+        this.variant = next;
+        this.fontRole = next == ButtonVariant.HERO ? TypeRole.TITLE : TypeRole.LABEL;
+        measuredWidth = Float.NaN;
+        markDirty();
     }
 
     @Override
