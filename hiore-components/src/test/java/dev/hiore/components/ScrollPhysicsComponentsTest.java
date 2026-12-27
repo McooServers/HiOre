@@ -328,4 +328,66 @@ class ScrollPhysicsComponentsTest {
             assertEquals(0f, reduced.scrollOffset(), 0.01f);
         }
     }
+
+    @Test
+    void steadyScrollDoesNotTriggerSyncFrames() {
+        ComponentContext ctx = TestFixtures.context();
+        int[] syncCalls = {0};
+        OreWidget content = new OreWidget(ctx) {
+            @Override
+            public void syncFrames() {
+                syncCalls[0]++;
+                super.syncFrames();
+            }
+        };
+        content.style().width(200f).height(500f);
+        OreScrollPane pane = new OreScrollPane(ctx, content, ScrollBarPolicy.ALWAYS);
+        pane.style().width(200f).height(100f);
+        ComponentTree tree = new ComponentTree(pane);
+        Rect2f viewport = new Rect2f(0f, 0f, 200f, 100f);
+        tree.layout(viewport);
+        int afterInitialLayout = syncCalls[0];
+        assertTrue(afterInitialLayout >= 1);
+
+        assertTrue(pane.wheel(-2));
+        for (int i = 0; i < 10; i++) {
+            tree.update(0.016f);
+            tree.layout(viewport);
+        }
+        assertTrue(pane.scrollY() > 0f);
+        assertEquals(afterInitialLayout, syncCalls[0],
+                "steady scroll frames must not re-run syncFrames or content measurement");
+    }
+
+    @Test
+    void virtualListUsesSubpixelTransformWithPairedPopDuringGlide() {
+        OreVirtualList<String> list = createVirtualList(TestFixtures.context(), 100f, 20);
+        assertTrue(list.wheel(-1));
+        list.update(0.004f);
+        float scroll = list.scroll();
+        float expectedFrac = scroll - (float) Math.floor(scroll);
+        assertTrue(expectedFrac > 0.01f && expectedFrac < 0.99f,
+                "expected fractional scroll during early glide: " + scroll);
+
+        int[] pushes = {0};
+        int[] pops = {0};
+        float[] capturedDy = {0f};
+        TestRenderContext ctx = new TestRenderContext() {
+            @Override
+            public void pushTransform(float translateX, float translateY, float scale) {
+                pushes[0]++;
+                capturedDy[0] = translateY;
+            }
+
+            @Override
+            public void popTransform() {
+                pops[0]++;
+            }
+        };
+        list.renderBackground(ctx);
+        list.renderForeground(ctx);
+        assertEquals(2, pushes[0], "background and foreground must apply subpixel transform");
+        assertEquals(2, pops[0], "every pushTransform must have a paired popTransform");
+        assertEquals(-expectedFrac, capturedDy[0], 0.001f);
+    }
 }

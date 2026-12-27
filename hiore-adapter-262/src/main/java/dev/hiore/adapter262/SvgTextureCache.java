@@ -8,10 +8,12 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Shared client-thread cache. Extract only submits a request. Upload and eviction run between frames. */
+/** Shared client-thread cache. Uploads immediately on render-thread miss and falls back to tick prep. */
 final class SvgTextureCache {
     private static final Logger LOG = LoggerFactory.getLogger("hiore-svg");
     private static final int PIXEL_BUDGET = 4096 * 4096;
+    private static final long EVICT_IDLE_TICKS = 6000;
+    private static final int MAX_TICK_UPLOADS = 64;
     private static final Entry[] SLOTS = new Entry[256];
     private static int pixels;
     private static long tick;
@@ -27,12 +29,14 @@ final class SvgTextureCache {
 
     static Identifier request(SvgDocument svg, int width, int height, int color) {
         Entry free = null;
+        Entry exactPending = null;
         Entry best = null;
         int distance = Integer.MAX_VALUE;
-        boolean pending = false;
         for (Entry e : SLOTS) {
             if (e.svg == null) {
-                free = e;
+                if (free == null) {
+                    free = e;
+                }
             } else if (e.svg == svg && e.color == color) {
                 int delta = Math.abs(e.width - width) + Math.abs(e.height - height);
                 if (delta == 0) {
@@ -40,19 +44,41 @@ final class SvgTextureCache {
                     if (e.ready) {
                         return e.id;
                     }
-                    pending = true;
+                    if (e.failed) {
+                        return null;
+                    }
+                    exactPending = e;
                 } else if (e.ready && delta < distance) {
                     distance = delta;
                     best = e;
                 }
             }
         }
-        if (!pending && free != null) {
-            free.svg = svg;
-            free.width = width;
-            free.height = height;
-            free.color = color;
-            free.used = tick;
+        Entry target = exactPending;
+        Minecraft client = Minecraft.getInstance();
+        TextureManager manager = (client != null && client.isSameThread()) ? client.getTextureManager() : null;
+        if (target == null) {
+            if (free == null && manager != null) {
+                free = evictOldest(manager, null);
+            }
+            if (free != null) {
+                free.svg = svg;
+                free.width = width;
+                free.height = height;
+                free.color = color;
+                free.used = tick;
+                target = free;
+            }
+        }
+        if (target != null && !target.ready && !target.failed && manager != null
+                && makeRoom(manager, width * height, target)) {
+            try {
+                target.upload(manager);
+                return target.id;
+            } catch (RuntimeException error) {
+                target.failed = true;
+                LOG.warn("SVG upload failed for {}", target.id, error);
+            }
         }
         return best == null ? null : best.id;
     }
@@ -65,9 +91,10 @@ final class SvgTextureCache {
             if (e.svg == null) {
                 continue;
             }
-            if (tick - e.used > 100) {
+            if (tick - e.used > EVICT_IDLE_TICKS) {
                 e.release(manager);
-            } else if (!e.ready && !e.failed && uploads < 8 && makeRoom(manager, e.width * e.height)) {
+            } else if (!e.ready && !e.failed && uploads < MAX_TICK_UPLOADS
+                    && makeRoom(manager, e.width * e.height, e)) {
                 uploads++;
                 try {
                     e.upload(manager);
@@ -79,18 +106,24 @@ final class SvgTextureCache {
         }
     }
 
-    private static boolean makeRoom(TextureManager manager, int area) {
-        while (pixels + area > PIXEL_BUDGET) {
-            Entry oldest = null;
-            for (Entry e : SLOTS) {
-                if (e.ready && e.used < tick - 1 && (oldest == null || e.used < oldest.used)) {
-                    oldest = e;
-                }
+    private static Entry evictOldest(TextureManager manager, Entry preserve) {
+        Entry oldest = null;
+        for (Entry e : SLOTS) {
+            if (e != preserve && e.ready && e.used <= tick && (oldest == null || e.used < oldest.used)) {
+                oldest = e;
             }
-            if (oldest == null) {
+        }
+        if (oldest != null) {
+            oldest.release(manager);
+        }
+        return oldest;
+    }
+
+    private static boolean makeRoom(TextureManager manager, int area, Entry preserve) {
+        while (pixels + area > PIXEL_BUDGET) {
+            if (evictOldest(manager, preserve) == null) {
                 return false;
             }
-            oldest.release(manager);
         }
         return true;
     }

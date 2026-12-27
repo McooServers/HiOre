@@ -185,7 +185,7 @@ public final class OreVirtualList<T> extends OreWidget {
                 continue;
             }
             try {
-                float top = bounds().y() + offsets[index] - physics.position();
+                float top = bounds().y() + offsets[index] - wholeScroll();
                 row.layoutNode().frame().set(bounds().x() + BORDER, top, width, rowHeightAt(index));
                 if (!row.children().isEmpty()) {
                     childEngine.setRoot(row.layoutNode());
@@ -249,9 +249,10 @@ public final class OreVirtualList<T> extends OreWidget {
                     }
                 }
             } else if (physics.isActive(max)) {
+                float prevWhole = wholeScroll();
                 boolean moved = physics.advance(deltaSeconds, max,
                         ScrollPhysics.defaultOverscrollLimit(bounds().height()));
-                if (moved) {
+                if (moved && wholeScroll() != prevWhole) {
                     rebuild();
                     if (!bounds().isEmpty()) {
                         syncFrames();
@@ -365,7 +366,11 @@ public final class OreVirtualList<T> extends OreWidget {
         fill(ctx, ColorRole.SURFACE_SUNKEN, bounds().x(), bounds().y(), bounds().width(), bounds().height());
         outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(),
                 bounds().width(), bounds().height(), BORDER);
+        float frac = fracScroll();
         ctx.pushClip(bounds());
+        if (frac != 0f) {
+            ctx.pushTransform(0f, -frac, Border.HAIRLINE.value());
+        }
         try {
             for (int i = 0; i < rows.size(); i++) {
                 OreWidget row = rows.get(i);
@@ -379,6 +384,9 @@ public final class OreVirtualList<T> extends OreWidget {
                 }
             }
         } finally {
+            if (frac != 0f) {
+                ctx.popTransform();
+            }
             ctx.popClip();
         }
         drawScrollbar(ctx);
@@ -386,7 +394,11 @@ public final class OreVirtualList<T> extends OreWidget {
 
     @Override
     public void renderForeground(IRenderContext ctx) {
+        float frac = fracScroll();
         ctx.pushClip(bounds());
+        if (frac != 0f) {
+            ctx.pushTransform(0f, -frac, Border.HAIRLINE.value());
+        }
         try {
             for (int i = 0; i < rows.size(); i++) {
                 OreWidget row = rows.get(i);
@@ -400,6 +412,9 @@ public final class OreVirtualList<T> extends OreWidget {
                 }
             }
         } finally {
+            if (frac != 0f) {
+                ctx.popTransform();
+            }
             ctx.popClip();
         }
     }
@@ -639,6 +654,14 @@ public final class OreVirtualList<T> extends OreWidget {
             }
         }
         return result;
+    }
+
+    private float wholeScroll() {
+        return (float) Math.floor(physics.position());
+    }
+
+    private float fracScroll() {
+        return physics.position() - wholeScroll();
     }
 
     private float maxScroll() {

@@ -70,13 +70,25 @@ public final class ComponentTree {
             return;
         }
         try {
+            int before = engine.layoutCount();
             engine.compute(viewport);
-            root.syncFrames();
-            // A scroll pane can discover a smaller natural minimum during frame sync.
-            // Resolve that change before hit testing, with a bounded second pass.
-            if (root.layoutNode().isDirty()) {
-                engine.compute(viewport);
+            if (engine.layoutCount() != before) {
                 root.syncFrames();
+                // A scroll pane can discover a smaller natural minimum during frame sync.
+                // Resolve that change before hit testing, with a bounded second pass.
+                if (root.layoutNode().isDirty()) {
+                    engine.compute(viewport);
+                    root.syncFrames();
+                }
+                overlayManager.layout(viewport);
+                collectFocusables(root);
+                if (!focusables.contains(focused)) {
+                    setFocused(null);
+                    if (autoFocus && !focusables.isEmpty()) {
+                        setFocused(focusables.get(0));
+                    }
+                }
+                return;
             }
         } catch (Throwable throwable) {
             if (rootFailures.isEmpty()) {
@@ -87,13 +99,6 @@ public final class ComponentTree {
             return;
         }
         overlayManager.layout(viewport);
-        collectFocusables(root);
-        if (!focusables.contains(focused)) {
-            setFocused(null);
-            if (autoFocus && !focusables.isEmpty()) {
-                setFocused(focusables.get(0));
-            }
-        }
     }
 
     /**

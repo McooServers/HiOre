@@ -37,6 +37,7 @@ import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.OreTokens;
 import dev.hiore.theme.TypeRole;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -58,6 +59,7 @@ public final class HiOreV2GalleryScreen extends Screen {
     private final Rect2f viewport = new Rect2f();
     private ComponentTree tree;
     private OreFabricScreenHost host;
+    private Fabric26TimeSource timeSource;
     private OreContextMenu menu;
     private OrePanelFrame panel;
     private OreEntityPreview preview;
@@ -70,6 +72,7 @@ public final class HiOreV2GalleryScreen extends Screen {
 
     @Override
     protected void init() {
+        ScreenEvents.beforeExtract(this).register((s, extractor, mouseX, mouseY, tickDelta) -> advanceFrame());
         if (tree != null) {
             return;
         }
@@ -77,9 +80,10 @@ public final class HiOreV2GalleryScreen extends Screen {
         Fabric26TextSource textSource = new Fabric26TextSource();
         Fabric26TextMeasurer measurer = new Fabric26TextMeasurer(textSource, OreTokens.DARK);
         Fabric26GameObjectRenderer gameObjects = new Fabric26GameObjectRenderer();
+        timeSource = new Fabric26TimeSource();
         ComponentContext context = new ComponentContext(OreTokens.DARK, textSource, measurer,
                 new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
-                new Fabric26TimeSource(), gameObjects);
+                timeSource, gameObjects);
 
         OreSurface root = new OreSurface(context, SurfaceVariant.PANEL);
         root.style().width(PANEL_W).height(PANEL_H).padding(new Insets(PAD, PAD, PAD, PAD))
@@ -121,13 +125,23 @@ public final class HiOreV2GalleryScreen extends Screen {
         host.attach();
     }
 
+    private void advanceFrame() {
+        if (tree == null || timeSource == null) {
+            return;
+        }
+        viewport.set((width - PANEL_W) * 0.5f, (height - PANEL_H) * 0.5f, PANEL_W, PANEL_H);
+        tree.update(timeSource.deltaSeconds());
+        tree.layout(viewport);
+    }
+
     public void tickFrame() {
         if (tree == null) {
             return;
         }
-        viewport.set((width - PANEL_W) * 0.5f, (height - PANEL_H) * 0.5f, PANEL_W, PANEL_H);
-        tree.layout(viewport);
-        tree.update(1f / 20f);
+        if (viewport.isEmpty()) {
+            viewport.set((width - PANEL_W) * 0.5f, (height - PANEL_H) * 0.5f, PANEL_W, PANEL_H);
+            tree.layout(viewport);
+        }
         if (!overlaysPlaced) {
             overlaysPlaced = true;
             placeOverlays();

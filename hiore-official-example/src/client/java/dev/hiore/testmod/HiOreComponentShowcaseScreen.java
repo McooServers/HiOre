@@ -98,6 +98,7 @@ import dev.hiore.theme.OreTokens;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -137,6 +138,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
     private final List<OreWidget> pages = new ArrayList<>();
     private ComponentTree tree;
     private OreFabricScreenHost host;
+    private Fabric26TimeSource timeSource;
     private OreSurface root;
     private OreWidget stage;
     private OreLabel pageLabel;
@@ -186,6 +188,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
 
     @Override
     protected void init() {
+        ScreenEvents.beforeExtract(this).register((s, extractor, mouseX, mouseY, tickDelta) -> advanceFrame());
         if (tree != null) {
             return;
         }
@@ -193,9 +196,10 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         Fabric26TextSource textSource = new Fabric26TextSource();
         Fabric26TextMeasurer measurer = new Fabric26TextMeasurer(textSource, OreTokens.DARK);
         Fabric26GameObjectRenderer gameObjects = new Fabric26GameObjectRenderer();
+        timeSource = new Fabric26TimeSource();
         ComponentContext context = new ComponentContext(OreTokens.DARK, textSource, measurer,
                 new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
-                new Fabric26TimeSource(), gameObjects);
+                timeSource, gameObjects);
 
         panelHeight = Math.max(200f, Math.min(PANEL_H, OreGuiScale.height() - 8f));
         root = new OreSurface(context, SurfaceVariant.PANEL);
@@ -331,6 +335,17 @@ public final class HiOreComponentShowcaseScreen extends Screen {
                 + " 页 · " + name));
     }
 
+    private void advanceFrame() {
+        if (tree == null || timeSource == null) {
+            return;
+        }
+        viewport.set((OreGuiScale.width() - PANEL_W) * 0.5f,
+                (OreGuiScale.height() - panelHeight) * 0.5f, PANEL_W, panelHeight);
+        tree.update(timeSource.deltaSeconds());
+        tree.layout(viewport);
+        syncPanelOverlay();
+    }
+
     public void tickFrame() {
         if (tree == null) {
             return;
@@ -339,11 +354,12 @@ public final class HiOreComponentShowcaseScreen extends Screen {
             itemsWired = true;
             LOG.info("[hiore] showcase items wired to ItemStack");
         }
-        viewport.set((OreGuiScale.width() - PANEL_W) * 0.5f,
-                (OreGuiScale.height() - panelHeight) * 0.5f, PANEL_W, panelHeight);
-        tree.layout(viewport);
-        tree.update(1f / 20f);
-        syncPanelOverlay();
+        if (viewport.isEmpty()) {
+            viewport.set((OreGuiScale.width() - PANEL_W) * 0.5f,
+                    (OreGuiScale.height() - panelHeight) * 0.5f, PANEL_W, panelHeight);
+            tree.layout(viewport);
+            syncPanelOverlay();
+        }
         if (Boolean.getBoolean("hiore.popups") && !popupsOpened
                 && dropdown != null && contextMenu != null) {
             popupsOpened = true;
