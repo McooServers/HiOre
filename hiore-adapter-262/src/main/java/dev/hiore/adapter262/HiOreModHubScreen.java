@@ -5,12 +5,14 @@ import dev.hiore.components.scene.ToolHubScene;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /** Zero-tab app-drawer aggregate page for discovered HiOre mods with crisp SVG icons. */
 public final class HiOreModHubScreen extends Screen {
     private static final OreTheme[] THEMES = { OreTokens.SOFT, OreTokens.MODERN, OreTokens.DARK };
+    private static final String[] THEME_NAMES = { "soft", "modern", "ore" };
     private static final float ULTRAWIDE_ASPECT = 2.05f;
 
     private final Screen parent;
@@ -26,8 +28,9 @@ public final class HiOreModHubScreen extends Screen {
     }
 
     private static int initialThemeIndex() {
-        String prop = System.getProperty("hiore.hubTheme", "soft").toLowerCase(java.util.Locale.ROOT);
-        return switch (prop) {
+        String prop = System.getProperty("hiore.hubTheme");
+        String selected = (prop != null && !prop.isBlank()) ? prop : HiOreModCatalog.hubThemeName();
+        return switch (selected.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "modern" -> 1;
             case "ore", "dark" -> 2;
             default -> 0;
@@ -70,18 +73,33 @@ public final class HiOreModHubScreen extends Screen {
                     .map(item -> new ToolHubScene.Tool(item.id(), item.displayName(),
                             item.description() == null || item.description().isBlank() ? item.id() : item.description(),
                             null, item.favorite(),
-                            item.canOpen() ? () -> HiOreModCatalog.open(item.id()) : null,
+                            item.canOpen() ? () -> launchMod(item.id()) : null,
                             () -> HiOreModCatalog.toggleFavorite(item.id()))).toList(),
                     labels, theme, this::onClose, this::cycleTheme, targetMode), theme);
             mountedMode = targetMode;
         }
     }
 
+    private void launchMod(String modId) {
+        Minecraft.getInstance().gui.setScreen(parent);
+        HiOreModCatalog.open(modId);
+    }
+
     private void cycleTheme() {
         themeIndex = (themeIndex + 1) % THEMES.length;
+        HiOreModCatalog.setHubThemeName(THEME_NAMES[themeIndex]);
         if (host != null && host.isMounted()) {
             host.setTheme(THEMES[themeIndex]);
         }
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+        if (minecraft != null && minecraft.level == null) {
+            extractPanorama(extractor, partialTick);
+        }
+        extractor.blurBeforeThisStratum();
+        extractMenuBackground(extractor);
     }
 
     @Override

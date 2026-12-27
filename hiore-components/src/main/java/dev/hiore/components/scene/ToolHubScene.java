@@ -128,12 +128,12 @@ public final class ToolHubScene {
                 ColorRole.ACCENT_HIGHLIGHT));
         LiteralText titleText = new LiteralText(labels.title());
         int titleW = Math.min(SizeToken.TAB_WIDTH_SM.value(),
-                (int) Math.ceil(ctx.textMeasurer().measure(titleText, TypeRole.TITLE, 0f).width()) + Space.XS.value());
+                (int) Math.ceil(ctx.textMeasurer().measure(titleText, TypeRole.TITLE, 0f).width()) + Space.XXS.value());
         OreLabel title = new OreLabel(ctx, titleText, TypeRole.TITLE,
                 LabelOverflow.ELLIPSIS, Math.max(Space.XXL.value(), titleW), 1, TextAlign.START);
         heroCenter.addChild(title);
         OreLabel countLabel = new OreLabel(ctx, new LiteralText(""), TypeRole.CAPTION,
-                LabelOverflow.ELLIPSIS, SizeToken.MODAL_OK_W.value(), 1, TextAlign.START);
+                LabelOverflow.ELLIPSIS, Space.XL.value(), 1, TextAlign.START);
         heroCenter.addChild(countLabel);
         heroRow.addChild(heroCenter);
 
@@ -214,7 +214,13 @@ public final class ToolHubScene {
             }
         }
         int total = pinned.size() + unpinned.size();
-        countLabel.setText(new LiteralText(total + " 个模组"));
+        LiteralText countText = new LiteralText(total + " 个模组");
+        int countW = Math.max(Space.LG.value(),
+                (int) Math.ceil(ctx.textMeasurer().measure(countText, TypeRole.CAPTION, 0f).width())
+                        + Space.XXS.value());
+        countLabel.style().width(countW);
+        countLabel.setText(countText);
+        countLabel.markDirty();
 
         if (total == 0) {
             int padLg = Space.LG.value();

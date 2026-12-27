@@ -237,9 +237,13 @@ final class HiOreHdFont {
             penLogical += g.emAdvance * logicalEm;
         }
         int glyphHeight = Math.max(1, Math.round(fm.heightPx / safeScale));
-        int inkTop = minInkTop <= maxInkBottom ? Math.round(minInkTop / safeScale) : 0;
-        int inkHeight = minInkTop <= maxInkBottom
-                ? Math.max(0, Math.round((maxInkBottom - minInkTop) / safeScale)) : 0;
+        int inkTop = 0;
+        int inkHeight = 0;
+        if (minInkTop <= maxInkBottom) {
+            float midLogical = (minInkTop + maxInkBottom) * 0.5f / safeScale;
+            inkHeight = Math.max(1, Math.round((maxInkBottom - minInkTop) / safeScale));
+            inkTop = Math.max(0, Math.round(midLogical - inkHeight * 0.5f));
+        }
         return new RunMetrics(penLogical, glyphHeight, inkTop, inkHeight);
     }
 

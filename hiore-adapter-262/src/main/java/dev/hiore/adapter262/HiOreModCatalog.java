@@ -26,9 +26,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class HiOreModCatalog {
     private static final String HIORE_ID = "hiore";
     private static final Path FAVORITES = Path.of("config", "hiore-favorites.txt");
+    private static final Path THEME_FILE = Path.of("config", "hiore-hub-theme.txt");
     private static final ConcurrentHashMap<String, Runnable> LAUNCHERS = new ConcurrentHashMap<>();
     private static final Set<String> FAVORITE_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean favoritesLoaded;
+    private static volatile String hubTheme;
+    private static volatile boolean hubThemeLoaded;
     private static Path testFile;
 
     private HiOreModCatalog() {
@@ -89,6 +92,20 @@ public final class HiOreModCatalog {
     public static boolean isFavorite(String modId) {
         ensureFavoritesLoaded();
         return FAVORITE_IDS.contains(modId);
+    }
+
+    public static String hubThemeName() {
+        ensureHubThemeLoaded();
+        return hubTheme;
+    }
+
+    public static void setHubThemeName(String name) {
+        String normalized = normalizeThemeName(name);
+        synchronized (HiOreModCatalog.class) {
+            hubTheme = normalized;
+            hubThemeLoaded = true;
+        }
+        saveHubTheme(normalized);
     }
 
     public static List<Item> entries() {
@@ -177,6 +194,8 @@ public final class HiOreModCatalog {
         LAUNCHERS.clear();
         FAVORITE_IDS.clear();
         favoritesLoaded = false;
+        hubTheme = null;
+        hubThemeLoaded = false;
     }
 
     private static boolean dependsOnHiOre(ModContainer mod) {
@@ -256,6 +275,60 @@ public final class HiOreModCatalog {
             return Minecraft.getInstance().gameDirectory.toPath().resolve(FAVORITES);
         } catch (RuntimeException exception) {
             return FAVORITES;
+        }
+    }
+
+    private static String normalizeThemeName(String name) {
+        if (name == null) {
+            return "soft";
+        }
+        return switch (name.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "modern" -> "modern";
+            case "ore", "dark" -> "ore";
+            default -> "soft";
+        };
+    }
+
+    private static void ensureHubThemeLoaded() {
+        if (hubThemeLoaded) {
+            return;
+        }
+        synchronized (HiOreModCatalog.class) {
+            if (hubThemeLoaded) {
+                return;
+            }
+            String value = "soft";
+            try {
+                Path file = themeConfigPath();
+                if (Files.exists(file)) {
+                    value = normalizeThemeName(Files.readString(file, StandardCharsets.UTF_8));
+                }
+            } catch (IOException | RuntimeException ignored) {
+                value = "soft";
+            }
+            hubTheme = value;
+            hubThemeLoaded = true;
+        }
+    }
+
+    private static void saveHubTheme(String value) {
+        try {
+            Path file = themeConfigPath();
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, value, StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException ignored) {
+            // A missing or read-only config must not prevent switching themes at runtime.
+        }
+    }
+
+    private static Path themeConfigPath() {
+        if (testFile != null) {
+            return testFile.resolveSibling("hiore-hub-theme.txt");
+        }
+        try {
+            return Minecraft.getInstance().gameDirectory.toPath().resolve(THEME_FILE);
+        } catch (RuntimeException exception) {
+            return THEME_FILE;
         }
     }
 }

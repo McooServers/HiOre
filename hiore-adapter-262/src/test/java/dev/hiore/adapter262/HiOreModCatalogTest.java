@@ -69,4 +69,20 @@ class HiOreModCatalogTest {
         assertFalse(HiOreModCatalog.open("catalog:alpha"));
         assertEquals(1, calls.get());
     }
+
+    @Test
+    void hubThemePersistsAndNormalizesInvalidValues() {
+        assertEquals("soft", HiOreModCatalog.hubThemeName());
+        HiOreModCatalog.setHubThemeName("modern");
+        HiOreModCatalog.resetForTests(temp.resolve("favorites.txt"));
+        assertEquals("modern", HiOreModCatalog.hubThemeName());
+
+        HiOreModCatalog.setHubThemeName("dark");
+        HiOreModCatalog.resetForTests(temp.resolve("favorites.txt"));
+        assertEquals("ore", HiOreModCatalog.hubThemeName());
+
+        HiOreModCatalog.setHubThemeName("unknown-theme");
+        HiOreModCatalog.resetForTests(temp.resolve("favorites.txt"));
+        assertEquals("soft", HiOreModCatalog.hubThemeName());
+    }
 }
