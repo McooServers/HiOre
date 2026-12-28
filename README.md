@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.70.98+26.2" src="https://img.shields.io/badge/Version-26.70.98%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.70.100+26.2" src="https://img.shields.io/badge/Version-26.70.100%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,20 +34,18 @@
 
 ---
 
-## 26.70.98+26.2 更新说明
+## 26.70.100+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本次维护版修复了模组中心和自建 Vue 目录中的卡片刷新、搜索和构建问题。
+本次维护版优化了可选依赖模组在模组中心中的自动发现与卡片简介展示。
 
-- 卡片复用时会刷新标题、简介、收藏和可用状态。入口被禁用、移除或换绑后，旧操作立即失效。
-- 重复搜索无结果时会正常显示提示。仅依赖页面状态的 Vue 网格在空闲时跳过重复刷新。
-- Vue 页面省略主题时改用 Ore，与 Java 一致。需要保留旧版外观的页面请显式写 `theme="modern"`。
-- Gradle 插件消除了执行期读取 `Task.project` 的弃用警告。生成类中的 Vue 文件名改为相对路径，不再写入构建机的绝对路径。
+- 模组中心现在同时识别 `fabric.mod.json` 中对 `hiore` 的 `recommends` 与 `suggests` 可选依赖（以及运行时通过 `HiOreModCatalog.registerLauncher` 注册的已加载模组），客户端可选依赖 HiOre 的模组无需写入 `depends` 即可正确合并入口并展示顶层 `description`。
+- `HiOreScreenRegistry` 未合并进模组列表的兜底入口现在会按 `modid` 前缀反查 `FabricLoader.getModContainer(prefix)` 读取顶层 `description` 与缺失时的默认图标，不再直接将 `modid:screen` 界面 ID 显示为简介，且查找与元数据异常均保持隔离。
 
-**玩家升级**　用 `hiore2.0-26.70.98+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
+**玩家升级**　用 `hiore2.0-26.70.100+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
 
-**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库同时升级到 `26.70.98+26.2`，重新编译 Vue 页面。使用新版生成的卡片代码时，请把下游 `fabric.mod.json` 的 `depends.hiore` 最低版本同步更新。
+**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库升级到 `26.70.100+26.2`。以 HiOre 作为可选客户端依赖的模组可将 `"hiore"` 写在 `recommends` 或 `suggests` 中，并在 `fabric.mod.json` 顶层维护 `description`。
 
 [安装指南](https://github.com/McooServers/HiOre/wiki/Installation) · [接入模组中心和卡片简介](https://github.com/McooServers/HiOre/wiki/Mod-Hub) · [完整更新记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
@@ -98,7 +96,7 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2) 下载 **`hiore2.0-26.70.98+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.70.100%2B26.2) 下载 **`hiore2.0-26.70.100+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
 可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 演示全部 24 页、32+ 控件（依赖上面的独立前置包，按 `F8` 打开 Showcase）。
 
@@ -113,7 +111,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.70.98+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.70.100+26.2"
 }
 ```
 
@@ -141,7 +139,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.70.98+26.2'
+    id 'dev.hiore.vue' version '26.70.100+26.2'
 }
 
 loom {
@@ -205,7 +203,7 @@ function onSave() {
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.70.98+26.2"
+    "hiore": ">=26.70.100+26.2"
   }
 }
 ```
