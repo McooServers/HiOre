@@ -12,16 +12,22 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
- * Client-side catalogue for every loaded mod that depends on HiOre. The catalogue is deliberately
- * separate from {@link HiOreScreenRegistry}: discovery controls visibility, while a registered
- * launcher controls whether a card can open a page.
+ * Client-side catalogue for mods that integrate with HiOre through a required ({@code depends}) or
+ * optional ({@code recommends}/{@code suggests}) dependency, or by registering a runtime launcher
+ * via {@link #registerLauncher(String, Runnable)}. The catalogue is deliberately separate from
+ * {@link HiOreScreenRegistry}: discovery controls visibility, while a registered launcher or screen
+ * entry controls whether a card can open a page. Unmatched screen entries look up their owning mod
+ * via {@code FabricLoader#getModContainer(String)} for fallback metadata.
  */
 public final class HiOreModCatalog {
     private static final String HIORE_ID = "hiore";
@@ -109,13 +115,19 @@ public final class HiOreModCatalog {
     }
 
     public static List<Item> entries() {
+        FabricLoader loader = FabricLoader.getInstance();
+        return entries(loader.getAllMods(), loader::getModContainer);
+    }
+
+    static List<Item> entries(Collection<ModContainer> allMods,
+                              Function<String, Optional<ModContainer>> modLookup) {
         ensureFavoritesLoaded();
         List<Item> result = new ArrayList<>();
         var mods = new LinkedHashMap<String, ModContainer>();
-        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+        for (ModContainer mod : allMods) {
             try {
                 String id = mod.getMetadata().getId();
-                if (!HIORE_ID.equals(id) && dependsOnHiOre(mod)) {
+                if (!HIORE_ID.equals(id) && (integratesWithHiOre(mod) || LAUNCHERS.containsKey(id))) {
                     mods.put(id, mod);
                 }
             } catch (RuntimeException failure) {
@@ -124,8 +136,7 @@ public final class HiOreModCatalog {
         }
         var screens = new LinkedHashMap<String, HiOreScreenRegistry.Entry>();
         for (var entry : HiOreScreenRegistry.entries()) {
-            int separator = entry.id().indexOf(':');
-            String prefix = separator > 0 ? entry.id().substring(0, separator) : entry.id();
+            String prefix = idPrefix(entry.id());
             String owner = mods.containsKey(prefix) ? prefix : entry.id();
             var previous = screens.get(owner);
             if (previous == null || (!isAvailable(previous) && isAvailable(entry))) {
@@ -153,12 +164,32 @@ public final class HiOreModCatalog {
             } catch (RuntimeException failure) {
                 name = entry.id();
             }
-            result.add(item(entry.id(), name, entry.textureIconId(), entry.id(), entry));
+            String icon = entry.textureIconId();
+            String description = entry.id();
+            try {
+                Optional<ModContainer> container = modLookup.apply(idPrefix(entry.id()));
+                if (container != null && container.isPresent()) {
+                    ModContainer mod = container.get();
+                    description = safeDescription(mod);
+                    if (icon == null) {
+                        icon = iconId(mod);
+                    }
+                }
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger("hiore-adapter")
+                        .warn("Missing fallback metadata for {}", entry.id(), failure);
+            }
+            result.add(item(entry.id(), name, icon, description, entry));
         }
         result.sort(Comparator.comparing(Item::favorite).reversed()
                 .thenComparing(Item::displayName, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(Item::id));
         return List.copyOf(result);
+    }
+
+    private static String idPrefix(String id) {
+        int separator = id.indexOf(':');
+        return separator > 0 ? id.substring(0, separator) : id;
     }
 
     private static Item item(String id, String name, String icon, String description,
@@ -198,11 +229,15 @@ public final class HiOreModCatalog {
         hubThemeLoaded = false;
     }
 
-    private static boolean dependsOnHiOre(ModContainer mod) {
+    private static boolean integratesWithHiOre(ModContainer mod) {
         for (ModDependency dependency : mod.getMetadata().getDependencies()) {
-            if (dependency.getKind() == ModDependency.Kind.DEPENDS
-                    && HIORE_ID.equals(dependency.getModId())) {
-                return true;
+            if (HIORE_ID.equals(dependency.getModId())) {
+                ModDependency.Kind kind = dependency.getKind();
+                if (kind == ModDependency.Kind.DEPENDS
+                        || kind == ModDependency.Kind.RECOMMENDS
+                        || kind == ModDependency.Kind.SUGGESTS) {
+                    return true;
+                }
             }
         }
         return false;
