@@ -56,12 +56,12 @@
     "form": {
       "roles": ["title", "heading", "label"],
       "containers": ["div", "surface", "modal", "virtual-list", "slot"],
-      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview"]
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
     },
     "hub": {
       "roles": ["title", "heading", "label"],
       "containers": ["div", "grid", "surface", "modal", "virtual-list", "slot"],
-      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "tool-card", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview"]
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "tool-card", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
     }
   },
   "containers": {
@@ -278,6 +278,68 @@
         ":entity": { "kind": "bind", "type": "EntityHandle", "optional": true },
         ":yaw": { "kind": "bind", "type": "number", "optional": true },
         ":pitch": { "kind": "bind", "type": "number", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "line-chart": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":series": { "kind": "bind", "type": "LineSeries[]", "required": true },
+        ":y-min": { "kind": "bind", "type": "number", "optional": true },
+        ":y-max": { "kind": "bind", "type": "number", "optional": true },
+        "hover-tooltip": { "kind": "static", "enum": ["true", "false"], "default": "true" },
+        "grid": { "kind": "static", "enum": ["true", "false"], "default": "true" },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "metric-card": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        "title": { "kind": "static", "type": "string" },
+        ":title": { "kind": "bind", "type": "string" },
+        ":value": { "kind": "bind", "type": "string", "required": true },
+        ":delta": { "kind": "bind", "type": "string", "optional": true },
+        ":tone": { "kind": "bind", "type": "string", "optional": true },
+        ":sparkline": { "kind": "bind", "type": "number[]", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "radar-chart": {
+      "roots": ["form", "hub"], "allowChildren": false, "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":axes": { "kind": "bind", "type": "string[]", "required": true },
+        ":series": { "kind": "bind", "type": "LineSeries[]", "required": true },
+        "levels": { "kind": "static", "type": "number", "default": "4" },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "balance-bar": {
+      "roots": ["form", "hub"], "allowChildren": false, "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":value": { "kind": "bind", "type": "number", "required": true },
+        ":baseline": { "kind": "bind", "type": "number", "optional": true },
+        "left-label": { "kind": "static", "type": "string", "optional": true },
+        "right-label": { "kind": "static", "type": "string", "optional": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
+    "radial-gauge": {
+      "roots": ["form", "hub"], "allowChildren": false, "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":value": { "kind": "bind", "type": "number", "required": true },
+        "start-angle": { "kind": "static", "type": "number", "default": "180" },
+        "sweep-angle": { "kind": "static", "type": "number", "default": "180" },
+        ":text": { "kind": "bind", "type": "string", "optional": true },
+        "unit": { "kind": "static", "type": "string", "optional": true },
         "v-if": { "kind": "directive", "type": "boolean" }
       }
     },

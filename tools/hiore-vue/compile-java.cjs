@@ -138,6 +138,7 @@ function javaTypeOf(kind) {
   if (kind === 'FluidHandle') return 'IGameObjectRenderer.IFluidHandle'
   if (kind === 'EntityHandle') return 'IGameObjectRenderer.IEntityHandle'
   if (kind === 'ModelHandle') return 'IModelPreviewHandle'
+  if (kind === 'LineSeries') return 'OreLineChart.Series'
   if (isListType(kind)) return 'List<' + javaTypeOf(listElemType(kind)) + '>'
   return kind
 }
@@ -1284,6 +1285,24 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       let modelExpr = null
       let zoomExpr = null
       let orthoExpr = null
+      let titleText = null
+      let titleExpr = null
+      let seriesExpr = null
+      let axesExpr = null
+      let yMinExpr = null
+      let yMaxExpr = null
+      let deltaExpr = null
+      let toneExpr = null
+      let sparklineExpr = null
+      let baselineExpr = null
+      let valueExpr2 = null
+      let leftLabel = null
+      let rightLabel = null
+      let levelsAttr = null
+      let startAngleAttr = null
+      let sweepAngleAttr = null
+      let textExpr = null
+      let unitText = null
       let vIfCode = null
       const layout = resolveNodeClassLayout(node.props)
       for (const p of node.props) {
@@ -1294,6 +1313,18 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
           id = p.value?.content ?? ''
           if (!id.trim() || ids.has(id)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
           ids.add(id)
+        } else if (key === 'title' || key === 'left-label' || key === 'right-label' || key === 'unit') {
+          const value = p.value?.content ?? ''
+          if (key === 'title') titleText = value
+          else if (key === 'left-label') leftLabel = value
+          else if (key === 'right-label') rightLabel = value
+          else unitText = value
+        } else if (key === 'levels' || key === 'start-angle' || key === 'sweep-angle') {
+          const value = p.value?.content ?? ''
+          if (!/^[-+]?\d+(?:\.\d+)?$/.test(value)) fail(p, key + ' 需要数字', 'INVALID_TOKEN')
+          if (key === 'levels') levelsAttr = value
+          else if (key === 'start-angle') startAngleAttr = value
+          else sweepAngleAttr = value
         } else if (key === 'role') {
           if (!rootRoles.includes(p.value?.content)) {
             fail(p, '仅支持 ' + rootRoles.map(r => 'role="' + r + '"').join(' / '))
@@ -1389,6 +1420,22 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         } else if (key === ':selected') {
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
           selectedExpr = transpileExpr(ast)
+        } else if (key === ':title' || key === ':series' || key === ':axes' || key === ':y-min'
+            || key === ':y-max' || key === ':delta' || key === ':tone' || key === ':sparkline'
+            || key === ':baseline' || key === ':text' || key === ':value') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          const expression = transpileExpr(ast)
+          if (key === ':title') titleExpr = expression
+          else if (key === ':series') seriesExpr = expression
+          else if (key === ':axes') axesExpr = expression
+          else if (key === ':y-min') yMinExpr = expression
+          else if (key === ':y-max') yMaxExpr = expression
+          else if (key === ':delta') deltaExpr = expression
+          else if (key === ':tone') toneExpr = expression
+          else if (key === ':sparkline') sparklineExpr = expression
+          else if (key === ':baseline') baselineExpr = expression
+          else if (key === ':text') textExpr = expression
+          else valueExpr2 = expression
         } else if (key === '@select') {
           const raw = p.exp?.content?.trim() ?? ''
           const ast = parseExpr(raw, file, p.loc.start.line - 1, p.loc.start.column - 1)
@@ -1489,6 +1536,23 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         modelExpr,
         zoomExpr,
         orthoExpr,
+        titleText,
+        titleExpr,
+        seriesExpr,
+        axesExpr,
+        yMinExpr,
+        yMaxExpr,
+        deltaExpr,
+        toneExpr,
+        sparklineExpr,
+        baselineExpr,
+        leftLabel,
+        rightLabel,
+        levelsAttr,
+        startAngleAttr,
+        sweepAngleAttr,
+        textExpr,
+        unitText,
         vIfCode,
         layout,
         textCode: textInfo.code,
@@ -1571,6 +1635,11 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     'dev.hiore.components.LabelOverflow',
     'dev.hiore.components.LiteralText',
     'dev.hiore.components.OreLabel',
+    'dev.hiore.components.OreLineChart',
+    'dev.hiore.components.OreMetricCard',
+    'dev.hiore.components.OreRadarChart',
+    'dev.hiore.components.OreBalanceBar',
+    'dev.hiore.components.OreRadialGauge',
     'dev.hiore.components.OreWidget',
     'dev.hiore.components.layout.OreLayoutGroup',
     'dev.hiore.components.scene.SceneModel',
@@ -1718,6 +1787,11 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       : c.tag === 'fluid-slot' ? 'OreFluidSlot'
       : c.tag === 'entity-preview' ? 'OreEntityPreview'
       : c.tag === 'model-preview' ? 'OreModelPreview'
+      : c.tag === 'line-chart' ? 'OreLineChart'
+      : c.tag === 'metric-card' ? 'OreMetricCard'
+      : c.tag === 'radar-chart' ? 'OreRadarChart'
+      : c.tag === 'balance-bar' ? 'OreBalanceBar'
+      : c.tag === 'radial-gauge' ? 'OreRadialGauge'
       : 'OreButton'
     lines.push('    private ' + cls + ' w' + c.slot + ';')
     if (c.tag === 'label' || c.tag === 'button' || c.tag === 'input') {
@@ -2390,6 +2464,54 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.rawTexts.put(this.w' + c.slot + ', initText);')
       lines.push('        this.roles.put(this.w' + c.slot + ', TypeRole.LABEL);')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'line-chart') {
+      lines.push('        this.w' + c.slot + ' = new OreLineChart(ctx);')
+      if (c.seriesExpr) lines.push('        this.w' + c.slot + '.setSeries(' + c.seriesExpr.code + ');')
+      if (c.yMinExpr && c.yMaxExpr) lines.push('        this.w' + c.slot + '.yRange(' + c.yMinExpr.code + ', ' + c.yMaxExpr.code + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'metric-card') {
+      const title = c.titleExpr ? c.titleExpr.code : javaString(c.titleText || '')
+      const value = c.valueExpr ? c.valueExpr.code : '""'
+      lines.push('        this.w' + c.slot + ' = new OreMetricCard(ctx, new LiteralText(' + title + '), new LiteralText(' + value + '));')
+      if (c.deltaExpr || c.toneExpr) {
+        const delta = c.deltaExpr ? 'new LiteralText(' + c.deltaExpr.code + ')' : 'null'
+        const tone = c.toneExpr ? 'dev.hiore.components.DeltaTone.valueOf(String.valueOf(' + c.toneExpr.code + ').toUpperCase())' : 'dev.hiore.components.DeltaTone.NEUTRAL'
+        lines.push('        this.w' + c.slot + '.update(new LiteralText(' + value + '), ' + delta + ', ' + tone + ');')
+      }
+      if (c.sparklineExpr) lines.push('        this.w' + c.slot + '.setSparkline(' + c.sparklineExpr.code + ', ctx.theme().color(dev.hiore.theme.ColorRole.ACCENT_DEFAULT));')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'radar-chart') {
+      lines.push('        this.w' + c.slot + ' = new OreRadarChart(ctx);')
+      if (c.seriesExpr) lines.push('        this.w' + c.slot + '.setSeries(' + c.seriesExpr.code + ');')
+      if (c.levelsAttr) lines.push('        this.w' + c.slot + '.setLevels(' + c.levelsAttr + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'balance-bar') {
+      lines.push('        this.w' + c.slot + ' = new OreBalanceBar(ctx);')
+      if (c.valueExpr) lines.push('        this.w' + c.slot + '.setValue((float) (' + c.valueExpr.code + '));')
+      if (c.baselineExpr) lines.push('        this.w' + c.slot + '.setBaseline((float) (' + c.baselineExpr.code + '));')
+      if (c.leftLabel || c.rightLabel) lines.push('        this.w' + c.slot + '.setLabels(' + (c.leftLabel ? 'new LiteralText(' + javaString(c.leftLabel) + ')' : 'null') + ', ' + (c.rightLabel ? 'new LiteralText(' + javaString(c.rightLabel) + ')' : 'null') + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
+      lines.push('        this.widgets.add(this.w' + c.slot + ');')
+      lines.push('        return this.w' + c.slot + ';')
+    } else if (c.tag === 'radial-gauge') {
+      lines.push('        this.w' + c.slot + ' = new OreRadialGauge(ctx);')
+      if (c.valueExpr) lines.push('        this.w' + c.slot + '.setValue((float) (' + c.valueExpr.code + '));')
+      if (c.startAngleAttr || c.sweepAngleAttr) lines.push('        this.w' + c.slot + '.setAngles(' + (c.startAngleAttr || '180') + 'f, ' + (c.sweepAngleAttr || '180') + 'f);')
+      if (c.textExpr || c.unitText) lines.push('        this.w' + c.slot + '.setText(' + (c.textExpr ? 'new LiteralText(' + c.textExpr.code + ')' : 'null') + ', ' + (c.unitText ? 'new LiteralText(' + javaString(c.unitText) + ')' : 'null') + ');')
+      emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
+      lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
       lines.push('        return this.w' + c.slot + ';')
     } else if (c.tag === 'item-slot') {

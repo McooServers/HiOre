@@ -32,6 +32,7 @@ public final class Fabric26RenderContext implements IRenderContext {
     private OreTheme theme;
     private final ITextSource textSource;
     private final RenderStack stack = new RenderStack();
+    private final Rect2f vectorScratch = new Rect2f();
     private final Fabric26GameObjectRenderer gameObjectRenderer;
     private boolean begun;
     private float partialTick;
@@ -210,6 +211,136 @@ public final class Fabric26RenderContext implements IRenderContext {
         } catch (RuntimeException exception) {
             warnTexture(textureId);
         }
+    }
+
+    @Override
+    public void submitPolyline(float[] xs, float[] ys, int count, int argb, float thickness,
+                               float dashLen, float gapLen) {
+        requireBegun();
+        if (!validPoints(xs, ys, count) || thickness <= 0f || (argb >>> 24) == 0) return;
+        int n = Math.min(count, Math.min(xs.length, ys.length));
+        boolean dashed = dashLen > 0f && gapLen > 0f;
+        for (int i = 1; i < n; i++) {
+            float x0 = xs[i - 1], y0 = ys[i - 1], x1 = xs[i], y1 = ys[i];
+            float dx = x1 - x0, dy = y1 - y0;
+            float length = (float) Math.sqrt(dx * dx + dy * dy);
+            if (!(length > 0f)) continue;
+            if (!dashed) {
+                submitLineSegment(x0, y0, x1, y1, argb, thickness);
+                continue;
+            }
+            float offset = 0f;
+            while (offset < length) {
+                float period = dashLen + gapLen;
+                float phase = offset % period;
+                float step = phase < dashLen ? Math.min(dashLen - phase, length - offset) : Math.min(period - phase, length - offset);
+                if (phase < dashLen) {
+                    float ax = x0 + dx * offset / length;
+                    float ay = y0 + dy * offset / length;
+                    float end = offset + step;
+                    submitLineSegment(ax, ay, x0 + dx * end / length, y0 + dy * end / length, argb, thickness);
+                }
+                offset += step;
+            }
+        }
+    }
+
+    @Override
+    public void submitAreaGradient(float[] xs, float[] ys, int count, float baselineY,
+                                   int topArgb, int bottomArgb) {
+        requireBegun();
+        if (!validPoints(xs, ys, count)) return;
+        int n = Math.min(count, Math.min(xs.length, ys.length));
+        for (int i = 1; i < n; i++) {
+            float left = Math.min(xs[i - 1], xs[i]);
+            float width = Math.abs(xs[i] - xs[i - 1]);
+            if (width <= 0f) continue;
+            float y = (ys[i - 1] + ys[i]) * 0.5f;
+            float top = Math.min(y, baselineY);
+            float height = Math.abs(baselineY - y);
+            if (height <= 0f) continue;
+            int midArgb = blendArgb(topArgb, bottomArgb, 0.5f);
+            vectorScratch.set(left, top, width, height);
+            submitPixelRect(vectorScratch, midArgb);
+        }
+    }
+
+    @Override
+    public void submitPolygon(float[] xs, float[] ys, int count, int fillArgb, int strokeArgb,
+                              float strokeWidth) {
+        requireBegun();
+        if (!validPoints(xs, ys, count)) return;
+        int n = Math.min(count, Math.min(xs.length, ys.length));
+        if (strokeWidth > 0f && (strokeArgb >>> 24) != 0) {
+            submitPolyline(xs, ys, n, strokeArgb, strokeWidth, 0f, 0f);
+            submitLineSegment(xs[n - 1], ys[n - 1], xs[0], ys[0], strokeArgb, strokeWidth);
+        }
+    }
+
+    @Override
+    public void submitCircle(float cx, float cy, float radius, int fillArgb, int strokeArgb,
+                             float strokeWidth) {
+        requireBegun();
+        if (!(radius > 0f)) return;
+        if ((fillArgb >>> 24) != 0) {
+            vectorScratch.set(cx - radius, cy - radius, radius * 2f, radius * 2f);
+            submitSdfRect(vectorScratch, fillArgb, radius, 0f);
+        }
+        if (strokeWidth > 0f && (strokeArgb >>> 24) != 0) {
+            vectorScratch.set(cx - radius, cy - radius, radius * 2f, radius * 2f);
+            submitSdfRect(vectorScratch, strokeArgb, radius, strokeWidth);
+        }
+    }
+
+    @Override
+    public void submitArc(float cx, float cy, float radius, float startDeg, float sweepDeg,
+                          int argb, float thickness, boolean roundedCaps) {
+        requireBegun();
+        if (!(radius > 0f) || !(thickness > 0f) || !Float.isFinite(startDeg) || !Float.isFinite(sweepDeg)) return;
+        int steps = Math.max(2, Math.min(256, (int) Math.ceil(Math.abs(sweepDeg) / 8f)));
+        float previousX = cx + (float) Math.cos(Math.toRadians(startDeg)) * radius;
+        float previousY = cy + (float) Math.sin(Math.toRadians(startDeg)) * radius;
+        for (int i = 1; i <= steps; i++) {
+            float angle = startDeg + sweepDeg * i / steps;
+            float nextX = cx + (float) Math.cos(Math.toRadians(angle)) * radius;
+            float nextY = cy + (float) Math.sin(Math.toRadians(angle)) * radius;
+            submitLineSegment(previousX, previousY, nextX, nextY, argb, thickness);
+            previousX = nextX;
+            previousY = nextY;
+        }
+        if (roundedCaps) {
+            submitCircle(cx + (float) Math.cos(Math.toRadians(startDeg)) * radius,
+                    cy + (float) Math.sin(Math.toRadians(startDeg)) * radius, thickness * 0.5f, argb, 0, 0f);
+            float end = startDeg + sweepDeg;
+            submitCircle(cx + (float) Math.cos(Math.toRadians(end)) * radius,
+                    cy + (float) Math.sin(Math.toRadians(end)) * radius, thickness * 0.5f, argb, 0, 0f);
+        }
+    }
+
+    private void submitLineSegment(float x0, float y0, float x1, float y1, int argb, float thickness) {
+        float dx = x1 - x0, dy = y1 - y0;
+        float length = (float) Math.sqrt(dx * dx + dy * dy);
+        if (!(length > 0f)) return;
+        extractor.pose().pushMatrix();
+        extractor.pose().translate((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+        extractor.pose().rotate((float) Math.atan2(dy, dx));
+        vectorScratch.set(-length * 0.5f, -thickness * 0.5f, length, thickness);
+        submitSdfRect(vectorScratch, argb, thickness * 0.5f, 0f);
+        extractor.pose().popMatrix();
+    }
+
+    private static boolean validPoints(float[] xs, float[] ys, int count) {
+        if (xs == null || ys == null || count < 2 || xs.length < count || ys.length < count) return false;
+        for (int i = 0; i < count; i++) if (!Float.isFinite(xs[i]) || !Float.isFinite(ys[i])) return false;
+        return true;
+    }
+
+    private static int blendArgb(int top, int bottom, float amount) {
+        int a = Math.round(((top >>> 24) & 0xFF) * (1f - amount) + ((bottom >>> 24) & 0xFF) * amount);
+        int r = Math.round(((top >>> 16) & 0xFF) * (1f - amount) + ((bottom >>> 16) & 0xFF) * amount);
+        int g = Math.round(((top >>> 8) & 0xFF) * (1f - amount) + ((bottom >>> 8) & 0xFF) * amount);
+        int b = Math.round((top & 0xFF) * (1f - amount) + (bottom & 0xFF) * amount);
+        return a << 24 | r << 16 | g << 8 | b;
     }
 
     private static void warnTexture(String textureId) {

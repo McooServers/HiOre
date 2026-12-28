@@ -65,4 +65,34 @@ public interface IRenderContext {
     default void submitTexture(String textureId, Rect2f rect, int tintArgb) {
         // no-op default
     }
+
+    /** Submits an anti-aliased polyline. Invalid or empty input is ignored by implementations. */
+    default void submitPolyline(float[] xs, float[] ys, int count, int argb, float thickness,
+                                float dashLen, float gapLen) {
+        // no-op default keeps old adapters and headless stubs source and binary compatible
+    }
+
+    /** Submits a vertical gradient between a polyline and a baseline. */
+    default void submitAreaGradient(float[] xs, float[] ys, int count, float baselineY,
+                                    int topArgb, int bottomArgb) {
+        // no-op default
+    }
+
+    /** Submits a filled and optionally stroked polygon. */
+    default void submitPolygon(float[] xs, float[] ys, int count, int fillArgb, int strokeArgb,
+                               float strokeWidth) {
+        // no-op default
+    }
+
+    /** Submits an anti-aliased circle or ring. */
+    default void submitCircle(float cx, float cy, float radius, int fillArgb, int strokeArgb,
+                              float strokeWidth) {
+        // no-op default
+    }
+
+    /** Submits a circular arc. Angles are expressed in degrees. */
+    default void submitArc(float cx, float cy, float radius, float startDeg, float sweepDeg,
+                           int argb, float thickness, boolean roundedCaps) {
+        // no-op default
+    }
 }
