@@ -13,6 +13,7 @@ public abstract class OreInteractive extends OreWidget {
     private boolean enabled = true;
     private boolean hovered;
     private boolean pressed;
+    private boolean outside;
     private boolean focused;
     private boolean focusRingVisible;
     private boolean updated;
@@ -30,7 +31,7 @@ public abstract class OreInteractive extends OreWidget {
         if (!enabled) {
             return ControlState.DISABLED;
         }
-        if (pressed) {
+        if (pressed && !outside) {
             return ControlState.PRESSED;
         }
         if (hovered) {
@@ -42,6 +43,8 @@ public abstract class OreInteractive extends OreWidget {
         return ControlState.DEFAULT;
     }
 
+    protected boolean animateMaterial() { return false; }
+
     @Override
     public void update(float deltaSeconds) {
         ControlState now = state();
@@ -49,7 +52,14 @@ public abstract class OreInteractive extends OreWidget {
             transitionFrom = lastState;
             lastState = now;
             transitionElapsed = 0f;
-            if (now == ControlState.PRESSED || now == ControlState.FOCUSED
+            if (animateMaterial()) {
+                boolean instant = now == ControlState.DISABLED || transitionFrom == ControlState.DISABLED;
+                Motion timing = now == ControlState.PRESSED || now == ControlState.FOCUSED
+                        || transitionFrom == ControlState.PRESSED || transitionFrom == ControlState.FOCUSED
+                        ? Motion.FAST : Motion.BASE;
+                transitionDuration = instant ? 0f : context.theme().motion(timing) / 1000f;
+                transitionEasing = transitionFrom == ControlState.PRESSED ? Easings.ORE_EXIT : Easings.ORE_STANDARD;
+            } else if (now == ControlState.PRESSED || now == ControlState.FOCUSED
                     || transitionFrom == ControlState.FOCUSED) {
                 transitionDuration = 0f;
                 transitionEasing = Easings.ORE_STANDARD;
@@ -75,8 +85,8 @@ public abstract class OreInteractive extends OreWidget {
     }
 
     /**
-     * Eased progress from the previous state to the current state. 1 for instant transitions
-     * (PRESSED/FOCUSED) and after the timed migration settles.
+     * Eased progress from the previous state to the current state. Returns 1 for instant
+     * transitions and after the timed transition settles.
      */
     public float transition() {
         if (transitionDuration <= 0f) {
@@ -146,7 +156,16 @@ public abstract class OreInteractive extends OreWidget {
         if (!enabled || !contains(x, y)) {
             return false;
         }
+        outside = false;
         pressed = true;
+        return true;
+    }
+
+    @Override
+    public boolean pointerMove(float x, float y) {
+        if (!pressed || !animateMaterial()) return super.pointerMove(x, y);
+        outside = !contains(x, y);
+        setHovered(!outside);
         return true;
     }
 
@@ -156,6 +175,7 @@ public abstract class OreInteractive extends OreWidget {
             return false;
         }
         pressed = false;
+        if (animateMaterial()) setHovered(contains(x, y));
         if (enabled && contains(x, y)) {
             activate();
         }

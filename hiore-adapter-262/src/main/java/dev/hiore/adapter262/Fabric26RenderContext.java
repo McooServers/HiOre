@@ -42,6 +42,7 @@ public final class Fabric26RenderContext implements IRenderContext {
     private int panelIndex;
     private final List<SceneCompositor.Marker> markers = new ArrayList<>();
     private int markerIndex;
+    private SceneCompositor.Marker blending;
     private final StrokeState.Pool strokes = new StrokeState.Pool();
     private final Rect2f vectorScratch = new Rect2f();
     private final Fabric26GameObjectRenderer gameObjectRenderer;
@@ -94,7 +95,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         extractor.pose().pushMatrix();
         begun = true;
         panelIndex = 0;
-        markerIndex = 0;
+        if (markerIndex > 0 && markers.getFirst().consumed()) markerIndex = 0;
         strokes.begin();
         stack.begin();
         if (gameObjectRenderer != null) {
@@ -173,15 +174,41 @@ public final class Fabric26RenderContext implements IRenderContext {
         var pose = extractor.pose();
         // Cache immutable snapshots by submission order. Never overwrite a state still in the GUI queue.
         SdfRectState cached = panelIndex < panelStates.size() ? panelStates.get(panelIndex) : null;
-        if (cached == null || !cached.matchesPanel(pose, rect, packed, radius, textureFlag, clip, setup)) {
-            cached = new SdfRectState(Fabric26Pipelines.PANEL, new Matrix3x2f(pose),
+        var pipeline = blending == null ? Fabric26Pipelines.PANEL : Fabric26Pipelines.PANEL_BLEND;
+        if (cached == null || cached.pipeline() != pipeline || !cached.matchesPanel(pose, rect, packed, radius, textureFlag, clip, setup)) {
+            cached = new SdfRectState(pipeline, new Matrix3x2f(pose),
                     rect.x(), rect.y(), rect.right(), rect.bottom(), packed, radius, textureFlag,
                     clip, panels.table.outsets[ColorMath.blue(rows)], setup);
             if (panelIndex == panelStates.size()) panelStates.add(cached);
             else panelStates.set(panelIndex, cached);
         }
         panelIndex++;
-        if (cached.bounds() != null) state.addGuiElement(cached);
+        if (cached.bounds() != null) {
+            if (blending != null) blending.include(cached.bounds());
+            state.addGuiElement(cached);
+        }
+    }
+
+    @Override
+    public void pushPanelBlend() {
+        if (blending != null) throw new IllegalStateException("Nested panel blend");
+        var next = marker();
+        next.blend(extractor);
+        blending = next;
+    }
+
+    @Override
+    public void popPanelBlend() {
+        if (blending == null) throw new IllegalStateException("Unbalanced panel blend");
+        blending = null;
+        marker().end(extractor);
+    }
+
+    @Override
+    public boolean submitWindowBackdrop(int argb) {
+        int color = applyOpacity(argb);
+        if (ColorMath.alpha(color) != 0) marker().backdrop(extractor, color);
+        return true;
     }
 
     @Override
@@ -194,7 +221,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         requireBegun();
         String resolved = textSource.resolve(text);
         int argb = applyOpacity(theme.color(color));
-        if (OreFonts.isHdFontActive() && HiOreHdFont.isAvailable()) {
+        if (FontRole.useHd(role, resolved)) {
             GuiRenderState state = OreGuiRenderState.state(extractor);
             if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
                     role, argb, shadow, extractor.scissorStack.peek(), null)) {
@@ -214,7 +241,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         requireBegun();
         String resolved = textSource.resolve(text);
         int finalArgb = applyOpacity(argb);
-        if (OreFonts.isHdFontActive() && HiOreHdFont.isAvailable()) {
+        if (FontRole.useHd(role, resolved)) {
             GuiRenderState state = OreGuiRenderState.state(extractor);
             if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
                     role, finalArgb, false, extractor.scissorStack.peek(), null)) {
@@ -411,7 +438,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         }
         String resolved = textSource.resolve(text);
         int argb = applyOpacity(theme.color(color));
-        if (OreFonts.isHdFontActive() && HiOreHdFont.isAvailable()) {
+        if (FontRole.useHd(role, resolved)) {
             GuiRenderState state = OreGuiRenderState.state(extractor);
             if (state != null) {
                 float poseScale = (float) Math.hypot(extractor.pose().m00(), extractor.pose().m01());

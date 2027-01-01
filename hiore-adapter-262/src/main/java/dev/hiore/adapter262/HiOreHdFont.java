@@ -75,7 +75,7 @@ final class HiOreHdFont {
             return 9.5f;
         }
         return switch (role) {
-            case TITLE -> 13.0f;
+            case TITLE, DISPLAY -> 13.0f;
             case HEADING -> 10.0f;
             case BODY -> 9.5f;
             case LABEL -> 9.0f;

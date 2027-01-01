@@ -5,7 +5,7 @@ package dev.hiore.api;
  */
 public final class HiOre {
     public static final String MOD_ID = "hiore";
-    public static final String VERSION = "26.81.112+26.2";
+    public static final String VERSION = "26.88.115+26.2";
 
     private HiOre() {
     }

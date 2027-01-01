@@ -1,6 +1,10 @@
 package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.anim.Spring;
+import dev.hiore.core.color.ColorMath;
+import dev.hiore.core.geom.Rect2f;
+import dev.hiore.theme.Motion;
 import dev.hiore.theme.PanelStates;
 import dev.hiore.theme.PanelStyle;
 import dev.hiore.components.platform.IText;
@@ -10,6 +14,8 @@ import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public final class OreSegmentedControl extends OreInteractive {
@@ -17,14 +23,24 @@ public final class OreSegmentedControl extends OreInteractive {
     private static final float LIP = Border.THICK.value();
 
     private final Orientation orientation;
-    private final List<IText> labels;
-    private int selected;
+    private List<IText> labels = List.of();
+    private TextMetrics[] labelMetrics = new TextMetrics[0];
+    private int textGeneration;
+    private boolean[] disabled = new boolean[0];
+    private boolean[] muted = new boolean[0];
+    private final Spring position = new Spring();
+    private final Rect2f capsule = new Rect2f();
+    private boolean initialized;
+    private Boolean animation;
+    private int selected = -1;
     private java.util.function.IntConsumer onSelect;
 
     public void setOnSelect(java.util.function.IntConsumer listener) { onSelect = listener; }
 
     private void choose(int index) {
+        if (!isItemEnabled(index)) return;
         int before = selected;
+        initialized = true;
         select(index);
         if (selected != before && onSelect != null) onSelect.accept(selected);
     }
@@ -33,9 +49,16 @@ public final class OreSegmentedControl extends OreInteractive {
     public boolean keyPressed(int key, int modifiers) {
         if (!isEnabled() || labels.isEmpty()) return false;
         boolean horizontal = orientation == Orientation.HORIZONTAL;
-        if (key == (horizontal ? KeyCodes.LEFT : KeyCodes.UP)) choose(selected - 1);
-        else if (key == (horizontal ? KeyCodes.RIGHT : KeyCodes.DOWN)) choose(selected + 1);
+        int step;
+        if (key == (horizontal ? KeyCodes.LEFT : KeyCodes.UP)) step = -1;
+        else if (key == (horizontal ? KeyCodes.RIGHT : KeyCodes.DOWN)) step = 1;
         else return super.keyPressed(key, modifiers);
+        for (int i = selected + step; i >= 0 && i < labels.size(); i += step) {
+            if (isItemEnabled(i)) {
+                choose(i);
+                break;
+            }
+        }
         return true;
     }
 
@@ -65,7 +88,7 @@ public final class OreSegmentedControl extends OreInteractive {
     public OreSegmentedControl(ComponentContext context, Orientation orientation, List<IText> labels) {
         super(context);
         this.orientation = orientation;
-        this.labels = List.copyOf(labels);
+        setLabels(labels);
         if (orientation == Orientation.HORIZONTAL) {
             style().width(SizeToken.SLIDER_WIDTH.value()).height(SizeToken.PANEL_TITLE_H.value());
         } else {
@@ -73,14 +96,133 @@ public final class OreSegmentedControl extends OreInteractive {
         }
     }
 
-    public int selected() {
-        return selected;
+    public int selected() { return selected; }
+    public List<IText> labels() { return labels; }
+
+    /** Silent synchronization. Equal labels and equal selections keep all spring state. */
+    public OreSegmentedControl setLabels(List<? extends IText> next) {
+        if (labels.equals(next)) return this;
+        int oldSize = labels.size();
+        labels = List.copyOf(next);
+        int size = labels.size();
+        if (oldSize != size) {
+            labelMetrics = new TextMetrics[size];
+            disabled = Arrays.copyOf(disabled, size);
+            muted = Arrays.copyOf(muted, size);
+            selected = size == 0 ? -1 : Math.clamp(selected, 0, size - 1);
+            if (size == 0 || oldSize == 0 || position.value() > size - 1) {
+                position.snap(Math.max(0, selected));
+            } else {
+                position.setTarget(selected);
+            }
+        }
+        refreshMetrics();
+        markDirty();
+        return this;
+    }
+
+    private void refreshMetrics() {
+        textGeneration = context.textSource().generation();
+        for (int i = 0; i < labels.size(); i++) {
+            labelMetrics[i] = context.textMeasurer().measure(labels.get(i), TypeRole.LABEL, 0f);
+        }
+    }
+
+    /** String binding used by Vue. Compare content before constructing any labels. */
+    public OreSegmentedControl setItems(List<String> items) {
+        int size = items.size();
+        int index = 0;
+        if (size == labels.size()) {
+            while (index < size && labels.get(index) instanceof LiteralText text
+                    && text.text().equals(items.get(index))) index++;
+            if (index == size) return this;
+        }
+        List<IText> next = new ArrayList<>(size);
+        for (int i = 0; i < size; ++i) next.add(new LiteralText(items.get(i)));
+        return setLabels(next);
+    }
+
+    public OreSegmentedControl setItemEnabled(int index, boolean enabled) {
+        disabled[index] = !enabled;
+        return this;
+    }
+
+    public boolean isItemEnabled(int index) {
+        return index >= 0 && index < labels.size() && !disabled[index];
+    }
+
+    public OreSegmentedControl setItemMuted(int index, boolean value) {
+        muted[index] = value;
+        return this;
+    }
+
+    public boolean isItemMuted(int index) { return muted[index]; }
+
+    public OreSegmentedControl setDisabledItems(List<Integer> indices) {
+        setFlags(disabled, indices);
+        return this;
+    }
+
+    public OreSegmentedControl setMutedItems(List<Integer> indices) {
+        setFlags(muted, indices);
+        return this;
+    }
+
+    private static void setFlags(boolean[] flags, List<Integer> indices) {
+        Arrays.fill(flags, false);
+        for (int i = 0; i < indices.size(); ++i) {
+            int index = indices.get(i);
+            if (index >= 0 && index < flags.length) flags[index] = true;
+        }
+    }
+
+    public OreSegmentedControl setAnimated(boolean enabled) {
+        animation = enabled;
+        if (!animated()) position.snap(Math.max(0, selected));
+        return this;
+    }
+
+    private boolean animated() {
+        return (animation == null ? selectionStates != null : animation) && !context.theme().reducedMotion();
     }
 
     public void select(int index) {
-        if (index >= 0 && index < labels.size()) {
-            selected = index;
-        }
+        if (index < 0 || index >= labels.size() || selected == index) return;
+        selected = index;
+        if (initialized && animated()) position.setTarget(index);
+        else position.snap(index);
+    }
+
+    @Override
+    public void update(float deltaSeconds) {
+        super.update(deltaSeconds);
+        if (textGeneration != context.textSource().generation()) refreshMetrics();
+        initialized = true;
+        if (animated()) position.advance(deltaSeconds, context.theme().motion(Motion.SPRING));
+        else position.snap(Math.max(0, selected));
+    }
+
+    public float selectionPosition() {
+        return !animated() || selected < 0 ? selected : Math.clamp(position.value(), 0, labels.size() - 1f);
+    }
+
+    public float selectionVelocity() { return animated() ? position.velocity() : 0f; }
+
+    /** Actual inner capsule after velocity stretch and edge clamping. */
+    public Rect2f selectionBounds(Rect2f out) {
+        if (labels.isEmpty()) return out.set(0, 0, 0, 0);
+        boolean horizontal = orientation == Orientation.HORIZONTAL;
+        float length = horizontal ? bounds().width() : bounds().height();
+        float segment = length / labels.size();
+        float middle = (selectionPosition() + 0.5f) * segment;
+        float half = segment * 0.5f * (1f + Math.min(0.12f, Math.abs(selectionVelocity()) * 0.006f));
+        float start = Math.max(0, middle - half);
+        float end = Math.min(length, middle + half);
+        float w = horizontal ? end - start : bounds().width();
+        float h = horizontal ? bounds().height() : end - start;
+        return out.set(bounds().x() + (horizontal ? start : 0) + BORDER,
+                bounds().y() + (horizontal ? 0 : start) + BORDER,
+                Math.max(0, w - 2 * BORDER), Math.max(0, h - 2 * BORDER));
     }
 
     @Override
@@ -117,30 +259,24 @@ public final class OreSegmentedControl extends OreInteractive {
             drawFocus(ctx);
             return;
         }
-        float segment = orientation == Orientation.HORIZONTAL ? w / labels.size() : h / labels.size();
-        for (int i = 0; i < labels.size(); i++) {
-            float sx = orientation == Orientation.HORIZONTAL ? x + i * segment : x;
-            float sy = orientation == Orientation.HORIZONTAL ? y : y + i * segment;
-            float sw = orientation == Orientation.HORIZONTAL ? segment : w;
-            float sh = orientation == Orientation.HORIZONTAL ? h : segment;
-            if (i > 0 && !styledBase) {
-                float lineX = orientation == Orientation.HORIZONTAL ? sx : x + BORDER;
-                float lineY = orientation == Orientation.HORIZONTAL ? y + BORDER : sy;
-                float lineW = orientation == Orientation.HORIZONTAL ? BORDER : w - BORDER * Border.THICK.value();
-                float lineH = orientation == Orientation.HORIZONTAL ? h - BORDER * Border.THICK.value() : BORDER;
-                fill(ctx, ColorRole.BORDER_OUTER, lineX, lineY, lineW, lineH);
+        boolean horizontal = orientation == Orientation.HORIZONTAL;
+        float segment = (horizontal ? w : h) / labels.size();
+        if (!styledBase) {
+            for (int i = 1; i < labels.size(); i++) {
+                float lineX = horizontal ? x + i * segment : x + BORDER;
+                float lineY = horizontal ? y + BORDER : y + i * segment;
+                fill(ctx, ColorRole.BORDER_OUTER, lineX, lineY,
+                        horizontal ? BORDER : w - 2 * BORDER, horizontal ? h - 2 * BORDER : BORDER);
             }
-            if (i == selected && (selectionStates == null || !panelPart(ctx, selectionStates.resolve(state()),
-                    sx + BORDER, sy + BORDER, sw - 2 * BORDER, sh - 2 * BORDER))) {
-                fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, sx + BORDER, sy + BORDER,
-                        sw - BORDER * Border.THICK.value(), sh - BORDER * Border.THICK.value() - LIP);
-                fill(ctx, ColorRole.BEVEL_LIGHT, sx + BORDER, sy + BORDER, sw - BORDER * Border.THICK.value(), BORDER);
-                fill(ctx, ColorRole.BEVEL_LIGHT, sx + BORDER, sy + BORDER, BORDER, sh - BORDER * Border.THICK.value());
-                fill(ctx, ColorRole.BEVEL_DARK, sx + BORDER, sy + sh - BORDER - LIP,
-                        sw - BORDER * Border.THICK.value(), BORDER);
-                fill(ctx, ColorRole.ACCENT_LIP, sx + BORDER, sy + sh - BORDER - LIP,
-                        sw - BORDER * Border.THICK.value(), LIP);
-            }
+        }
+        selectionBounds(capsule);
+        float sx = capsule.x(), sy = capsule.y(), sw = capsule.width(), sh = capsule.height();
+        if (selectionStates == null || !panelPart(ctx, selectionStates.resolve(state()), sx, sy, sw, sh)) {
+            fill(ctx, ColorRole.SURFACE_RAISED_DEFAULT, sx, sy, sw, sh - LIP);
+            fill(ctx, ColorRole.BEVEL_LIGHT, sx, sy, sw, BORDER);
+            fill(ctx, ColorRole.BEVEL_LIGHT, sx, sy, BORDER, sh);
+            fill(ctx, ColorRole.BEVEL_DARK, sx, sy + sh - LIP, sw, BORDER);
+            fill(ctx, ColorRole.ACCENT_LIP, sx, sy + sh - LIP, sw, LIP);
         }
         drawFocus(ctx);
     }
@@ -153,7 +289,7 @@ public final class OreSegmentedControl extends OreInteractive {
         float segment = orientation == Orientation.HORIZONTAL
                 ? bounds().width() / labels.size() : bounds().height() / labels.size();
         for (int i = 0; i < labels.size(); i++) {
-            TextMetrics metrics = context.textMeasurer().measure(labels.get(i), TypeRole.LABEL, 0f);
+            TextMetrics metrics = labelMetrics[i];
             float x;
             float y;
             if (orientation == Orientation.HORIZONTAL) {
@@ -164,8 +300,16 @@ public final class OreSegmentedControl extends OreInteractive {
                 y = textCenterY(bounds().y() + i * segment + Border.HAIRLINE.value(),
                         Math.max(Border.HAIRLINE.value(), segment - Border.THICK.value()), metrics);
             }
-            text(ctx, labels.get(i), x, y, TypeRole.LABEL,
-                    i == selected ? ColorRole.TEXT_PRIMARY : ColorRole.TEXT_MUTED);
+            float amount = Math.max(0, 1 - Math.abs(selectionPosition() - i));
+            ColorRole off = muted[i] ? ColorRole.TEXT_DISABLED : ColorRole.TEXT_MUTED;
+            ColorRole on = muted[i] ? ColorRole.TEXT_MUTED : ColorRole.TEXT_PRIMARY;
+            if (!isEnabled() || disabled[i]) {
+                text(ctx, labels.get(i), x, y, TypeRole.LABEL, ColorRole.TEXT_DISABLED);
+            } else if (amount <= 0 || amount >= 1) {
+                text(ctx, labels.get(i), x, y, TypeRole.LABEL, amount >= 1 ? on : off);
+            } else {
+                ctx.submitTextArgb(labels.get(i), x, y, TypeRole.LABEL, ColorMath.lerp(color(off), color(on), amount));
+            }
         }
     }
 }

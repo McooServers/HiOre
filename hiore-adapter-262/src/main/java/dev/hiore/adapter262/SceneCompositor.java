@@ -7,6 +7,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.hiore.core.color.ColorMath;
 import dev.hiore.core.geom.SceneProjection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -28,7 +29,7 @@ public final class SceneCompositor {
         void draw(Supplier<String> name, RenderTarget target, GpuBufferSlice transforms, int start, int end);
     }
 
-    private enum Kind { BEGIN, END, BLUR }
+    private enum Kind { BEGIN, BLEND, END, BLUR, BACKDROP }
 
     static final class Marker implements GuiElementRenderState {
         private static final ScreenRectangle UNIT = new ScreenRectangle(0, 0, 1, 1);
@@ -36,6 +37,29 @@ public final class SceneCompositor {
         private Kind kind;
         private float opacity;
         private int index;
+        private int left, top, right, bottom, color;
+        private boolean consumed;
+
+        boolean consumed() { return consumed; }
+
+        void blend(GuiGraphicsExtractor extractor) {
+            inverse.identity();
+            left = top = Integer.MAX_VALUE;
+            right = bottom = Integer.MIN_VALUE;
+            emit(extractor, Kind.BLEND, 1f);
+        }
+
+        void include(ScreenRectangle bounds) {
+            left = Math.min(left, bounds.left());
+            right = Math.max(right, bounds.right());
+            bottom = Math.max(bottom, bounds.bottom());
+            top = Math.min(top, bounds.top());
+        }
+
+        void backdrop(GuiGraphicsExtractor extractor, int argb) {
+            color = argb;
+            emit(extractor, Kind.BACKDROP, 1f);
+        }
 
         void begin(GuiGraphicsExtractor extractor, SceneProjection p, float alpha) {
             var pose = extractor.pose();
@@ -59,6 +83,7 @@ public final class SceneCompositor {
         private void emit(GuiGraphicsExtractor extractor, Kind type, float alpha) {
             var state = OreGuiRenderState.state(extractor);
             if (state == null) return;
+            consumed = false;
             kind = type;
             opacity = alpha;
             state.nextStratum();
@@ -78,7 +103,10 @@ public final class SceneCompositor {
     private final ArrayList<Marker> markers = new ArrayList<>();
     private final ArrayList<Marker> stack = new ArrayList<>();
     private final ArrayList<TextureTarget> targets = new ArrayList<>();
-    private final Vector4f options = new Vector4f();
+    // DynamicUniformStorage retains its last record by reference. A vector must stay immutable
+    // for the whole frame, including a sequence of equal matrices with different opacity.
+    private final ArrayList<Vector4f> parameters = new ArrayList<>();
+    private int nextUniform;
     private final DrawRange draw;
     private Marker blur;
     private int cursor;
@@ -89,12 +117,19 @@ public final class SceneCompositor {
     public void reset() {
         markers.clear();
         stack.clear();
+        nextUniform = 0;
         cursor = 0;
         blur = null;
     }
 
+    private Vector4f options() {
+        if (nextUniform == parameters.size()) parameters.add(new Vector4f());
+        return parameters.get(nextUniform++);
+    }
+
     public boolean mark(GuiElementRenderState state, int index) {
         if (!(state instanceof Marker marker)) return false;
+        marker.consumed = true;
         marker.index = index;
         markers.add(marker);
         if (marker.kind == Kind.BLUR) blur = marker;
@@ -115,7 +150,7 @@ public final class SceneCompositor {
                 if (marker.index > from) draw.draw(name, current(main), transforms, from, marker.index);
                 from = marker.index;
                 switch (marker.kind) {
-                    case BEGIN -> {
+                    case BEGIN, BLEND -> {
                         stack.add(marker);
                         clear(current(main));
                     }
@@ -126,6 +161,7 @@ public final class SceneCompositor {
                         }
                     }
                     case BLUR -> blur(main, marker.opacity);
+                    case BACKDROP -> backdrop(main, marker.color);
                 }
             }
             if (end > from) draw.draw(name, current(main), transforms, from, end);
@@ -160,7 +196,24 @@ public final class SceneCompositor {
     private void merge(RenderTarget main, int depth) {
         Marker m = stack.get(depth - 1);
         if (m.opacity > 0) composite(target(main, depth), depth == 1 ? main : target(main, depth - 1),
-                m.inverse, m.opacity, false);
+                m.inverse, m.opacity, false, m.kind == Kind.BLEND ? m : null);
+    }
+
+    private void backdrop(RenderTarget main, int color) {
+        float alpha = ColorMath.alpha(color) / 255f;
+        for (int i = stack.size(); i > 0; --i) {
+            merge(main, i);
+            alpha *= stack.get(i - 1).opacity;
+        }
+        var uniforms = RenderSystem.getDynamicUniforms().writeTransform(IDENTITY, options().set(
+                ColorMath.red(color) / 255f, ColorMath.green(color) / 255f, ColorMath.blue(color) / 255f, alpha));
+        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                () -> "HiOre window backdrop", main.getColorTextureView(), Optional.empty())) {
+            pass.setPipeline(Fabric26Pipelines.BACKDROP);
+            pass.setUniform("DynamicTransforms", uniforms);
+            pass.draw(3, 1, 0, 0);
+        }
+        for (int i = 1; i <= stack.size(); ++i) clear(target(main, i));
     }
 
     private void blur(RenderTarget main, float progress) {
@@ -172,16 +225,27 @@ public final class SceneCompositor {
                     0, 0, 0, 0, 0, main.width, main.height);
         }
         Minecraft.getInstance().gameRenderer.processBlurEffect();
-        if (progress < 1) composite(target(main, 0), main, IDENTITY, 1 - progress, true);
+        if (progress < 1) composite(target(main, 0), main, IDENTITY, 1 - progress, true, null);
         for (int i = 1; i <= stack.size(); ++i) clear(target(main, i));
     }
 
-    private void composite(RenderTarget source, RenderTarget dest, Matrix4f inverse, float alpha, boolean sharp) {
+    private void composite(RenderTarget source, RenderTarget dest, Matrix4f inverse, float alpha, boolean sharp,
+                           Marker bounds) {
+        if (bounds != null && bounds.left >= bounds.right) return;
         var uniforms = RenderSystem.getDynamicUniforms().writeTransform(inverse,
-                options.set(dest.width, dest.height, alpha, sharp ? 1 : 0));
+                options().set(dest.width, dest.height, alpha, sharp ? 1 : 0));
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "HiOre composite", dest.getColorTextureView(), Optional.empty())) {
             pass.setPipeline(Fabric26Pipelines.COMPOSITE);
+            if (bounds != null) {
+                int scale = Minecraft.getInstance().gameRenderer.gameRenderState().windowRenderState.guiScale;
+                int left = Math.max(0, bounds.left * scale);
+                int right = Math.min(dest.width, bounds.right * scale);
+                int bottom = Math.max(0, dest.height - bounds.bottom * scale);
+                int top = Math.min(dest.height, dest.height - bounds.top * scale);
+                if (right <= left || top <= bottom) return;
+                pass.enableScissor(left, bottom, right - left, top - bottom);
+            }
             pass.setUniform("DynamicTransforms", uniforms);
             pass.bindTexture("InSampler", source.getColorTextureView(),
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));

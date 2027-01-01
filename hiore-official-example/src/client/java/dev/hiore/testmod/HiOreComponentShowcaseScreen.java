@@ -142,7 +142,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
             "标签页（水平）", "标签页（垂直）", "页面布局模板", "图标点阵", "3D 模型预览",
             "P47 交互回调", "中文标题字体", "长表单整页滚动", "无绘制分组",
             "E1 定位与容器", "E2 等比自适应", "E3 自定义弹窗", "E4 物品槽增强",
-            "E5 图标按钮", "E6 跨模组切换器", "面板材质", "连续笔画与圆弧", "控件材质与弹窗"
+            "E5 图标按钮", "E6 跨模组切换器", "面板材质", "连续笔画与圆弧", "控件材质与弹窗", "分段弹簧与混排"
     };
     private static final MaterialKey HORIZON = new MaterialKey("showcase-horizon");
     private static final MaterialKey ICE = new MaterialKey("showcase-ice");
@@ -264,6 +264,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         pages.add(buildMaterials(context));
         pages.add(buildStrokes(context));
         pages.add(buildStyledControls(context));
+        pages.add(buildMotionControls(context));
         stage.addChild(pages.get(0));
         updatePageLabel();
         if (INITIAL_PAGE > 0) {
@@ -1348,6 +1349,40 @@ public final class HiOreComponentShowcaseScreen extends Screen {
                 overflow, (int) width, maxLines, TextAlign.START);
         label.style().width(width);
         row.addChild(label);
+    }
+
+    private Box buildMotionControls(ComponentContext context) {
+        Box page = newPage(context);
+        PanelStyle glass = new PanelStyle(Radius.PILL, MaterialKey.GLASS, BorderKey.GLASS, null);
+        PanelStyle bright = new PanelStyle(Radius.PILL, HORIZON, BorderKey.GLASS, ShadowKey.FLOATING);
+        PanelStyle ice = new PanelStyle(Radius.PILL, ICE, BorderKey.GLASS, null);
+        Box labels = card(context, page, "混排标题", "ASCII 使用 Minecraft Ten，中文沿用正文字体", 32f);
+        labels.addChild(new OreLabel(context, new LiteralText("MOTION"), TypeRole.DISPLAY,
+                LabelOverflow.ELLIPSIS, 120, 1, TextAlign.CENTER));
+        labels.addChild(new OreLabel(context, new LiteralText("动效预览"), TypeRole.DISPLAY,
+                LabelOverflow.ELLIPSIS, 120, 1, TextAlign.CENTER));
+        Box nav = card(context, page, "分段器", "试试连点第一、第四、第二项，最后一项已禁用", 32f);
+        var full = List.of("概览", "外观", "声音", "操作", "高级");
+        var compact = List.of("概览", "外观", "声音");
+        var picker = new OreSegmentedControl(context, Orientation.HORIZONTAL, List.of())
+                .setItems(full).setItemMuted(2, true).setItemEnabled(4, false)
+                .setBaseStyle(glass).setSelectionStyle(bright);
+        picker.style().width(360f);
+        nav.addChild(picker);
+        Box controls = card(context, page, "开关和按钮", "快速反转轨道，或拖出按下的按钮", 32f);
+        controls.addChild(new OreToggle(context).setTrackStyles(glass, bright).setThumbStyle(ice));
+        var active = new OreToggle(context).setTrackStyles(glass, bright).setThumbStyle(ice);
+        active.setOn(true);
+        controls.addChild(active);
+        var resize = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
+                new LiteralText("切换 3 / 5 项"), () -> {
+                    boolean expand = picker.labels().size() == compact.size();
+                    picker.setItems(expand ? full : compact);
+                    if (expand) picker.setItemEnabled(4, false);
+                }).setPanelStates(new dev.hiore.theme.PanelStates(glass, bright, ice, null, null));
+        resize.style().width(120f);
+        controls.addChild(resize);
+        return page;
     }
 
     private Box buildStyledControls(ComponentContext context) {

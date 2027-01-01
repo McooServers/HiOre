@@ -66,7 +66,13 @@ public final class OreLabel extends OreWidget {
         inkHeight = metrics.inkHeight();
         List<String> measured = metrics.lines();
         List<String> next = new ArrayList<>();
-        if (measured.isEmpty()) {
+        String source = role == TypeRole.DISPLAY ? context.textSource().resolve(text) : null;
+        if (TextGeometry.isPrintableAscii(source)) {
+            String line = overflow == LabelOverflow.CLIP
+                    ? TextGeometry.clipToWidth(source, maxWidth, measure())
+                    : TextGeometry.ellipsize(source, maxWidth, measure(), "...");
+            next.add(line);
+        } else if (measured.isEmpty()) {
             next.add("");
         } else if (overflow == LabelOverflow.WRAP) {
             if (measured.size() > maxLines && maxLines > 0) {
@@ -94,8 +100,13 @@ public final class OreLabel extends OreWidget {
         widths = new float[lines.size()];
         for (int i = 0; i < lines.size(); i++) {
             display[i] = new LiteralText(lines.get(i));
-            if (align != TextAlign.START) {
-                widths[i] = context.textMeasurer().measure(display[i], role, 0f).width();
+            if (align != TextAlign.START || role == TypeRole.DISPLAY) {
+                TextMetrics line = context.textMeasurer().measure(display[i], role, 0f);
+                widths[i] = line.width();
+                if (role == TypeRole.DISPLAY && i == 0) {
+                    inkTop = line.inkTop();
+                    inkHeight = line.inkHeight();
+                }
             }
         }
         style().height(lines.size() * context.theme().type(role).lineHeight());

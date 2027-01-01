@@ -2,6 +2,9 @@
 import { ref } from 'vue'
 
 const rows = ['Alpha 条目', 'Beta 条目', 'Gamma 条目', 'Delta 条目']
+const muted = [1]
+const blocked = [0]
+const expandedOpts = ['低画质', '平衡', '高画质', '极高', '自定义']
 const opts = ['低画质', '平衡', '高画质']
 const volume = ref(0.5)
 const agreed = ref(false)
@@ -34,7 +37,7 @@ function onReset() {
   <form theme="modern">
     <surface id="panel" variant="card" direction="column" gap="sm" padding="md">
       <slot name="header">
-        <label role="title">扩展控件示例</label>
+        <label role="display">CONTROLS</label>
       </slot>
       <div direction="row" align="center" gap="sm">
         <label>音量</label>
@@ -42,10 +45,11 @@ function onReset() {
       </div>
       <div direction="row" align="center" gap="sm">
         <toggle class="switch" v-model="agreed" />
+        <toggle id="serverToggle" :value="agreed" :disabled="agreed" @change="agreed = $event" />
         <choice id="agree" mode="checkbox" v-model="agreed" />
         <label>启用高级选项</label>
       </div>
-      <segmented id="modePicker" class="picker" :items="opts" :selected="quality" @select="onPick" />
+      <segmented :animated="true" :muted-items="muted" :disabled-items="blocked" id="modePicker" class="picker" :items="agreed ? opts : expandedOpts" :selected="quality" @select="onPick" />
       <item-slot id="bareItem" @click="onOpenModal" :chrome-visible="false" :show-single="true" />
       <dropdown id="qual" size="standard" :items="opts" :selected="quality" @select="onPick" width="dropdown" />
       <virtual-list id="vlist" :items="rows" row-height="md" policy="fixed">
@@ -57,7 +61,7 @@ function onReset() {
       </div>
       <label>{{ status }}</label>
     </surface>
-    <modal transition="floating" class="glass" :blur-progress="volume" id="confirm" title="确认操作" size="sm" :open="modalOpen" @close="onCloseModal">
+    <modal :window-backdrop="true" transition="floating" class="glass" :blur-progress="volume" id="confirm" title="确认操作" size="sm" :open="modalOpen" @close="onCloseModal">
       <label>确定应用当前配置吗？</label>
       <button variant="danger" @click="onCloseModal">关闭</button>
     </modal>
@@ -69,5 +73,9 @@ function onReset() {
 .trigger { background: var(--material-glass); --hiore-hover-border: var(--border-glass); }
 .bar { --hiore-fill-background: var(--material-glass); --hiore-knob-border-radius: var(--radius-pill); }
 .picker { --hiore-selection-background: var(--material-glass); }
-.switch { --hiore-thumb-border: var(--border-glass); }
+.switch {
+  --hiore-track-off-background: var(--material-well);
+  --hiore-track-on-background: var(--material-glass);
+  --hiore-thumb-border: var(--border-glass);
+}
 </style>

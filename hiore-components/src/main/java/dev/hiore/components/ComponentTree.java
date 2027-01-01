@@ -283,6 +283,9 @@ public final class ComponentTree {
             case POINTER_MOVE -> {
                 if (captured != null) {
                     try {
+                        if (captured instanceof OreInteractive control && control.animateMaterial()) {
+                            updateHover(root.hitTest(event.x(), event.y()) == control ? control : null);
+                        }
                         return captured.pointerMove(event.x(), toLocalY(captured, event.y()));
                     } catch (Throwable throwable) {
                         captured.quarantine("pointerMove", throwable);
@@ -308,6 +311,9 @@ public final class ComponentTree {
                     return false;
                 }
                 try {
+                    if (target instanceof OreInteractive control && control.animateMaterial()) {
+                        updateHover(root.hitTest(event.x(), event.y()));
+                    }
                     return target.pointerUp(event.x(), toLocalY(target, event.y()));
                 } catch (Throwable throwable) {
                     target.quarantine("pointerUp", throwable);

@@ -59,7 +59,7 @@ public final class TextGeometry {
             }
             current.setLength(current.length() - charCount);
             if (out.size() >= maxLines - 1) {
-                out.add(truncate(current.toString(), maxWidth, measure));
+                out.add(truncate(current.toString(), maxWidth, measure, ELLIPSIS));
                 return;
             }
             String head = current.toString();
@@ -99,7 +99,20 @@ public final class TextGeometry {
         }
     }
 
+    public static boolean isPrintableAscii(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c < ' ' || c > '~') return false;
+        }
+        return true;
+    }
+
     public static String ellipsize(String text, float maxWidth, TextMeasure measure) {
+        return ellipsize(text, maxWidth, measure, ELLIPSIS);
+    }
+
+    public static String ellipsize(String text, float maxWidth, TextMeasure measure, String suffix) {
         if (text == null || text.isEmpty()) {
             return "";
         }
@@ -109,7 +122,7 @@ public final class TextGeometry {
         if (measure.width(text) <= maxWidth) {
             return text;
         }
-        return truncate(text, maxWidth, measure);
+        return truncate(text, maxWidth, measure, suffix);
     }
 
     public static String clipToWidth(String text, float maxWidth, TextMeasure measure) {
@@ -135,15 +148,15 @@ public final class TextGeometry {
         return out.toString();
     }
 
-    private static String truncate(String text, float maxWidth, TextMeasure measure) {
+    private static String truncate(String text, float maxWidth, TextMeasure measure, String suffix) {
         StringBuilder candidate = new StringBuilder(text);
         while (true) {
-            String line = candidate + ELLIPSIS;
+            String line = candidate + suffix;
             if (measure.width(line) <= maxWidth) {
                 return line;
             }
             if (candidate.length() == 0) {
-                return ELLIPSIS;
+                return suffix;
             }
             candidate.setLength(candidate.length() - Character.charCount(candidate.codePointBefore(candidate.length())));
         }

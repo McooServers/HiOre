@@ -661,8 +661,30 @@ public final class VueAotVerify {
         if (vlist == null || dropdown.selected() != 1 || choice.isSelected() || Math.abs(slider.value() - 0.5f) > 0.01f) {
             throw new AssertionError("Unexpected initial state in AllControlsAotScene");
         }
+        var picker = (dev.hiore.components.OreSegmentedControl) aot.control("modePicker");
+        var serverToggle = (OreToggle) aot.control("serverToggle");
+        if (picker.labels().size() != 5 || picker.isItemEnabled(0) || !picker.isItemMuted(1)
+                || serverToggle.isOn() || !serverToggle.isEnabled()) {
+            throw new AssertionError("Dynamic controls did not bind their initial values");
+        }
+        picker.keyPressed(KeyCodes.LEFT, 0);
+        if (picker.selected() != 1) throw new AssertionError("Keyboard selected a disabled segment");
+        picker.keyPressed(KeyCodes.RIGHT, 0);
+        tree.update(0.016f);
+        float position = picker.selectionPosition();
+        float velocity = picker.selectionVelocity();
+        aot.sync(tree);
+        aot.sync(tree);
+        if (picker.selected() != 2 || velocity <= 0 || picker.selectionPosition() != position
+                || picker.selectionVelocity() != velocity) {
+            throw new AssertionError("Vue sync interrupted a moving selection");
+        }
         choice.keyPressed(KeyCodes.SPACE, 0);
-        if (!choice.isSelected()) throw new AssertionError("Choice toggle failed");
+        aot.sync(tree);
+        if (!choice.isSelected() || picker.labels().size() != 3 || !serverToggle.isOn()
+                || serverToggle.isEnabled() || serverToggle.keyPressed(KeyCodes.SPACE, 0)) {
+            throw new AssertionError("Updated items or explicit toggle value/disabled binding drifted");
+        }
         slider.keyPressed(KeyCodes.RIGHT, 0);
         if (slider.value() <= 0.5f) throw new AssertionError("Slider step failed");
         dropdown.select(2);
@@ -683,7 +705,6 @@ public final class VueAotVerify {
         if (((dev.hiore.components.OreItemSlot) aot.control("bareItem")).isChromeVisible()) {
             throw new AssertionError("Vue chrome binding did not apply");
         }
-        var picker = (dev.hiore.components.OreSegmentedControl) aot.control("modePicker");
         picker.keyPressed(KeyCodes.LEFT, 0);
         aot.sync(tree);
         if (picker.selected() != dropdown.selected()) throw new AssertionError("Selection binding drift");

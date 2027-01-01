@@ -1,6 +1,7 @@
 package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.theme.ControlState;
 import dev.hiore.theme.PanelStates;
 import dev.hiore.theme.PanelStyle;
 import dev.hiore.components.platform.IText;
@@ -32,6 +33,67 @@ public final class OreButton extends OreInteractive {
     private int generation;
 
     private PanelStates panelStates;
+    private static final ControlState[] STATES = ControlState.values();
+    private MaterialTransition material;
+
+    /** A new transition starts at the last displayed mixture, even after several interruptions. */
+    private static final class MaterialTransition {
+        private final float[] from = new float[STATES.length];
+        private final float[] weights = new float[STATES.length];
+        private ControlState target;
+
+        MaterialTransition(ControlState state) {
+            from[state.ordinal()] = weights[state.ordinal()] = 1;
+            target = state;
+        }
+
+        void update(ControlState state, float progress) {
+            if (target != state) {
+                System.arraycopy(weights, 0, from, 0, weights.length);
+                target = state;
+            } else if (progress == 1 && weights[state.ordinal()] == 1) {
+                return;
+            }
+            for (int i = 0; i < weights.length; i++) {
+                weights[i] = from[i] * (1 - progress) + (i == state.ordinal() ? progress : 0);
+            }
+        }
+    }
+
+    @Override
+    protected boolean animateMaterial() { return material != null; }
+
+    @Override
+    public void update(float deltaSeconds) {
+        super.update(deltaSeconds);
+        if (material != null) material.update(state(), transition());
+    }
+
+    private boolean drawMaterial(IRenderContext ctx, float x, float y, float width, float height) {
+        if (panelStates == null) return false;
+        PanelStyle finalStyle = panelStates.resolve(state());
+        if (material == null || !isEnabled() || context.theme().reducedMotion()) {
+            return panelPart(ctx, finalStyle, x, y, width, height);
+        }
+        PanelStyle first = null;
+        boolean mixed = false;
+        for (int i = 0; i < STATES.length; i++) {
+            if (material.weights[i] <= 0) continue;
+            PanelStyle style = panelStates.resolve(STATES[i]);
+            if (first == null) first = style;
+            else if (!first.equals(style)) mixed = true;
+        }
+        if (!mixed) return panelPart(ctx, first, x, y, width, height);
+        ctx.pushPanelBlend();
+        try {
+            for (int i = 0; i < STATES.length; i++) {
+                weightedPanel(ctx, panelStates.resolve(STATES[i]), material.weights[i], x, y, width, height);
+            }
+        } finally {
+            ctx.popPanelBlend();
+        }
+        return true;
+    }
 
     public OreButton setPanelStyle(PanelStyle style) {
         return setPanelStates(PanelStates.of(style));
@@ -39,7 +101,9 @@ public final class OreButton extends OreInteractive {
 
     public OreButton setPanelStates(PanelStates styles) {
         if (styles != null) styles.validate(context.theme());
+        if (java.util.Objects.equals(panelStates, styles)) return this;
         panelStates = styles;
+        material = styles != null && styles.normal() != null ? new MaterialTransition(state()) : null;
         return this;
     }
 
@@ -115,7 +179,7 @@ public final class OreButton extends OreInteractive {
         float w = bounds().width();
         float h = bounds().height();
         ButtonAppearance appearance = context.theme().buttonAppearance();
-        if (panelStates != null && panelPart(ctx, panelStates.resolve(state()), x, y, w, h)) {
+        if (drawMaterial(ctx, x, y, w, h)) {
             drawFocus(ctx);
             return;
         }

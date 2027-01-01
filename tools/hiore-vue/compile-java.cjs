@@ -139,7 +139,11 @@ function javaTypeOf(kind) {
   if (kind === 'EntityHandle') return 'IGameObjectRenderer.IEntityHandle'
   if (kind === 'ModelHandle') return 'IModelPreviewHandle'
   if (kind === 'LineSeries') return 'OreLineChart.Series'
-  if (isListType(kind)) return 'List<' + javaTypeOf(listElemType(kind)) + '>'
+  if (isListType(kind)) {
+    const elem = javaTypeOf(listElemType(kind))
+    const boxed = { int: 'Integer', boolean: 'Boolean', float: 'Float', double: 'Double' }
+    return 'List<' + (Object.hasOwn(boxed, elem) ? boxed[elem] : elem) + '>'
+  }
   return kind
 }
 
@@ -1154,7 +1158,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         if (!schema.roots[rootTag].containers.includes('modal')) fail(node, '当前根节点不支持 modal', 'UNKNOWN_TAG')
         const mAllowed = containerProps('modal')
         const layout = resolveNodeClassLayout(node.props, 'modal')
-        let transition = 'none', blurExpr = null
+        let transition = 'none', blurExpr = null, windowBackdrop = null
         let id = null
         let titleCode = '""'
         let titleDynamic = false
@@ -1183,6 +1187,9 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
           } else if (key === 'transition') {
             transition = p.value?.content
             if (!['none', 'floating'].includes(transition)) fail(p, 'transition 仅支持 none 或 floating', 'INVALID_TOKEN')
+          } else if (key === ':window-backdrop') {
+            windowBackdrop = transpileExpr(parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1))
+            if (windowBackdrop.type !== 'boolean') fail(p, 'window-backdrop 需要布尔值', 'INVALID_TOKEN')
           } else if (key === ':blur-progress') {
             blurExpr = transpileExpr(parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1))
             if (!isNumericKind(blurExpr.type)) fail(p, 'blur-progress 需要数值', 'INVALID_TOKEN')
@@ -1208,7 +1215,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         const children = visit(node, [...groups, 'modal' + (id ? '#' + id : '')])
         const slot = nextSlot++
         const mdl = {
-          slot, id, titleCode, titleDynamic, size, openExpr, closeHandler, children, layout, transition, blurExpr,
+          slot, id, titleCode, titleDynamic, size, openExpr, closeHandler, children, layout, transition, blurExpr, windowBackdrop,
           line: node.loc.start.line, column: node.loc.start.column,
           path: [rootTag, ...groups, 'modal#' + (id ?? slot)].join(' > ')
         }
@@ -1265,7 +1272,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       let modelRef = null
       let valueExpr = null
       let changeHandler = null
-      let disabledExpr = null
+      let disabledExpr = null, animatedExpr = null, disabledItems = null, mutedItems = null
       let actionCall = null
       let itemsExpr = null
       let selectedExpr = null
@@ -1407,6 +1414,17 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
           if (!p.exp?.content.trim()) fail(p, ':value 需要表达式')
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
           valueExpr = transpileExpr(ast)
+        } else if (key === ':animated' || key === ':disabled-items' || key === ':muted-items') {
+          const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
+          const value = transpileExpr(ast)
+          if (key === ':animated') {
+            if (value.type !== 'boolean') fail(p, 'animated 需要布尔值', 'INVALID_TOKEN')
+            animatedExpr = value
+          } else {
+            if (value.type !== 'list:int' && value.code !== 'List.of()') fail(p, key + ' 需要整数索引列表', 'INVALID_TOKEN')
+            if (key === ':disabled-items') disabledItems = value
+            else mutedItems = value
+          }
         } else if (key === ':disabled') {
           if (!p.exp?.content.trim()) fail(p, ':disabled 需要表达式')
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
@@ -1518,7 +1536,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         modelRef,
         valueExpr,
         changeHandler,
-        disabledExpr,
+        disabledExpr, animatedExpr, disabledItems, mutedItems,
         actionCall,
         itemsExpr,
         selectedExpr,
@@ -2040,30 +2058,48 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     if (!hasPanelStyle(layout)) return
     const parts = schema.css.panelParts[tag]
     const ref = (type, value) => value ? 'new ' + type + '(' + javaString(value) + ')' : 'null'
-    for (const part of parts) {
-      const fields = (state) => {
-        const tokens = {}
-        for (const [key, value] of Object.entries(layout)) {
-          const [target, variant, family] = key.includes('.') ? key.split('.') : ['', '', key]
-          if ((target || parts[0]) === part && variant === state && ['radius', 'material', 'border', 'shadow'].includes(family)) {
-            tokens[family] = value
-          }
+    function fields(part, state) {
+      const tokens = {}
+      for (const [key, value] of Object.entries(layout)) {
+        const [target, variant, family] = key.includes('.') ? key.split('.') : ['', '', key]
+        if ((target || parts[0]) === part && variant === state && ['radius', 'material', 'border', 'shadow'].includes(family)) {
+          tokens[family] = value
         }
-        return tokens
       }
-      const normal = fields('')
-      const styles = ['', 'hover', 'pressed', 'disabled', 'focused'].map(state => {
-        const overrides = fields(state)
-        if (!Object.keys(overrides).length) return 'null'
+      return tokens
+    }
+    function stylesFor(part, track = false) {
+      const normal = { ...(track ? fields('track', '') : {}), ...fields(part, '') }
+      return ['', 'hover', 'pressed', 'disabled', 'focused'].map(state => {
+        const overrides = { ...(track ? fields('track', state) : {}), ...fields(part, state) }
+        if (!Object.keys(overrides).length && !(track && !state)) return 'null'
         const { radius, material, border, shadow } = { ...normal, ...overrides }
         return 'new PanelStyle(' + [radius ? 'Radius.' + radius.toUpperCase() : 'null',
           ref('MaterialKey', material), ref('BorderKey', border), ref('ShadowKey', shadow)].join(', ') + ')'
       })
+    }
+    const dual = tag === 'toggle' && Object.keys(layout).some(key => key.startsWith('track-'))
+    for (const part of parts) {
+      if (part === 'track-on' || part === 'track-off') continue
+      if (part === 'track' && dual) {
+        const tracks = ['track-off', 'track-on'].map(p => 'new PanelStates(' + stylesFor(p, true).join(', ') + ')')
+        lines.push('        ' + name + '.setTrackStates(' + tracks.join(', ') + ');')
+        continue
+      }
+      const styles = stylesFor(part)
       if (styles.every(s => s === 'null')) continue
       const method = name + '.set' + part[0].toUpperCase() + part.slice(1)
       const args = styles.slice(1).every(s => s === 'null') ? 'Style(' + styles[0] : 'States(new PanelStates(' + styles.join(', ') + ')'
       lines.push('        ' + method + args + ');')
     }
+  }
+
+  function emitSegmentOptions(c, indent) {
+    const widget = indent + 'this.w' + c.slot
+    if (c.disabledExpr) lines.push(widget + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
+    if (c.animatedExpr) lines.push(widget + '.setAnimated(' + c.animatedExpr.code + ');')
+    if (c.disabledItems) lines.push(widget + '.setDisabledItems(' + c.disabledItems.code + ');')
+    if (c.mutedItems) lines.push(widget + '.setMutedItems(' + c.mutedItems.code + ');')
   }
 
   // Emit container layout helpers for styled divs, surfaces, modals, virtual lists, and slots.
@@ -2319,13 +2355,14 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       + javaString(c.tag) + ', ' + idLit + ', ' + javaString(c.path) + ')'
     lines.push('    private OreWidget buildControl' + c.slot + '(ComponentContext ctx, boolean inRow) {')
     if (c.tag === 'label') {
-      const roleExpr = c.role === 'title' ? 'TypeRole.TITLE'
+      const roleExpr = c.role === 'display' ? 'TypeRole.DISPLAY'
+        : c.role === 'title' ? 'TypeRole.TITLE'
         : c.role === 'heading' ? 'TypeRole.HEADING'
         : isHub ? 'TypeRole.LABEL' : 'TypeRole.BODY'
       lines.push('        String initText = ' + c.textCode + ';')
       lines.push('        this.lastText' + c.slot + ' = initText;')
       if (isHub) {
-        if (c.role === 'title') {
+        if (c.role === 'title' || c.role === 'display') {
           lines.push('        int width = SizeToken.MODAL_OK_W.value();')
         } else if (c.role === 'heading') {
           lines.push('        int width = SizeToken.TOOL_WIDTH.value();')
@@ -2470,6 +2507,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       lines.push('        for (String item : items) labels.add(new LiteralText(item));')
       if (c.tag === 'segmented') {
         lines.push('        this.w' + c.slot + ' = new OreSegmentedControl(ctx, Orientation.HORIZONTAL, labels);')
+        emitSegmentOptions(c, '        ')
       } else {
         lines.push('        this.w' + c.slot + ' = new OreTabs(ctx, Orientation.HORIZONTAL, labels);')
         lines.push('        this.w' + c.slot + '.setSizing(OreTabs.TabSizing.EQUAL);')
@@ -2674,9 +2712,11 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       lines.push('            this.w' + c.slot + '.setText(this.' + c.modelRef + ');')
       lines.push('            this.lastText' + c.slot + ' = this.' + c.modelRef + ';')
       lines.push('        }')
-    } else if (c.tag === 'toggle' && c.modelRef) {
-      lines.push('        if (this.w' + c.slot + ' != null && this.w' + c.slot + '.isOn() != this.' + c.modelRef + ') {')
-      lines.push('            this.w' + c.slot + '.setOn(this.' + c.modelRef + ');')
+    } else if (c.tag === 'toggle') {
+      const current = c.modelRef ? 'this.' + c.modelRef : toBooleanExpr(c.valueExpr)
+      lines.push('        if (this.w' + c.slot + ' != null) {')
+      lines.push('            this.w' + c.slot + '.setOn(' + current + ');')
+      if (c.disabledExpr) lines.push('            this.w' + c.slot + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
       lines.push('        }')
     } else if (c.tag === 'slider') {
       const valExpr = c.modelRef ? 'this.' + c.modelRef : c.valueExpr.code
@@ -2712,7 +2752,13 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         lines.push('            if (this.w' + c.slot + '.isEnabled() != active) this.w' + c.slot + '.setEnabled(active);')
         lines.push('        }')
       }
-    } else if (c.tag === 'tabs' || c.tag === 'segmented') {
+    } else if (c.tag === 'segmented') {
+      lines.push('        if (this.w' + c.slot + ' != null) {')
+      lines.push('            this.w' + c.slot + '.setItems(' + c.itemsExpr.code + ');')
+      emitSegmentOptions(c, '            ')
+      lines.push('            this.w' + c.slot + '.select(' + c.selectedExpr.code + ');')
+      lines.push('        }')
+    } else if (c.tag === 'tabs') {
       lines.push('        if (this.w' + c.slot + ' != null && this.w' + c.slot + '.selected() != ' + c.selectedExpr.code + ') {')
       lines.push('            this.w' + c.slot + '.select(' + c.selectedExpr.code + ');')
       lines.push('        }')
@@ -2797,6 +2843,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   }
   for (const mdl of modals) {
     lines.push('        if (this.modal' + mdl.slot + ' != null) {')
+    if (mdl.windowBackdrop) lines.push('            this.modal' + mdl.slot + '.setWindowBackdrop(' + mdl.windowBackdrop.code + ');')
     if (mdl.blurExpr) {
       const blur = mdl.blurExpr.type === 'double' ? '(float) (' + mdl.blurExpr.code + ')' : mdl.blurExpr.code
       lines.push('            this.modal' + mdl.slot + '.setBlurProgress(' + blur + ');')

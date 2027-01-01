@@ -20,6 +20,8 @@ public final class OreToggle extends OreInteractive {
     private Consumer<Boolean> onChanged;
 
     private PanelStates trackStates;
+    private PanelStates onTrackStates;
+    private boolean initialized;
     private PanelStates thumbStates;
 
     public OreToggle setTrackStyle(PanelStyle style) {
@@ -29,7 +31,23 @@ public final class OreToggle extends OreInteractive {
     public OreToggle setTrackStates(PanelStates styles) {
         if (styles != null) styles.validate(context.theme());
         trackStates = styles;
+        onTrackStates = null;
         return this;
+    }
+
+    /** Blend the two track materials with the actual thumb position, including reversals. */
+    public OreToggle setTrackStates(PanelStates off, PanelStates on) {
+        java.util.Objects.requireNonNull(off, "off").validate(context.theme());
+        java.util.Objects.requireNonNull(on, "on").validate(context.theme());
+        java.util.Objects.requireNonNull(off.normal(), "off.normal");
+        java.util.Objects.requireNonNull(on.normal(), "on.normal");
+        trackStates = off;
+        onTrackStates = on;
+        return this;
+    }
+
+    public OreToggle setTrackStyles(PanelStyle off, PanelStyle on) {
+        return setTrackStates(PanelStates.of(off), PanelStates.of(on));
     }
 
     public OreToggle setThumbStyle(PanelStyle style) {
@@ -53,8 +71,10 @@ public final class OreToggle extends OreInteractive {
 
     /** Silent setter (no callback) for programmatic/initial state. */
     public void setOn(boolean on) {
+        if (this.on == on) return;
         this.on = on;
-        slide.snap(on ? 1 : 0);
+        if (initialized && animated()) slide.setTarget(on ? 1 : 0);
+        else slide.snap(on ? 1 : 0);
     }
 
     /** Registers a callback fired with the new state after the user toggles the control (P47). */
@@ -63,12 +83,14 @@ public final class OreToggle extends OreInteractive {
     }
 
     private boolean animated() {
-        return context.theme().toggleAppearance() == ToggleAppearance.ROUNDED && !context.theme().reducedMotion();
+        return (onTrackStates != null || context.theme().toggleAppearance() == ToggleAppearance.ROUNDED)
+                && !context.theme().reducedMotion();
     }
 
     @Override
     public void update(float deltaSeconds) {
         super.update(deltaSeconds);
+        initialized = true;
         if (animated()) {
             slide.advance(deltaSeconds, context.theme().motion(Motion.SPRING));
         } else {
@@ -78,12 +100,8 @@ public final class OreToggle extends OreInteractive {
 
     @Override
     protected void activate() {
-        on = !on;
-        if (animated()) {
-            slide.setTarget(on ? 1 : 0);
-        } else {
-            slide.snap(on ? 1 : 0);
-        }
+        initialized = true;
+        setOn(!on);
         if (onChanged != null) {
             onChanged.accept(on);
         }
@@ -92,6 +110,24 @@ public final class OreToggle extends OreInteractive {
 
     public float thumbProgress() {
         return animated() ? Math.clamp(slide.value(), 0f, 1f) : (on ? 1f : 0f);
+    }
+
+    private boolean drawTrack(IRenderContext ctx, float x, float y, float width, float height) {
+        if (trackStates == null) return false;
+        PanelStyle off = trackStates.resolve(state());
+        if (onTrackStates == null) return panelPart(ctx, off, x, y, width, height);
+        PanelStyle active = onTrackStates.resolve(state());
+        float progress = thumbProgress();
+        if (progress <= 0 || off.equals(active)) return panelPart(ctx, off, x, y, width, height);
+        if (progress >= 1) return panelPart(ctx, active, x, y, width, height);
+        ctx.pushPanelBlend();
+        try {
+            weightedPanel(ctx, off, 1 - progress, x, y, width, height);
+            weightedPanel(ctx, active, progress, x, y, width, height);
+        } finally {
+            ctx.popPanelBlend();
+        }
+        return true;
     }
 
     private float thumbInset() {
@@ -119,7 +155,7 @@ public final class OreToggle extends OreInteractive {
         ToggleAppearance appearance = context.theme().toggleAppearance();
         ColorRole rail = appearance.track(on, state());
         ColorRole knob = appearance.thumb(state());
-        if (trackStates == null || !panelPart(ctx, trackStates.resolve(state()), x, y, width, thumb)) {
+        if (!drawTrack(ctx, x, y, width, thumb)) {
             switch (appearance) {
                 case ORE -> drawRail(ctx, x, y, thumb, track, rail);
                 case FLAT -> fill(ctx, rail, x, y, width, thumb);

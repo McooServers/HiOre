@@ -221,8 +221,9 @@ public final class SceneBuilder implements OreScene {
         return 1 + entries.size();
     }
 
-    private <T extends OreWidget> SceneBuilder add(IWidgetFactory<T> factory) {
-        entries.add(factory);
+    /** Create fresh content for each mount using that host's theme, input, text and game-object services. */
+    public SceneBuilder widget(IWidgetFactory<? extends OreWidget> factory) {
+        entries.add(java.util.Objects.requireNonNull(factory, "factory"));
         return this;
     }
 
@@ -242,34 +243,34 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder label(String text, TypeRole role, LabelOverflow overflow) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreLabel label = new OreLabel(ctx, new LiteralText(text), role, overflow, CONTENT_WIDTH);
             return label;
         });
     }
 
     public SceneBuilder divider(Orientation orientation) {
-        return add(ctx -> new OreDivider(ctx, orientation));
+        return widget(ctx -> new OreDivider(ctx, orientation));
     }
 
     public SceneBuilder icon(IconKey key, SizeToken size) {
-        return add(ctx -> new OreIcon(ctx, key, size));
+        return widget(ctx -> new OreIcon(ctx, key, size));
     }
 
     public SceneBuilder iconButton(IconKey key, SizeToken size, Runnable action) {
-        return add(ctx -> new OreIconButton(ctx, key, size, action));
+        return widget(ctx -> new OreIconButton(ctx, key, size, action));
     }
 
     public SceneBuilder iconButton(AssetKey asset, SizeToken size, Runnable action) {
-        return add(ctx -> new OreIconButton(ctx, asset, size, action));
+        return widget(ctx -> new OreIconButton(ctx, asset, size, action));
     }
 
     public SceneBuilder iconButton(IconKey key, int size, Runnable action) {
-        return add(ctx -> new OreIconButton(ctx, key, size, action));
+        return widget(ctx -> new OreIconButton(ctx, key, size, action));
     }
 
     public SceneBuilder iconButton(String textureId, int size, Runnable action) {
-        return add(ctx -> new OreIconButton(ctx, textureId, size, action));
+        return widget(ctx -> new OreIconButton(ctx, textureId, size, action));
     }
 
     public SceneBuilder surface(SurfaceVariant variant, SizeToken w, SizeToken h, SceneBuilder content) {
@@ -279,7 +280,7 @@ public final class SceneBuilder implements OreScene {
     public SceneBuilder surface(SurfaceVariant variant, SizeToken w, SizeToken h,
                                 PanelStyle style, SceneBuilder content) {
         SceneModel inner = content.build();
-        return add(ctx -> {
+        return widget(ctx -> {
             OreSurface surface = new OreSurface(ctx, variant).setPanelStyle(style);
             surface.style().width(ctx.theme().size(w)).height(ctx.theme().size(h));
             inner.addTo(surface, ctx);
@@ -297,7 +298,7 @@ public final class SceneBuilder implements OreScene {
 
     private SceneBuilder stack(LayoutStyle.Direction direction, SceneBuilder content) {
         SceneModel inner = content.build();
-        return add(ctx -> {
+        return widget(ctx -> {
             OreSurface surface = new OreSurface(ctx, SurfaceVariant.CARD);
             surface.style().direction(direction);
             inner.addTo(surface, ctx);
@@ -312,7 +313,7 @@ public final class SceneBuilder implements OreScene {
      */
     public SceneBuilder group(LayoutStyle.Direction direction, Space gap, SceneBuilder content) {
         SceneModel inner = content.build();
-        return add(ctx -> {
+        return widget(ctx -> {
             OreLayoutGroup group = new OreLayoutGroup(ctx, direction);
             group.gap(gap);
             inner.addTo(group, ctx);
@@ -338,7 +339,7 @@ public final class SceneBuilder implements OreScene {
 
     private SceneBuilder boxFactory(java.util.function.BiConsumer<OreBox, OreTheme> configure, SceneBuilder content) {
         SceneModel inner = content.build();
-        return add(ctx -> {
+        return widget(ctx -> {
             OreBox box = new OreBox(ctx);
             configure.accept(box, ctx.theme());
             inner.addTo(box, ctx);
@@ -353,7 +354,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder button(String text, ButtonVariant variant, ControlSize size, Runnable action) {
-        return add(ctx -> new OreButton(ctx, variant, size, new LiteralText(text), action));
+        return widget(ctx -> new OreButton(ctx, variant, size, new LiteralText(text), action));
     }
 
     @Override
@@ -363,7 +364,7 @@ public final class SceneBuilder implements OreScene {
 
     /** Toggle with a state-change callback fired on user interaction (P47). */
     public SceneBuilder toggle(boolean on, Consumer<Boolean> onChanged) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreToggle toggle = new OreToggle(ctx);
             toggle.setOn(on);
             toggle.setOnChanged(onChanged);
@@ -372,7 +373,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder choiceBox(ChoiceMode mode, boolean selected) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreChoiceBox box = new OreChoiceBox(ctx, mode);
             box.setSelected(selected);
             return box;
@@ -394,7 +395,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder slider(SliderMode mode, float value, Consumer<Float> onChanged) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreSlider slider = new OreSlider(ctx, mode);
             slider.setValue(value);
             slider.setOnChanged(onChanged);
@@ -403,7 +404,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder progressBar(ProgressStyle style, float value) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreProgressBar bar = new OreProgressBar(ctx, style);
             bar.setValue(value);
             return bar;
@@ -416,7 +417,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder textField(InputValidation validation, int maxLength, String text) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreTextField field = new OreTextField(ctx, validation, maxLength);
             field.setText(text);
             return field;
@@ -424,11 +425,11 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder spinner() {
-        return add(ctx -> new OreSpinner(ctx));
+        return widget(ctx -> new OreSpinner(ctx));
     }
 
     public SceneBuilder badge(String text, BadgeSeverity severity) {
-        return add(ctx -> new OreBadge(ctx, new LiteralText(text), severity));
+        return widget(ctx -> new OreBadge(ctx, new LiteralText(text), severity));
     }
 
     public SceneBuilder keybind(KeyConflictPolicy policy, int keyCode) {
@@ -437,7 +438,7 @@ public final class SceneBuilder implements OreScene {
 
     /** Keybind with a callback fired with the new key code after a capture completes (P47). */
     public SceneBuilder keybind(KeyConflictPolicy policy, int keyCode, IntConsumer onChanged) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreKeybind keybind = new OreKeybind(ctx, policy);
             keybind.setKeyCode(keyCode);
             keybind.setOnChanged(onChanged);
@@ -449,7 +450,7 @@ public final class SceneBuilder implements OreScene {
 
     public SceneBuilder tabs(Orientation orientation, String... labels) {
         List<IText> texts = toTexts(labels);
-        return add(ctx -> new OreTabs(ctx, orientation, texts));
+        return widget(ctx -> new OreTabs(ctx, orientation, texts));
     }
 
     public SceneBuilder tabView(OreTabs.TabPlacement placement, List<String> labels,
@@ -459,7 +460,7 @@ public final class SceneBuilder implements OreScene {
         for (SceneBuilder page : pages) {
             pageModels.add(page.build());
         }
-        return add(ctx -> {
+        return widget(ctx -> {
             OreTabView view = new OreTabView(ctx, placement);
             for (int i = 0; i < labelCopy.size(); i++) {
                 OreSurface pane = new OreSurface(ctx, SurfaceVariant.CARD);
@@ -474,7 +475,7 @@ public final class SceneBuilder implements OreScene {
 
     public SceneBuilder segmentedControl(Orientation orientation, String... labels) {
         List<IText> texts = toTexts(labels);
-        return add(ctx -> new OreSegmentedControl(ctx, orientation, texts));
+        return widget(ctx -> new OreSegmentedControl(ctx, orientation, texts));
     }
 
     @Override
@@ -484,7 +485,7 @@ public final class SceneBuilder implements OreScene {
 
     public SceneBuilder accordion(AccordionMode mode, String title, SceneBuilder content) {
         SceneModel inner = content.build();
-        return add(ctx -> {
+        return widget(ctx -> {
             OreAccordion accordion = new OreAccordion(ctx, mode);
             OreSurface pane = new OreSurface(ctx, SurfaceVariant.CARD);
             inner.addTo(pane, ctx);
@@ -496,7 +497,7 @@ public final class SceneBuilder implements OreScene {
 
     public SceneBuilder dropdown(DropdownSize size, String... items) {
         List<IText> texts = toTexts(items);
-        return add(ctx -> new OreDropdown(ctx, size, texts));
+        return widget(ctx -> new OreDropdown(ctx, size, texts));
     }
 
     /**
@@ -511,7 +512,7 @@ public final class SceneBuilder implements OreScene {
     public SceneBuilder scrollPane(ScrollBarPolicy policy, SizeToken height, SceneBuilder content) {
         SceneModel inner = content.build();
         float fixedHeight = height == null ? Float.NaN : height.value();
-        return add(ctx -> {
+        return widget(ctx -> {
             OreSurface pane = new OreSurface(ctx, SurfaceVariant.WELL);
             inner.addTo(pane, ctx);
             OreScrollPane scroll = new OreScrollPane(ctx, pane, policy);
@@ -525,13 +526,13 @@ public final class SceneBuilder implements OreScene {
 
     public SceneBuilder virtualList(float rowHeight, List<String> rows) {
         List<String> copy = List.copyOf(rows);
-        return add(ctx -> new OreVirtualList<String>(ctx, RowHeightPolicy.FIXED, rowHeight, copy,
+        return widget(ctx -> new OreVirtualList<String>(ctx, RowHeightPolicy.FIXED, rowHeight, copy,
                 (rowContext, value) -> new OreLabel(rowContext, new LiteralText(value),
                         TypeRole.CAPTION, LabelOverflow.ELLIPSIS, CONTENT_WIDTH)));
     }
 
     public SceneBuilder modal(ModalSize size, String title, String body) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreModal modal = new OreModal(ctx, new LiteralText(title), new LiteralText(body), size);
             modal.setOpen(true);
             return modal;
@@ -539,11 +540,11 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder tooltip(String text, TooltipPlacement placement) {
-        return add(ctx -> new OreTooltip(ctx, new LiteralText(text), placement));
+        return widget(ctx -> new OreTooltip(ctx, new LiteralText(text), placement));
     }
 
     public SceneBuilder toast(String text, ToastSeverity severity) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreToast toast = new OreToast(ctx, new LiteralText(text), severity);
             toast.show();
             return toast;
@@ -552,7 +553,7 @@ public final class SceneBuilder implements OreScene {
 
     public SceneBuilder contextMenu(List<ContextMenuEntry> entries) {
         List<ContextMenuEntry> copy = List.copyOf(entries);
-        return add(ctx -> new OreContextMenu(ctx, copy));
+        return widget(ctx -> new OreContextMenu(ctx, copy));
     }
 
     // --- Tier 3/4: game objects and panel frame ----------------------------------------------
@@ -572,7 +573,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder itemSlot(SlotStyle style, IItemHandle item) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreItemSlot slot = new OreItemSlot(ctx, style);
             slot.setItem(item);
             return slot;
@@ -591,7 +592,7 @@ public final class SceneBuilder implements OreScene {
     /** Snapshot the grid order, retaining live handles and null slots. */
     public SceneBuilder itemGrid(int columns, List<? extends IItemHandle> items) {
         List<IItemHandle> copy = new ArrayList<>(items);
-        return add(ctx -> {
+        return widget(ctx -> {
             OreItemGrid grid = new OreItemGrid(ctx, Math.max(1, columns));
             grid.setItems(copy);
             return grid;
@@ -603,7 +604,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder fluidSlot(IFluidHandle fluid, float level) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreFluidSlot slot = new OreFluidSlot(ctx);
             slot.setFluid(fluid);
             slot.setLevel(level);
@@ -616,7 +617,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder entityPreview(IEntityHandle entity) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreEntityPreview preview = new OreEntityPreview(ctx);
             preview.setEntity(entity);
             return preview;
@@ -624,11 +625,11 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder modelPreview() {
-        return add(ctx -> new OreModelPreview(ctx));
+        return widget(ctx -> new OreModelPreview(ctx));
     }
 
     public SceneBuilder modelPreview(IModelPreviewHandle handle) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreModelPreview preview = new OreModelPreview(ctx);
             preview.setModel(handle);
             return preview;
@@ -636,7 +637,7 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder modelPreview(IModelPreviewHandle handle, boolean chromeVisible) {
-        return add(ctx -> {
+        return widget(ctx -> {
             OreModelPreview preview = new OreModelPreview(ctx);
             preview.setModel(handle);
             preview.setChromeVisible(chromeVisible);
@@ -646,7 +647,7 @@ public final class SceneBuilder implements OreScene {
 
     public SceneBuilder panelFrame(String title, SceneBuilder content) {
         SceneModel inner = content.build();
-        return add(ctx -> {
+        return widget(ctx -> {
             OrePanelFrame frame = new OrePanelFrame(ctx, new LiteralText(title));
             OreSurface pane = new OreSurface(ctx, SurfaceVariant.CARD);
             inner.addTo(pane, ctx);

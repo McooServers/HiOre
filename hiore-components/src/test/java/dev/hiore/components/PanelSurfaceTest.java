@@ -149,7 +149,7 @@ class PanelSurfaceTest {
         segmented.keyPressed(KeyCodes.RIGHT, 0);
         segmented.renderBackground(calls);
         assertEquals(1, segmented.selected());
-        assertEquals(9, calls.panels);
+        assertEquals(10, calls.panels);
     }
 
     @Test

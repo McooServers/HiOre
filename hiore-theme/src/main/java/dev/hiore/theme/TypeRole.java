@@ -6,7 +6,8 @@ public enum TypeRole {
     BODY(9, 12, ColorRole.TEXT_PRIMARY),
     LABEL(8, 10, ColorRole.TEXT_SECONDARY),
     CAPTION(7, 9, ColorRole.TEXT_MUTED),
-    MONO(8, 11, ColorRole.TEXT_PRIMARY);
+    MONO(8, 11, ColorRole.TEXT_PRIMARY),
+    DISPLAY(TITLE.fontSize(), TITLE.lineHeight(), TITLE.color());
 
     private final int fontSize;
     private final int lineHeight;

@@ -60,7 +60,16 @@ public final class OverlayManager {
         push(overlay, Layer.CONTENT);
     }
 
+    /** Custom feedback is drawn passively. Explicitly remove it when its own lifetime ends. */
+    public void pushPassive(OreWidget overlay, boolean aboveModal) {
+        push(overlay, Layer.TOAST, true, aboveModal);
+    }
+
     public void push(OreWidget overlay, Layer layer) {
+        push(overlay, layer, false, false);
+    }
+
+    private void push(OreWidget overlay, Layer layer, boolean passive, boolean aboveModal) {
         if (overlay == null) {
             return;
         }
@@ -74,7 +83,7 @@ public final class OverlayManager {
         } else if (layer == Layer.TOAST && overlay instanceof OreToast toast) {
             applyToastPolicy(toast);
         }
-        Entry entry = new Entry(overlay, layer);
+        Entry entry = new Entry(overlay, layer, passive, aboveModal);
         entries.add(entry);
         sortByLayer();
         stack = entries.toArray(Entry[]::new);
@@ -251,7 +260,7 @@ public final class OverlayManager {
     private void renderPass(IRenderContext ctx, Entry exclusive, boolean above) {
         for (Entry entry : stack) {
             boolean late = exclusive != null && entry.layer == Layer.TOAST
-                    && entry.widget instanceof OreToast toast && toast.aboveModal();
+                    && (entry.passive ? entry.aboveModal : entry.widget instanceof OreToast toast && toast.aboveModal());
             if (!entry.active || late != above) {
                 continue;
             }
@@ -299,7 +308,7 @@ public final class OverlayManager {
         Entry[] pass = stack;
         for (int i = pass.length - 1; i >= 0; i--) {
             Entry entry = pass[i];
-            if (!entry.active) {
+            if (!entry.active || entry.passive) {
                 continue;
             }
             OreWidget overlay = entry.widget;
@@ -363,7 +372,7 @@ public final class OverlayManager {
     private boolean removeOldestToast() {
         for (int i = 0; i < entries.size(); i++) {
             Entry entry = entries.get(i);
-            if (entry.layer == Layer.TOAST) {
+            if (entry.layer == Layer.TOAST && entry.widget instanceof OreToast) {
                 detach(entry);
                 return true;
             }
@@ -393,7 +402,12 @@ public final class OverlayManager {
         private final Layer layer;
         private boolean active = true;
 
-        private Entry(OreWidget widget, Layer layer) {
+        private final boolean passive;
+        private final boolean aboveModal;
+
+        private Entry(OreWidget widget, Layer layer, boolean passive, boolean aboveModal) {
+            this.passive = passive;
+            this.aboveModal = aboveModal;
             this.widget = widget;
             this.layer = layer;
         }

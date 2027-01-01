@@ -160,11 +160,17 @@ public final class HiOreHost {
         if (screen != null) {
             context.setTextInputFactory(limit -> new Fabric26TextFieldHost(screen, limit));
         }
-        SceneInstance instance = scene.instantiate(context);
+        int preferredGuiScale = scene.preferredGuiScale();
+        int previous = OreGuiScale.pushScope(preferredGuiScale);
+        SceneInstance instance;
+        try {
+            instance = scene.instantiate(context);
+        } finally {
+            OreGuiScale.popScope(previous);
+        }
         ComponentTree tree = instance.tree();
         tree.clearFocus();
         boolean contain = scene.fitPolicy() == dev.hiore.api.FitPolicy.CONTAIN;
-        int preferredGuiScale = scene.preferredGuiScale();
         SceneTickDriver driver = new SceneTickDriver(timeSource, instance::layout, instance::update,
                 scene.fitPolicy(), scene.minFitScale(), scene.maxFitScale(), scene.fitMargin());
         OreFabricScreenHost fabricHost = new OreFabricScreenHost(screen, theme, textSource,

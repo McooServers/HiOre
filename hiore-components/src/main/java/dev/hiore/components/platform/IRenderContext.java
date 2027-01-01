@@ -18,6 +18,13 @@ public interface IRenderContext {
     /** A positive border draws just the inner stroke. Zero draws the fill. */
     void submitSdfRect(Rect2f rect, int argb, float radius, float border);
 
+    /** Add premultiplied panel samples into an isolated layer, then composite once. */
+    default void pushPanelBlend() { }
+    default void popPanelBlend() { }
+
+    /** Adapters may opt in to a window-space modal backdrop. */
+    default boolean submitWindowBackdrop(int argb) { return false; }
+
     /** One material stack, clipped to a common silhouette. Border and shadow may be absent. */
     default void submitPanel(Rect2f rect, float radius, MaterialKey material, BorderKey border, ShadowKey shadow) {
     }

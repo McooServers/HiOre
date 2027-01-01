@@ -307,7 +307,7 @@ def archives = tasks.register('verifyReleaseArchives') {
                 }
                 if (id == 'hiore') {
                     read('hiore.client.mixins.json')
-                    ['ore_stroke.vsh', 'ore_stroke.fsh', 'ore_composite.fsh', 'ore_sdf.vsh', 'ore_sdf.fsh'].each {
+                    ['ore_stroke.vsh', 'ore_stroke.fsh', 'ore_composite.fsh', 'ore_backdrop.fsh', 'ore_sdf.vsh', 'ore_sdf.fsh'].each {
                         read("assets/hiore/shaders/core/${it}")
                     }
                     ['adapter262/Fabric26Pipelines', 'adapter262/HiOreClientInit', 'core/geom/Rect2f',

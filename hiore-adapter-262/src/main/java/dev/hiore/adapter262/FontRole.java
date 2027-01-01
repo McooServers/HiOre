@@ -12,8 +12,12 @@ final class FontRole {
     }
 
     static boolean useDisplay(TypeRole role, String text) {
-        return !OreFonts.isHdFontActive()
-                && role == TypeRole.TITLE && isAscii(text);
+        if (role == TypeRole.DISPLAY) return dev.hiore.core.text.TextGeometry.isPrintableAscii(text);
+        return role == TypeRole.TITLE && !OreFonts.isHdFontActive() && isAscii(text);
+    }
+
+    static boolean useHd(TypeRole role, String text) {
+        return !useDisplay(role, text) && OreFonts.isHdFontActive() && HiOreHdFont.isAvailable();
     }
 
     static boolean isAscii(String text) {

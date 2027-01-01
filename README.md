@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.81.112+26.2" src="https://img.shields.io/badge/Version-26.81.112%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.88.115+26.2" src="https://img.shields.io/badge/Version-26.88.115%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,32 +34,33 @@
 
 ---
 
-## 26.81.112+26.2 更新说明
+## 26.88.115+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本版增加 6 组界面能力，修复 3 项连续笔画问题。默认主题仍为 Ore。
+本版开放场景挂载工厂，增加中英混排、控件动效和浮层选项。默认主题仍为 Ore。
 
 ### 新增
 
-- **图表与自绘**　用 `CustomRenderContext.polyline`、`arc`、`areaGradient` 绘制局部曲线、仪表和面积填充。折线图可开启单调插值，悬浮读数仍取原始样本。
-- **场景变换**　`HiOreHost` 支持平移、中心缩放、绕 X/Y 轴旋转、透视和双向坐标映射。文字、物品、模型预览和浮层随场景一起合成。
-- **背景模糊**　宿主与弹窗可设置 0 到 1 的进度。顶层弹窗保持清晰，模糊强度受玩家设置限制。
-- **整体过渡**　宿主和弹窗支持延迟、进退场和中途反转。弹窗允许拦截关闭请求，退场完成后归还焦点。减少动态效果时跳过动画。
-- **控件材质**　按钮、开关、滑条、分段器、弹窗和提示条可复用面板材质。Vue 新增 `<segmented>`、控件部件与状态样式、物品槽 `:chrome-visible`。
-- **局部字体**　屏幕与 HUD 可独立使用内置高清字体，保留其他界面的字体设置。
+- **挂载工厂**　`SceneBuilder.widget(factory)` 在每次挂载时提供实际的 `ComponentContext`。自定义画布可同时保留 Fit 范围、GUI 比例、原生物品和模型预览。
+- **混排标题**　Harmony 正文页面可用 `TypeRole.DISPLAY` 或 Vue 的 `role="display"` 显示单行 Minecraft Ten 英文标题，中文自动回退。
+- **分段器**　选中胶囊可用弹簧滑动，速度决定伸展量，文字随位置变色。支持动态标签、弱化和禁用单项，方向键跳过禁用项。
+- **开关**　关闭和开启可分别指定轨道材质，两者按滑块的实际位置混合。快速反向时保留运动速度。
+- **按钮**　材质填充、描边、阴影使用同一过渡进度。悬停、按下、拖出和松开可连续切换。禁用和减少动态效果立即生效。
+- **被动反馈**　`OverlayManager.pushPassive(widget, true)` 允许自定义提示显示在弹窗之上，不接管焦点、点击或 Esc。
+- **窗口遮罩**　`OreModal.setWindowBackdrop(true)` 或 Vue 的 `:window-backdrop="true"` 可覆盖等比适配画布外的留白，弹窗内容仍按场景布局。
 
 ### 修复
 
-- 半透明折线在接头处只合成一次，重复点不再产生亮斑。
-- 虚线沿整条路径累计长度，跨短段时保持相位。
-- 圆弧采用连续轮廓，支持正反向、平头、圆头和无接缝整圆。
+- 重复回传开关当前值时保留弹簧速度。
+- Vue 分段器同步标签变化，列表缩短时保持有效选中索引。
+- Vue 开关的显式 `:value` 和 `:disabled` 在挂载后继续同步。
 
 ### 升级
 
-**玩家**　用 `hiore2.0-26.81.112+26.2.jar` 替换旧前置包。如已安装展示包，请同步更新。第 26 页展示连续笔画，第 27 页展示控件材质和弹窗。
+**玩家**　用 `hiore2.0-26.88.115+26.2.jar` 替换旧前置包。如已安装展示包，请同步更新。第 28 页可以试用混排标题、分段器和开关动效。
 
-**开发者**　将 `dev.hiore.vue`、运行库和下游最低依赖同步到 `26.81.112+26.2`，重新编译 Vue 页面。自有 Screen 可在背景阶段调用 `host.extractBlur(extractor)`。不要在同一帧叠加原版模糊请求。场景合成使用仅客户端加载的 26.2 GUI Mixin。
+**开发者**　将 `dev.hiore.vue`、运行库和下游最低依赖同步到 `26.88.115+26.2`，重新编译 Vue 页面。分段器指定选中材质后默认使用弹簧，调用 `setAnimated(false)` 可即时切换。
 
 [安装指南](https://github.com/McooServers/HiOre/wiki/Installation) · [Vue 面板示例](https://github.com/McooServers/HiOre/wiki/Vue-AOT#65-面板材质) · [主题注册](https://github.com/McooServers/HiOre/wiki/Theming-Fonts#面板材质) · [完整更新记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
@@ -110,9 +111,9 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.81.112%2B26.2) 下载 **`hiore2.0-26.81.112+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.88.115%2B26.2) 下载 **`hiore2.0-26.88.115+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
-可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 需要同版本的独立前置包。按 `F8` 打开 Showcase，在第 25–27 页查看面板、连续笔画与控件材质示例。
+可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 需要同版本的独立前置包。按 `F8` 打开 Showcase，在第 25–28 页查看面板、连续笔画、控件材质与动效示例。
 
 ### 2. 开发者：Maven / Gradle（Java API）
 
@@ -125,7 +126,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.81.112+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.88.115+26.2"
 }
 ```
 
@@ -153,7 +154,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.81.112+26.2'
+    id 'dev.hiore.vue' version '26.88.115+26.2'
 }
 
 loom {
@@ -197,6 +198,20 @@ function onSave() {
 ```
 
 首次在消费工程执行 `./gradlew hioreInstallVueTools` 安装构建工具，已有 Vue 3.5.22 编译环境可通过 `NODE_PATH` 指定。运行 `./gradlew hioreEmitDts hioreValidateVue compileClientJava` 生成类型声明、校验并编译 Java。宿主挂载后及后续更新时调用 `page.sync(host.scene().tree())`。完整示例见 [Vue 3 AOT 指南](https://github.com/McooServers/HiOre/wiki/Vue-AOT)。
+
+#### 挂载自定义内容
+
+通过工厂接收宿主上下文。下面的场景使用独立的 GUI 比例和等比适配范围。滚动容器内的物品、PIP 模型和文字可以共用这套上下文。
+
+```java
+var scene = dev.hiore.components.scene.SceneBuilder.create(880, 495)
+    .fitPolicy(dev.hiore.api.FitPolicy.CONTAIN)
+    .minFitScale(0.4f).maxFitScale(1.6f).preferredGuiScale(2)
+    .widget(ctx -> new dev.hiore.components.OreModelPreview(ctx))
+    .build();
+```
+
+工厂每次挂载都会执行，返回新控件即可。要显示自定义模型，请在自己的适配器中向宿主注册 `IModelPreviewRenderer` 并绑定模型句柄。
 
 #### 玻璃面板
 
@@ -252,7 +267,7 @@ dev.hiore.adapter262.HiOreScreen.open(page.scene(theme));
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.81.112+26.2"
+    "hiore": ">=26.88.115+26.2"
   }
 }
 ```
@@ -292,7 +307,7 @@ public final class ExampleClient implements ClientModInitializer {
 | `hiore-components` | 全部控件、16 套 `PageLayout` 模板、`SceneBuilder` DSL、焦点/浮层栈与平台接口 |
 | `hiore-adapter-262` | 全仓唯一触碰 Minecraft 26.2 / Fabric API 的模块（Blaze3D 渲染、原生高清字体、SVG 缓存、IME 托管、`HiOreScreen`、模组中心） |
 | `dev.hiore.vue` | 独立 Gradle 插件复合构建（`tools/hiore-vue-plugin/`）：SFC 诊断、受限 CSS 解析、AOT 编译与 `.d.ts` 生成 |
-| `hiore-official-example` | 官方 27 页 Showcase 和模组中心示例。卡片数量取决于实际安装的模组，展示包不进入 Maven 发布 |
+| `hiore-official-example` | 官方 28 页 Showcase 和模组中心示例。卡片数量取决于实际安装的模组，展示包不进入 Maven 发布 |
 | `hiore-consumer-test` | 纯公开 API 独立编译与运行守卫（持续保障向后兼容） |
 
 ---

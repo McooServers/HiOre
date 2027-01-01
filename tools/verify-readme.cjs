@@ -87,6 +87,9 @@ import net.minecraft.network.chat.Component;
 final class ExampleScreen extends Screen {
     ExampleScreen() { super(Component.empty()); }
     private void onPrimary() {}
+    private void mountedScene() {
+        ${snippet('java', '.widget(ctx ->')}
+    }
     ${snippet('java', 'HiOreHost.mount(this,')}
 }
 `)

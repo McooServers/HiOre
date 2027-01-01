@@ -322,6 +322,17 @@ public abstract class OreWidget {
         return true;
     }
 
+    protected final void weightedPanel(IRenderContext ctx, PanelStyle style, float weight,
+                                       float x, float y, float w, float h) {
+        if (weight <= 0f || style == null) return;
+        ctx.pushOpacity(weight);
+        try {
+            panelPart(ctx, style, x, y, w, h);
+        } finally {
+            ctx.popOpacity();
+        }
+    }
+
     protected final void panel(IRenderContext ctx, Rect2f rect, PanelStyle style, MaterialKey fallback) {
         if (rect.isEmpty()) return;
         Radius radius = style.radius();

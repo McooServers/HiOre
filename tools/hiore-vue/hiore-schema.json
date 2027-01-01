@@ -13,7 +13,7 @@
   "css": {
     "panelParts": {
       "surface": ["panel"], "modal": ["panel"], "button": ["panel"],
-      "toggle": ["track", "thumb"], "slider": ["track", "fill", "knob"],
+      "toggle": ["track", "thumb", "track-off", "track-on"], "slider": ["track", "fill", "knob"],
       "segmented": ["base", "selection"]
     },
     "panelTokens": {
@@ -67,12 +67,12 @@
   },
   "roots": {
     "form": {
-      "roles": ["title", "heading", "label"],
+      "roles": ["title", "display", "heading", "label"],
       "containers": ["div", "surface", "modal", "virtual-list", "slot"],
       "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "segmented", "button", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
     },
     "hub": {
-      "roles": ["title", "heading", "label"],
+      "roles": ["title", "display", "heading", "label"],
       "containers": ["div", "grid", "surface", "modal", "virtual-list", "slot"],
       "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "segmented", "button", "tool-card", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
     }
@@ -107,6 +107,7 @@
         "size": { "kind": "static", "enum": ["sm", "md", "lg"], "default": "md" },
         "class": { "kind": "static", "type": "string" },
         "transition": { "kind": "static", "enum": ["floating", "none"] },
+        ":window-backdrop": { "kind": "bind", "type": "boolean" },
         ":blur-progress": { "kind": "bind", "type": "number" },
         ":open": { "kind": "bind", "type": "boolean", "required": true },
         "@close": { "kind": "event", "payload": "void", "required": true }
@@ -241,6 +242,10 @@
       "allowLayoutAttrs": true,
       "attrs": {
         "id": { "kind": "static", "type": "string", "unique": true },
+        ":disabled": { "kind": "bind", "type": "boolean" },
+        ":animated": { "kind": "bind", "type": "boolean" },
+        ":disabled-items": { "kind": "bind", "type": "number[]" },
+        ":muted-items": { "kind": "bind", "type": "number[]" },
         ":items": { "kind": "bind", "type": "string[]", "required": true },
         ":selected": { "kind": "bind", "type": "number", "required": true },
         "@select": { "kind": "event", "payload": "number", "required": true },

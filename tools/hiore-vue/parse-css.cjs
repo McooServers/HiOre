@@ -202,7 +202,7 @@ function parseStyles(styleBlocks, schema, file, fail) {
         if (FORBIDDEN_COLOR_PROPS.has(prop) || COLOR_VALUE_REGEX.test(rawVal)) {
           locFail(child, '禁止在 CSS 中硬编码颜色（' + prop + ': ' + rawVal + '），请通过主题或组件 variant/role 控制外观', 'CSS_FORBIDDEN_COLOR')
         }
-        const part = /^--hiore-(?:(track|thumb|fill|knob|base|selection)-)?(?:(hover|pressed|disabled|focused)-)?(border-radius|background|border|box-shadow)$/.exec(prop)
+        const part = /^--hiore-(?:(track-on|track-off|track|thumb|fill|knob|base|selection)-)?(?:(hover|pressed|disabled|focused)-)?(border-radius|background|border|box-shadow)$/.exec(prop)
         if (part || Object.hasOwn(cssSpec.panelTokens, prop)) {
           const family = cssSpec.panelTokens[part ? part[3] : prop]
           const match = /^var\(\s*--(radius|material|border|shadow)-([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*\)$/.exec(rawVal)

@@ -55,6 +55,7 @@ public final class OreModal extends OreWidget {
     private PanelStyle panelStyle;
     private LayerTransition transition;
     private float blur;
+    private boolean windowBackdrop;
     private java.util.function.BooleanSupplier closeRequest;
     private boolean requesting;
     private boolean showHeader = true;
@@ -143,6 +144,18 @@ public final class OreModal extends OreWidget {
     public OreModal setTransition(LayerTransition value) {
         transition = value;
         return this;
+    }
+
+    /** Extend only the dim layer into the letterbox margins of a fitted scene. */
+    public OreModal setWindowBackdrop(boolean value) {
+        windowBackdrop = value;
+        return this;
+    }
+
+    private void backdrop(IRenderContext ctx, Rect2f area) {
+        if (!windowBackdrop || !ctx.submitWindowBackdrop(color(ColorRole.BACKDROP))) {
+            fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+        }
     }
 
     public OreModal setBlurProgress(float value) {
@@ -245,7 +258,7 @@ public final class OreModal extends OreWidget {
             Rect2f area = area();
             ctx.pushOpacity(p);
             try {
-                fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+                backdrop(ctx, area);
             } finally {
                 ctx.popOpacity();
             }
@@ -397,7 +410,7 @@ public final class OreModal extends OreWidget {
         Rect2f area = area();
         ctx.pushOpacity(alpha);
         try {
-            if (transition == null) fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+            if (transition == null) backdrop(ctx, area);
             if (panelStyle != null) {
                 panel(ctx, modalRect, panelStyle, MaterialKey.NONE);
                 return;
@@ -493,7 +506,7 @@ public final class OreModal extends OreWidget {
         Rect2f area = area();
         ctx.pushOpacity(alpha);
         try {
-            if (transition == null) fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+            if (transition == null) backdrop(ctx, area);
             float w = modalSize.fullscreen()
                     ? area.width() - Space.LG.value() : Math.min(modalSize.width(), area.width() - Space.LG.value());
             float h = panelHeight(area);
