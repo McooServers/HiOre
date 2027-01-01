@@ -306,13 +306,18 @@ def archives = tasks.register('verifyReleaseArchives') {
                     throw new GradleException("Invalid Fabric metadata or nested jars in ${artifact.name}")
                 }
                 if (id == 'hiore') {
-                    read('hiore.client.mixins.json')
+                    def mixins = new groovy.json.JsonSlurper().parse(read('hiore.client.mixins.json'))
+                    if (mixins.client != ['GuiRendererMixin', 'GuiRenderStateMixin', 'PictureInPictureRendererMixin']) {
+                        throw new GradleException("Missing scene or PIP placement Mixin in " + artifact.name)
+                    }
                     ['ore_stroke.vsh', 'ore_stroke.fsh', 'ore_composite.fsh', 'ore_backdrop.fsh', 'ore_sdf.vsh', 'ore_sdf.fsh'].each {
                         read("assets/hiore/shaders/core/${it}")
                     }
                     ['adapter262/Fabric26Pipelines', 'adapter262/HiOreClientInit', 'core/geom/Rect2f',
                      'adapter262/SceneCompositor', 'adapter262/mixin/GuiRendererMixin', 'adapter262/StrokeState',
-                     'core/geom/SceneTransform', 'theme/PanelStates', 'theme/StrokeStyle', 'theme/LayerTransition',
+                     'adapter262/mixin/GuiRenderStateMixin', 'adapter262/mixin/PictureInPictureRendererMixin',
+                     'adapter262/ResourcePreparation', 'adapter262/PipPlacement', 'components/OrePageTurn',
+                     'core/geom/SceneTransform', 'theme/PanelStates', 'theme/StrokeStyle', 'theme/LayerTransition', 'theme/PageTransition',
                      'layout/LayoutEngine', 'theme/OreTheme', 'components/platform/ITextSource',
                      'components/ApiSceneFactory'].each { read("dev/hiore/${it}.class") }
                     def service = read('META-INF/services/dev.hiore.api.OreSceneFactory')

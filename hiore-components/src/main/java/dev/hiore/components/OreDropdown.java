@@ -70,6 +70,11 @@ public final class OreDropdown extends OreInteractive {
 
     @Override
     public void setOverlayManager(OverlayManager overlayManager) {
+        OverlayManager previous = overlayManager();
+        if (previous != null && previous != overlayManager && popup != null) {
+            previous.remove(popup);
+            open = false;
+        }
         super.setOverlayManager(overlayManager);
         syncPopup();
     }

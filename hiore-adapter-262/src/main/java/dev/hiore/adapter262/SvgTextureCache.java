@@ -27,7 +27,27 @@ final class SvgTextureCache {
     private SvgTextureCache() {
     }
 
-    static Identifier request(SvgDocument svg, int width, int height, int color) {
+    static void invalidate(Minecraft client) {
+        for (Entry entry : SLOTS) {
+            if (entry.svg != null) entry.release(client.getTextureManager());
+        }
+    }
+
+    static int physicalSize(float logical, int gui, double scale) {
+        return Math.clamp(Math.round(logical * gui * scale), 1, 4096);
+    }
+
+    static boolean ready(SvgDocument svg, int size, int color) {
+        for (Entry e : SLOTS) {
+            if (e.ready && e.svg == svg && e.width == size && e.height == size && e.color == color) {
+                e.used = tick;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static Identifier request(SvgDocument svg, int width, int height, int color, int[] prepared) {
         Entry free = null;
         Entry exactPending = null;
         Entry best = null;
@@ -73,7 +93,7 @@ final class SvgTextureCache {
         if (target != null && !target.ready && !target.failed && manager != null
                 && makeRoom(manager, width * height, target)) {
             try {
-                target.upload(manager);
+                target.upload(manager, prepared);
                 return target.id;
             } catch (RuntimeException error) {
                 target.failed = true;
@@ -97,7 +117,7 @@ final class SvgTextureCache {
                     && makeRoom(manager, e.width * e.height, e)) {
                 uploads++;
                 try {
-                    e.upload(manager);
+                    e.upload(manager, null);
                 } catch (RuntimeException error) {
                     e.failed = true;
                     LOG.warn("SVG upload failed for {}", e.id, error);
@@ -142,8 +162,8 @@ final class SvgTextureCache {
             this.id = id;
         }
 
-        void upload(TextureManager manager) {
-            int[] data = svg.rasterize(width, height, color);
+        void upload(TextureManager manager, int[] prepared) {
+            int[] data = prepared == null ? svg.rasterize(width, height, color) : prepared;
             var texture = new DynamicTexture(id::toString, width, height, false);
             try {
                 var image = texture.getPixels();

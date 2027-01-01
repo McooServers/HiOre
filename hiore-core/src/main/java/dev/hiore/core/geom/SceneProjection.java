@@ -6,6 +6,28 @@ public final class SceneProjection {
     private float a = 1, b, d = 1, g, h;
     private float ia = 1, ib, id = 1;
 
+    /** Uniform CONTAIN scale used both when preparing assets and when laying out a scene. */
+    public static float fitScale(float viewWidth, float viewHeight, float width, float height,
+                                 float margin, float minimum, float maximum) {
+        float x = Math.max(1f, viewWidth - margin * 2f) / Math.max(1f, width);
+        float y = Math.max(1f, viewHeight - margin * 2f) / Math.max(1f, height);
+        return Math.max(minimum, Math.min(maximum, Math.min(x, y)));
+    }
+
+    /** Rotate one face about a common moving edge. Camera distance is relative to page span. */
+    public void setPageTurn(Rect2f box, boolean axisX, float edge, int side, float phase,
+                            float degrees, float perspective) {
+        float span = axisX ? box.height() : box.width();
+        double radians = Math.toRadians(degrees * phase);
+        float cos = (float) Math.cos(radians);
+        float depth = perspective == 0 || span <= 0 ? 0 : (float) (-side * Math.sin(radians) / (span * perspective));
+        float hinge = side * span * 0.5f;
+        float shift = edge - hinge * cos / (1 + depth * hinge);
+        set(box.x() + box.width() * 0.5f, box.y() + box.height() * 0.5f,
+                axisX ? 0 : shift, axisX ? shift : 0, axisX ? 1 : cos, 0, axisX ? cos : 1,
+                axisX ? 0 : depth, axisX ? depth : 0);
+    }
+
     public void set(Rect2f bounds, SceneTransform transform, float zoom, float offsetY) {
         float scale = transform.scale() * zoom;
         double rx = Math.toRadians(transform.rotationX());

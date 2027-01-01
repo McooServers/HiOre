@@ -16,8 +16,6 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix3x2fStack;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,9 +37,6 @@ public final class Fabric26GameObjectRenderer implements IGameObjectRenderer {
     private static final float DEG_TO_RAD = (float) Math.PI / 180f;
     private static final AtomicBoolean MODEL_FAILURE_LOGGED = new AtomicBoolean();
 
-    private final Vector3f origin = new Vector3f();
-    private final Quaternionf rotation = new Quaternionf();
-    private final Quaternionf pitchRotation = new Quaternionf();
     private final Rect2f fitRect = new Rect2f();
     private GuiGraphicsExtractor extractor;
     private IModelPreviewRenderer modelPreviewRenderer;
@@ -170,9 +165,6 @@ public final class Fabric26GameObjectRenderer implements IGameObjectRenderer {
             living.scale = 1f;
         }
 
-        origin.set(0f, state.boundingBoxHeight * 0.5f, 0f);
-        pitchRotation.identity().rotateX(pitch * 20f * DEG_TO_RAD);
-        rotation.identity().rotateZ(PI).mul(pitchRotation);
         Rect2f mapped = mapFit(rect);
         float oreScale = OreGuiScale.renderScale();
         int left = Math.round(mapped.x() * oreScale);
@@ -180,8 +172,19 @@ public final class Fabric26GameObjectRenderer implements IGameObjectRenderer {
         int right = left + Math.round(mapped.width() * oreScale);
         int bottom = top + Math.round(mapped.height() * oreScale);
         float scale = entityScale(rect.width(), rect.height(), state.boundingBoxWidth, state.boundingBoxHeight);
-        target.entity(state, scale * target.pose().m00(), origin, rotation, pitchRotation,
-                left, top, right, bottom);
+        if (right <= left || bottom <= top) return;
+        PipPlacement placement = PipPlacement.begin(target, mapped, oreScale);
+        try {
+            // Vanilla retains the quaternion and translation references until PIP preparation.
+            var pose = placement.nextEntity();
+            pose.origin.set(0f, state.boundingBoxHeight * 0.5f, 0f);
+            pose.pitch.identity().rotateX(pitch * 20f * DEG_TO_RAD);
+            pose.rotation.identity().rotateZ(PI).mul(pose.pitch);
+            target.entity(state, scale * target.pose().m00(), pose.origin, pose.rotation, pose.pitch,
+                    left, top, right, bottom);
+        } finally {
+            placement.end();
+        }
     }
 
     static float entityScale(float width, float height, float bodyWidth, float bodyHeight) {
@@ -205,8 +208,13 @@ public final class Fabric26GameObjectRenderer implements IGameObjectRenderer {
             return;
         }
         Rect2f mapped = mapFit(rect);
-        dispatch(modelPreviewRenderer, extractor, handle, mapped, yaw, pitch, zoom, orthographic,
-                partialTick);
+        PipPlacement placement = PipPlacement.begin(extractor, mapped, OreGuiScale.renderScale());
+        try {
+            dispatch(modelPreviewRenderer, extractor, handle, mapped, yaw, pitch, zoom, orthographic,
+                    partialTick);
+        } finally {
+            placement.end();
+        }
     }
 
     static void dispatch(IModelPreviewRenderer renderer, GuiGraphicsExtractor extractor,

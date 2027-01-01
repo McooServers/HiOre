@@ -1,6 +1,7 @@
 package dev.hiore.core.anim;
 
 public final class Easings {
+    public static final Easing SMOOTH_STEP = value -> value * value * (3f - 2f * value);
     public static final Easing ORE_STANDARD = cubicBezier(0.2f, 0f, 0f, 1f);
     public static final Easing ORE_ENTER = cubicBezier(0.22f, 1f, 0.36f, 1f);
     public static final Easing ORE_EXIT = cubicBezier(0.4f, 0f, 1f, 1f);

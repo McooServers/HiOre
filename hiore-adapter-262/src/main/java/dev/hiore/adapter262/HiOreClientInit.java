@@ -30,6 +30,10 @@ public final class HiOreClientInit implements ClientModInitializer {
         KeyMapping openMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 OPEN_MENU_KEY, InputConstants.Type.KEYSYM, InputConstants.KEY_H, category));
         boolean[] openKeyDown = new boolean[1];
+        net.fabricmc.fabric.api.resource.v1.ResourceLoader.get(net.minecraft.server.packs.PackType.CLIENT_RESOURCES)
+                .registerReloadListener(Identifier.fromNamespaceAndPath("hiore", "prepared_resources"),
+                        (net.minecraft.server.packs.resources.ResourceManagerReloadListener)
+                                manager -> ResourcePreparation.invalidate(Minecraft.getInstance()));
         ClientTickEvents.END_CLIENT_TICK.register(SvgTextureCache::prepare);
         ClientTickEvents.END_CLIENT_TICK.register(PanelAtlas::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(PanelAtlas::closeAll);

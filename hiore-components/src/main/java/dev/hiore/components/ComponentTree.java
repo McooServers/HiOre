@@ -212,6 +212,18 @@ public final class ComponentTree {
         overlayManager.render(ctx);
     }
 
+    /** A detached page may remain drawable, but never retain capture, focus or tab stops. */
+    void pageChanged() {
+        if (captured != null && !attached(captured)) {
+            if (captured instanceof OreInteractive control) control.cancelPress();
+            captured = null;
+        }
+        if (hovered != null && !attached(hovered)) updateHover(null);
+        if (focused != null && !attached(focused)) setFocused(null);
+        if (savedFocus != null && !attached(savedFocus)) savedFocus = null;
+        collectFocusables(root);
+    }
+
     public boolean dispatch(IInputEvent event) {
         if (event == null) {
             return false;
@@ -275,7 +287,7 @@ public final class ComponentTree {
                     target.quarantine("pointerDown", throwable);
                     return false;
                 }
-                if (capture) {
+                if (capture && attached(target)) {
                     captured = target;
                 }
                 return capture;

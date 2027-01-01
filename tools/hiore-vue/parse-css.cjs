@@ -202,6 +202,15 @@ function parseStyles(styleBlocks, schema, file, fail) {
         if (FORBIDDEN_COLOR_PROPS.has(prop) || COLOR_VALUE_REGEX.test(rawVal)) {
           locFail(child, '禁止在 CSS 中硬编码颜色（' + prop + ': ' + rawVal + '），请通过主题或组件 variant/role 控制外观', 'CSS_FORBIDDEN_COLOR')
         }
+        const label = /^--hiore-label-(normal|selected|muted|disabled)-color$/.exec(prop)
+        if (label) {
+          const match = /^var\(\s*--color-([a-z][a-z-]*)\s*\)$/.exec(rawVal)
+          if (!match || !cssSpec.labelColorRoles.includes(match[1])) {
+            locFail(child, prop + ' 仅支持 ColorRole，例如 var(--color-text-on-light)', 'CSS_INVALID_VALUE')
+          }
+          declStyle['label.' + label[1] + '.color'] = match[1]
+          continue
+        }
         const part = /^--hiore-(?:(track-on|track-off|track|thumb|fill|knob|base|selection)-)?(?:(hover|pressed|disabled|focused)-)?(border-radius|background|border|box-shadow)$/.exec(prop)
         if (part || Object.hasOwn(cssSpec.panelTokens, prop)) {
           const family = cssSpec.panelTokens[part ? part[3] : prop]
@@ -360,7 +369,9 @@ function resolveClassLayout(classAttrValue, cssMap, node, fail, target) {
   }
   const parts = panelParts[target]
   for (const key of Object.keys(merged)) {
-    if (key.includes('.')) {
+    if (key.startsWith('label.')) {
+      if (target !== 'segmented') fail(node, '文字状态色仅支持 segmented', 'CSS_PANEL_TARGET')
+    } else if (key.includes('.')) {
       const [part, state] = key.split('.')
       if (!parts || !parts.includes(part || parts[0]) || (state && ['surface', 'modal'].includes(target))) {
         fail(node, '当前组件不支持指定的面板部件或状态', 'CSS_PANEL_TARGET')

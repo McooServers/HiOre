@@ -70,6 +70,11 @@ public interface IRenderContext {
 
     void pushOpacity(float alpha);
 
+    /** Logical size of a physical pixel under the current fit and GUI transforms. */
+    default float pixelSize() { return 1f; }
+
+    default boolean supportsLayerComposition() { return false; }
+
     /** Group compositing includes native items and pictures. Headless implementations keep opacity. */
     default void pushLayer(dev.hiore.core.geom.SceneProjection projection, float alpha) {
         pushOpacity(alpha);

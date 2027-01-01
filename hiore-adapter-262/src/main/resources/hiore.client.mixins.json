@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.hiore.adapter262.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["GuiRendererMixin"],
+  "client": ["GuiRendererMixin", "GuiRenderStateMixin", "PictureInPictureRendererMixin"],
   "injectors": { "defaultRequire": 1 }
 }

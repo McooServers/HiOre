@@ -78,6 +78,11 @@ public final class HiOreHost {
         this.context = context;
     }
 
+    /** Plan client-side warmup without instantiating the scene or attaching an input/render host. */
+    public static ResourcePreparation prepareResources(SceneModel scene) {
+        return new ResourcePreparation(scene);
+    }
+
     public static HiOreHost mount(Screen screen, SceneModel scene) {
         return mount(screen, scene, scene.theme(), null);
     }

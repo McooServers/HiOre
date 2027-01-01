@@ -53,6 +53,13 @@ final class PanelAtlas {
         }
     }
 
+    static void invalidate() {
+        for (PanelAtlas atlas : ACTIVE) {
+            atlas.resources.invalidate();
+            java.util.Arrays.fill(atlas.setups, null);
+        }
+    }
+
     static void closeAll(Minecraft client) {
         for (PanelAtlas atlas : ACTIVE) atlas.parameters.close();
         ACTIVE.clear();
@@ -84,7 +91,7 @@ final class PanelAtlas {
         }
     }
 
-    private void refreshTextures(Minecraft client) {
+    void refreshTextures(Minecraft client) {
         for (int i = 0; i < assets.length; i++) {
             if (assets[i] == null) continue;
             if (resources.isMissing(table.textures[i])) {

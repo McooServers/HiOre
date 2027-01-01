@@ -72,7 +72,13 @@ function onReset() {
 .glass { background: var(--material-glass); border: var(--border-glass); }
 .trigger { background: var(--material-glass); --hiore-hover-border: var(--border-glass); }
 .bar { --hiore-fill-background: var(--material-glass); --hiore-knob-border-radius: var(--radius-pill); }
-.picker { --hiore-selection-background: var(--material-glass); }
+.picker {
+  --hiore-selection-background: var(--material-glass);
+  --hiore-label-normal-color: var(--color-text-primary);
+  --hiore-label-selected-color: var(--color-text-on-light);
+  --hiore-label-muted-color: var(--color-text-muted);
+  --hiore-label-disabled-color: var(--color-text-disabled);
+}
 .switch {
   --hiore-track-off-background: var(--material-well);
   --hiore-track-on-background: var(--material-glass);

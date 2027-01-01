@@ -45,6 +45,8 @@ public final class LayerProgress {
         return fraction == 0 || fraction == 1 ? fraction : Easings.ORE_ENTER.apply(fraction);
     }
 
+    float fraction() { return fraction; }
+
     public boolean visible() { return visible; }
     public boolean hidden() { return !visible && fraction == 0; }
 

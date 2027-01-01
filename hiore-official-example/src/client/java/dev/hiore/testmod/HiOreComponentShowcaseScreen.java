@@ -56,6 +56,7 @@ import dev.hiore.components.OreModSwitcherDrawer;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.OrePanelFrame;
 import dev.hiore.components.OreProgressBar;
+import dev.hiore.components.OrePageTurn;
 import dev.hiore.components.OreScrollPane;
 import dev.hiore.components.OreSegmentedControl;
 import dev.hiore.components.OreSlider;
@@ -142,12 +143,14 @@ public final class HiOreComponentShowcaseScreen extends Screen {
             "标签页（水平）", "标签页（垂直）", "页面布局模板", "图标点阵", "3D 模型预览",
             "P47 交互回调", "中文标题字体", "长表单整页滚动", "无绘制分组",
             "E1 定位与容器", "E2 等比自适应", "E3 自定义弹窗", "E4 物品槽增强",
-            "E5 图标按钮", "E6 跨模组切换器", "面板材质", "连续笔画与圆弧", "控件材质与弹窗", "分段弹簧与混排"
+            "E5 图标按钮", "E6 跨模组切换器", "面板材质", "连续笔画与圆弧", "控件材质与弹窗", "分段弹簧与混排", "文字对比与双页切换"
     };
     private static final MaterialKey HORIZON = new MaterialKey("showcase-horizon");
+    private static final MaterialKey TITANIUM = new MaterialKey("showcase-titanium");
     private static final MaterialKey ICE = new MaterialKey("showcase-ice");
     private static final OreTheme SHOWCASE_THEME = OreTokens.DARK.derive()
             .override(AssetKey.PANEL_TEXTURE, "minecraft:textures/block/blue_ice.png")
+            .material(TITANIUM, PanelMaterial.of(new PanelMaterial.Solid(ColorRole.TEXT_PRIMARY, 1f)))
             .material(HORIZON, PanelMaterial.of(new PanelMaterial.Linear(115f, List.of(
                     new Stop(0f, ColorRole.GLASS_BASE, 1f), new Stop(0.5f, ColorRole.TOAST_INFO_ACCENT, 1f),
                     new Stop(1f, ColorRole.GLASS_TINT, 1f)))))
@@ -265,6 +268,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         pages.add(buildStrokes(context));
         pages.add(buildStyledControls(context));
         pages.add(buildMotionControls(context));
+        pages.add(buildPageTurn(context));
         stage.addChild(pages.get(0));
         updatePageLabel();
         if (INITIAL_PAGE > 0) {
@@ -1349,6 +1353,49 @@ public final class HiOreComponentShowcaseScreen extends Screen {
                 overflow, (int) width, maxLines, TextAlign.START);
         label.style().width(width);
         row.addChild(label);
+    }
+
+    private Box buildPageTurn(ComponentContext context) {
+        Box page = newPage(context);
+        Box contrast = card(context, page, "分段文字", "快速连点，观察白色胶囊经过文字时的颜色", 32f);
+        var picker = new OreSegmentedControl(context, Orientation.HORIZONTAL, List.of())
+                .setItems(List.of("概览", "外观", "声音", "操作", "高级"))
+                .setBaseStyle(new PanelStyle(Radius.PILL, MaterialKey.WELL, null, null))
+                .setSelectionStyle(new PanelStyle(Radius.PILL, TITANIUM, null, null))
+                .setLabelColors(ColorRole.TEXT_PRIMARY, ColorRole.TEXT_ON_LIGHT,
+                        ColorRole.TEXT_MUTED, ColorRole.TEXT_DISABLED)
+                .setItemMuted(2, true).setItemEnabled(4, false);
+        picker.style().width(360f);
+        contrast.addChild(picker);
+
+        Box stage = card(context, page, "双页切换", "第一页可滚动，翻页中点击另一页可反转", 56f);
+        var list = new OreSurface(context, SurfaceVariant.WELL);
+        list.style().width(360f).height(120f).gap(context.theme().space(Space.SM))
+                .padding(Insets.uniform(context.theme().space(Space.XS)));
+        for (String line : List.of("第一行   滚动列表", "第二行   平滑滚动", "第三行   固定裁剪框",
+                "第四行   滚动条独立绘制", "第五行   保留小数位移", "第六行   已到达列表末尾")) {
+            list.addChild(new OreLabel(context, new LiteralText(line), TypeRole.BODY, LabelOverflow.CLIP, 300));
+        }
+        var scroll = new OreScrollPane(context, list, ScrollBarPolicy.ALWAYS).setSmoothCompositing(true);
+        scroll.style().width(360f).height(56f);
+        var detail = new OreSurface(context, SurfaceVariant.CARD)
+                .setPanelStyle(new PanelStyle(Radius.LG, HORIZON, BorderKey.GLASS, null));
+        detail.style().width(360f).height(56f);
+        detail.addChild(new OreLabel(context, new LiteralText("DETAILS"), TypeRole.DISPLAY, LabelOverflow.CLIP, 300));
+        detail.addChild(new OreLabel(context, new LiteralText("按列表返回第一页"), TypeRole.BODY, LabelOverflow.CLIP, 300));
+        var turn = new OrePageTurn(context).show(scroll, OrePageTurn.Direction.FORWARD);
+        turn.style().width(360f).height(56f);
+        stage.addChild(turn);
+        Box navigation = card(context, page, "导航", "连续切换列表和详情", 32f);
+        var back = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
+                new LiteralText("列表"), () -> turn.show(scroll, OrePageTurn.Direction.BACKWARD));
+        var next = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
+                new LiteralText("详情"), () -> turn.show(detail, OrePageTurn.Direction.FORWARD));
+        back.style().width(120f);
+        next.style().width(120f);
+        navigation.addChild(back);
+        navigation.addChild(next);
+        return page;
     }
 
     private Box buildMotionControls(ComponentContext context) {

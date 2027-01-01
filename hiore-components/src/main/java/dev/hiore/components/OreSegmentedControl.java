@@ -30,6 +30,12 @@ public final class OreSegmentedControl extends OreInteractive {
     private boolean[] muted = new boolean[0];
     private final Spring position = new Spring();
     private final Rect2f capsule = new Rect2f();
+    private final Rect2f inkClip = new Rect2f();
+    private ColorRole normalLabel = ColorRole.TEXT_MUTED;
+    private ColorRole selectedLabel = ColorRole.TEXT_PRIMARY;
+    private ColorRole mutedLabel = ColorRole.TEXT_DISABLED;
+    private ColorRole disabledLabel = ColorRole.TEXT_DISABLED;
+    private boolean customLabels;
     private boolean initialized;
     private Boolean animation;
     private int selected = -1;
@@ -94,6 +100,20 @@ public final class OreSegmentedControl extends OreInteractive {
         } else {
             style().width(SizeToken.PANEL_TITLE_H.value()).height(SizeToken.VERTICAL_STRIP_HEIGHT.value());
         }
+    }
+
+    /** Custom text follows the moving capsule, including when it crosses only half a glyph. */
+    public OreSegmentedControl setLabelColors(ColorRole normal, ColorRole selected,
+                                               ColorRole muted, ColorRole disabled) {
+        if (normal == null || selected == null || muted == null || disabled == null) {
+            throw new NullPointerException("label colors");
+        }
+        normalLabel = normal;
+        selectedLabel = selected;
+        mutedLabel = muted;
+        disabledLabel = disabled;
+        customLabels = true;
+        return this;
     }
 
     public int selected() { return selected; }
@@ -286,6 +306,7 @@ public final class OreSegmentedControl extends OreInteractive {
         if (labels.isEmpty()) {
             return;
         }
+        if (customLabels) selectionBounds(capsule);
         float segment = orientation == Orientation.HORIZONTAL
                 ? bounds().width() / labels.size() : bounds().height() / labels.size();
         for (int i = 0; i < labels.size(); i++) {
@@ -301,15 +322,40 @@ public final class OreSegmentedControl extends OreInteractive {
                         Math.max(Border.HAIRLINE.value(), segment - Border.THICK.value()), metrics);
             }
             float amount = Math.max(0, 1 - Math.abs(selectionPosition() - i));
-            ColorRole off = muted[i] ? ColorRole.TEXT_DISABLED : ColorRole.TEXT_MUTED;
-            ColorRole on = muted[i] ? ColorRole.TEXT_MUTED : ColorRole.TEXT_PRIMARY;
+            ColorRole off = muted[i] ? mutedLabel : normalLabel;
+            ColorRole on = muted[i] && !customLabels ? ColorRole.TEXT_MUTED : selectedLabel;
             if (!isEnabled() || disabled[i]) {
-                text(ctx, labels.get(i), x, y, TypeRole.LABEL, ColorRole.TEXT_DISABLED);
+                text(ctx, labels.get(i), x, y, TypeRole.LABEL, disabledLabel);
+            } else if (customLabels && amount > 0 && amount < 1) {
+                // A uniform grey interpolation loses contrast on a light capsule over a dark rail.
+                // Clip the same run at the moving edge without changing its origin or glyph advances.
+                boolean horizontal = orientation == Orientation.HORIZONTAL;
+                float begin = horizontal ? bounds().x() : bounds().y();
+                float end = horizontal ? bounds().right() : bounds().bottom();
+                float low = horizontal ? capsule.x() : capsule.y();
+                float high = horizontal ? capsule.right() : capsule.bottom();
+                float start = horizontal ? x : y;
+                float finish = start + (horizontal ? metrics.width() : metrics.height());
+                if (start < low) ink(ctx, i, x, y, off, begin, low);
+                if (finish > low && start < high) ink(ctx, i, x, y, on, low, high);
+                if (finish > high) ink(ctx, i, x, y, off, high, end);
             } else if (amount <= 0 || amount >= 1) {
                 text(ctx, labels.get(i), x, y, TypeRole.LABEL, amount >= 1 ? on : off);
             } else {
                 ctx.submitTextArgb(labels.get(i), x, y, TypeRole.LABEL, ColorMath.lerp(color(off), color(on), amount));
             }
+        }
+    }
+
+    private void ink(IRenderContext ctx, int index, float x, float y, ColorRole role, float from, float to) {
+        if (to <= from) return;
+        if (orientation == Orientation.HORIZONTAL) inkClip.set(from, bounds().y(), to - from, bounds().height());
+        else inkClip.set(bounds().x(), from, bounds().width(), to - from);
+        ctx.pushClip(inkClip);
+        try {
+            text(ctx, labels.get(index), x, y, TypeRole.LABEL, role);
+        } finally {
+            ctx.popClip();
         }
     }
 }

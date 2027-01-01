@@ -43,6 +43,14 @@ final class MinecraftFonts {
         return Minecraft.getInstance().font;
     }
 
+    static void invalidate() {
+        sets = null;
+        displayFont = null;
+        displaySet = null;
+        displayWhite = null;
+        invalidateBody();
+    }
+
     static void invalidateBody() {
         harmonyFont = null;
         harmonySet = null;

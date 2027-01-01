@@ -32,6 +32,10 @@ public final class OverlayManager {
 
     void owner(ComponentTree tree) { owner = tree; }
 
+    void pageChanged() {
+        if (owner != null) owner.pageChanged();
+    }
+
     void syncFocus() {
         Entry exclusive = topExclusive();
         if (owner != null) owner.suspendFocus(exclusive != null);

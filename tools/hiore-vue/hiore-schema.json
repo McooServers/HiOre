@@ -11,6 +11,24 @@
     "width": { "kind": "static", "enum": ["auto", "sm", "md", "lg", "slider", "dropdown", "sidebar", "modal-sm", "modal-md"] }
   },
   "css": {
+    "labelColorRoles": [
+      "backdrop", "surface-base", "surface-card", "surface-raised-default", "surface-raised-hover",
+      "surface-raised-pressed", "surface-raised-disabled", "surface-sunken", "border-outer", "bevel-light",
+      "bevel-dark", "well-shadow", "well-rim", "accent-default", "accent-hover",
+      "accent-pressed", "accent-disabled", "accent-lip", "accent-highlight", "accent-highlight-pressed",
+      "secondary-default", "secondary-hover", "secondary-pressed", "secondary-disabled", "secondary-lip",
+      "secondary-highlight", "secondary-highlight-pressed", "danger-default", "danger-hover", "danger-pressed",
+      "danger-disabled", "danger-lip", "danger-highlight", "danger-highlight-pressed", "text-primary",
+      "text-secondary", "text-muted", "text-disabled", "text-on-light", "text-on-accent",
+      "text-shadow", "focus-ring", "tooltip-bg", "tooltip-border", "toast-info-accent",
+      "toast-success-accent", "toast-warning-accent", "toast-error-accent", "scroll-track", "scroll-thumb",
+      "scroll-thumb-hover", "slider-fill", "slider-knob", "slider-knob-hover", "slider-track",
+      "slider-track-highlight", "slider-thumb-highlight", "slider-thumb-shadow", "switch-track", "switch-track-highlight",
+      "switch-thumb", "switch-thumb-highlight", "switch-thumb-shadow", "checkbox-track", "checkbox-track-highlight",
+      "progress-fill", "progress-fill-lip", "caret", "selection", "slot-hover",
+      "gauge-tick", "divider-dark", "divider-light", "icon-primary", "icon-muted",
+      "glass-base", "glass-light", "glass-tint", "glass-shadow"
+    ],
     "panelParts": {
       "surface": ["panel"], "modal": ["panel"], "button": ["panel"],
       "toggle": ["track", "thumb", "track-off", "track-on"], "slider": ["track", "fill", "knob"],

@@ -39,6 +39,7 @@ public final class SceneCompositor {
         private int index;
         private int left, top, right, bottom, color;
         private boolean consumed;
+        private boolean clipped;
 
         boolean consumed() { return consumed; }
 
@@ -69,6 +70,15 @@ public final class SceneCompositor {
                     .m20(p.depthX() / scale).m21(p.depthY() / scale)
                     .m02(p.centerX() * scale + pose.m20() * gui).m12(p.centerY() * scale + pose.m21() * gui)
                     .m30(p.targetX() * scale + pose.m20() * gui).m31(p.targetY() * scale + pose.m21() * gui);
+            // The original scissor applies to the destination even after moving the layer.
+            ScreenRectangle clip = extractor.scissorStack.peek();
+            clipped = clip != null;
+            if (clipped) {
+                left = clip.left();
+                top = clip.top();
+                right = clip.right();
+                bottom = clip.bottom();
+            }
             emit(extractor, Kind.BEGIN, alpha);
         }
 
@@ -196,7 +206,7 @@ public final class SceneCompositor {
     private void merge(RenderTarget main, int depth) {
         Marker m = stack.get(depth - 1);
         if (m.opacity > 0) composite(target(main, depth), depth == 1 ? main : target(main, depth - 1),
-                m.inverse, m.opacity, false, m.kind == Kind.BLEND ? m : null);
+                m.inverse, m.opacity, false, m.kind == Kind.BLEND || m.clipped ? m : null);
     }
 
     private void backdrop(RenderTarget main, int color) {

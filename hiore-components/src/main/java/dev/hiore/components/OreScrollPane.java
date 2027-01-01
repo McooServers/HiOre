@@ -3,6 +3,7 @@ package dev.hiore.components;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.anim.ScrollPhysics;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.core.geom.SceneProjection;
 import dev.hiore.layout.LayoutEngine;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Border;
@@ -36,6 +37,9 @@ public final class OreScrollPane extends OreWidget {
     private boolean focused;
     private float dragOffset;
     private boolean backgroundVisible = true;
+    private boolean smoothCompositing;
+    private final SceneProjection remainder = new SceneProjection();
+    private final Rect2f sourceClip = new Rect2f();
 
     public OreScrollPane(ComponentContext context, OreWidget content, ScrollBarPolicy policy) {
         super(context);
@@ -89,7 +93,7 @@ public final class OreScrollPane extends OreWidget {
             physics.clampBounds(max);
         }
         lastMaxScroll = max;
-        content.setInputOffsetY(physics.position());
+        syncOffset();
     }
 
     @Override
@@ -135,7 +139,7 @@ public final class OreScrollPane extends OreWidget {
         float next = Math.max(0f, Math.min(max, targetY));
         boolean changed = next != physics.position() || physics.isActive(max);
         physics.stopAt(next);
-        content.setInputOffsetY(next);
+        syncOffset();
         if (changed) {
             wake();
         }
@@ -230,7 +234,7 @@ public final class OreScrollPane extends OreWidget {
         if (!draggingThumb && !physics.isActive(max)) {
             idle += deltaSeconds;
         }
-        content.setInputOffsetY(physics.position());
+        syncOffset();
         super.update(deltaSeconds);
     }
 
@@ -254,20 +258,35 @@ public final class OreScrollPane extends OreWidget {
                 outline(ctx, ColorRole.BORDER_OUTER, bounds().x(), bounds().y(), bounds().width(), bounds().height(), Border.HAIRLINE.value());
             }
         }
-        float offset = physics.position();
-        ctx.pushClip(bounds());
-        ctx.pushTransform(0f, -offset, Border.HAIRLINE.value());
-        try {
-            content.renderBackground(ctx);
-        } finally {
-            ctx.popTransform();
-            ctx.popClip();
+        if (smoothCompositing && ctx.supportsLayerComposition()) {
+            float pixel = ctx.pixelSize();
+            float integral = Math.round(physics.position() / pixel) * pixel;
+            if (integral == physics.position()) {
+                drawContent(ctx, bounds(), integral, true, true);
+            } else {
+                remainder.set(0, 0, 0, integral - physics.position(), 1);
+                float pad = Math.max(Border.HAIRLINE.value(), pixel);
+                sourceClip.set(bounds().x(), bounds().y() - pad, bounds().width(), bounds().height() + pad * 2);
+                // The destination clip is fixed. Only the source gets a guard band for linear sampling.
+                ctx.pushClip(bounds());
+                try {
+                    ctx.pushLayer(remainder, 1f);
+                } finally {
+                    ctx.popClip();
+                }
+                try {
+                    drawContent(ctx, sourceClip, integral, true, true);
+                } finally {
+                    ctx.popLayer();
+                }
+            }
+        } else {
+            drawContent(ctx, bounds(), physics.position(), true, false);
         }
         float alpha = scrollbarAlpha();
         if (alpha <= 0f) {
             return;
         }
-        updateThumb();
         ctx.pushOpacity(alpha);
         try {
             float trackX = bounds().x() + bounds().width() - SCROLLBAR_TRACK_W - Border.HAIRLINE.value();
@@ -293,13 +312,36 @@ public final class OreScrollPane extends OreWidget {
         if (bounds().width() <= 0f || bounds().height() <= 0f) {
             return;
         }
-        float offset = physics.position();
-        ctx.pushClip(bounds());
-        ctx.pushTransform(0f, -offset, Border.HAIRLINE.value());
+        if (!smoothCompositing || !ctx.supportsLayerComposition()) {
+            drawContent(ctx, bounds(), physics.position(), false, true);
+        }
+    }
+
+    /** Optionally composite both content passes together, keeping the viewport and rail fixed. */
+    public OreScrollPane setSmoothCompositing(boolean enabled) {
+        smoothCompositing = enabled;
+        syncOffset();
+        return this;
+    }
+
+    private void syncOffset() {
+        float y = physics.position();
+        content.setInputOffsetY(y);
+        updateThumb();
+    }
+
+    private void drawContent(IRenderContext ctx, Rect2f clip, float offset, boolean background, boolean foreground) {
+        if (content.isQuarantined()) return;
+        ctx.pushClip(clip);
         try {
-            content.renderForeground(ctx);
+            ctx.pushTransform(0f, -offset, 1f);
+            try {
+                if (background) content.renderBackground(ctx);
+                if (foreground) content.renderForeground(ctx);
+            } finally {
+                ctx.popTransform();
+            }
         } finally {
-            ctx.popTransform();
             ctx.popClip();
         }
     }
@@ -378,6 +420,6 @@ public final class OreScrollPane extends OreWidget {
         float travel = Math.max(Border.HAIRLINE.value(), trackHeight - thumb.height());
         float ratio = Math.max(0f, Math.min(Border.HAIRLINE.value(), (thumbTop - trackTop) / travel));
         physics.stopAt(ratio * maxScroll);
-        content.setInputOffsetY(physics.position());
+        syncOffset();
     }
 }

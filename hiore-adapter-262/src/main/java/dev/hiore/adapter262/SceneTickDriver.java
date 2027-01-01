@@ -69,12 +69,8 @@ final class SceneTickDriver {
 
     void layout(float viewportWidth, float viewportHeight, float sceneWidth, float sceneHeight) {
         if (fitPolicy == FitPolicy.CONTAIN) {
-            float availW = Math.max(1f, viewportWidth - fitMargin * 2f);
-            float availH = Math.max(1f, viewportHeight - fitMargin * 2f);
-            float safeSceneW = Math.max(1f, sceneWidth);
-            float safeSceneH = Math.max(1f, sceneHeight);
-            float rawScale = Math.min(availW / safeSceneW, availH / safeSceneH);
-            scale = Math.max(minFitScale, Math.min(maxFitScale, rawScale));
+            scale = SceneProjection.fitScale(viewportWidth, viewportHeight, sceneWidth, sceneHeight,
+                    fitMargin, minFitScale, maxFitScale);
             offsetX = (viewportWidth - sceneWidth * scale) * 0.5f;
             offsetY = (viewportHeight - sceneHeight * scale) * 0.5f;
             // Lay the tree out at its logical size; the fit transform is applied only at render time.

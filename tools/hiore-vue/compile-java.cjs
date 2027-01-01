@@ -2078,6 +2078,12 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
           ref('MaterialKey', material), ref('BorderKey', border), ref('ShadowKey', shadow)].join(', ') + ')'
       })
     }
+    if (tag === 'segmented' && Object.keys(layout).some(key => key.startsWith('label.'))) {
+      const defaults = { normal: 'text-muted', selected: 'text-primary', muted: 'text-disabled', disabled: 'text-disabled' }
+      const colors = Object.entries(defaults).map(([state, fallback]) =>
+        'dev.hiore.theme.ColorRole.' + (layout['label.' + state + '.color'] || fallback).toUpperCase().replaceAll('-', '_'))
+      lines.push('        ' + name + '.setLabelColors(' + colors.join(', ') + ');')
+    }
     const dual = tag === 'toggle' && Object.keys(layout).some(key => key.startsWith('track-'))
     for (const part of parts) {
       if (part === 'track-on' || part === 'track-off') continue
@@ -3432,7 +3438,7 @@ function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1
       + `<style scoped>
       .bar { background:var(--material-glass); --hiore-fill-background:var(--material-fill); --hiore-knob-border-radius:var(--radius-pill); }
       .switch { --hiore-track-border:var(--border-glass); --hiore-thumb-background:var(--material-light); }
-      .picker { --hiore-base-background:var(--material-glass); --hiore-selection-background:var(--material-light); }
+      .picker { --hiore-label-selected-color:var(--color-text-on-light); --hiore-base-background:var(--material-glass); --hiore-selection-background:var(--material-light); }
       .primary { background:var(--material-glass); border:var(--border-glass); }
       .action { --hiore-hover-background:var(--material-lit); }
       </style>`
@@ -3443,6 +3449,11 @@ function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1
       assert.ok(styledJava.includes('.' + method + '('), method)
     }
     assert.throws(() => compileToJava(styles.replace('--hiore-fill-', '--hiore-thumb-'), 'Bad.vue', 'p', 'Bad'),
+      { code: 'CSS_PANEL_TARGET' })
+    assert.ok(styledJava.includes('.setLabelColors(dev.hiore.theme.ColorRole.TEXT_MUTED, dev.hiore.theme.ColorRole.TEXT_ON_LIGHT,'))
+    assert.throws(() => compileToJava(styles.replace('text-on-light', 'unknown-role'), 'Bad.vue', 'p', 'Bad'),
+      { code: 'CSS_INVALID_VALUE' })
+    assert.throws(() => compileToJava(styles.replace('.bar {', '.bar { --hiore-label-normal-color:var(--color-text-primary);'), 'Bad.vue', 'p', 'Bad'),
       { code: 'CSS_PANEL_TARGET' })
     const allJava = compileToJava(allControlsSfc, 'all-controls.vue', 'dev.hiore.testmod.generated', 'AllControlsAotScene')
     assert.ok(allJava.includes('new OreSurface(ctx, SurfaceVariant.CARD)'))

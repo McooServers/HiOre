@@ -33,6 +33,7 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Multi-face native FreeType HD font loader for HiOre. Rasterizes the active built-in
@@ -59,6 +60,7 @@ final class HiOreHdFont {
 
     private static final Map<String, FontFace> FACES = new HashMap<>(4);
     private static boolean builtinAttempted;
+    private static CompletableFuture<FontFace> loading;
 
     private static final float[][] SCRATCH_QUADS = new float[MAX_PAGES][];
     private static final int[] SCRATCH_COUNTS = new int[MAX_PAGES];
@@ -150,6 +152,13 @@ final class HiOreHdFont {
 
     static boolean isAvailable() { return face() != null; }
 
+    /** Only the private classpath file and a new FreeType face are touched off-thread. */
+    static boolean prepareBuiltIn() {
+        if (FACES.containsKey(BUILTIN_ID) || builtinAttempted) return true;
+        if (loading == null) loading = CompletableFuture.supplyAsync(HiOreHdFont::loadBuiltIn);
+        return loading.isDone();
+    }
+
     private static FontFace ensureBuiltIn() {
         FontFace cached = FACES.get(BUILTIN_ID);
         if (cached != null) {
@@ -159,17 +168,20 @@ final class HiOreHdFont {
             return null;
         }
         builtinAttempted = true;
+        FontFace loaded = loading == null ? loadBuiltIn() : loading.join();
+        loading = null;
+        if (loaded != null) FACES.put(BUILTIN_ID, loaded);
+        return loaded;
+    }
+
+    private static FontFace loadBuiltIn() {
         try (InputStream stream = HiOreHdFont.class.getResourceAsStream(BUILTIN_RESOURCE)) {
             if (stream == null) {
                 LOG.warn("[hiore] HD font resource not found: {}", BUILTIN_RESOURCE);
                 return null;
             }
             byte[] bytes = stream.readAllBytes();
-            FontFace loaded = loadFaceFromBytes(BUILTIN_ID, bytes, Arrays.hashCode(bytes));
-            if (loaded != null) {
-                FACES.put(BUILTIN_ID, loaded);
-            }
-            return loaded;
+            return loadFaceFromBytes(BUILTIN_ID, bytes, Arrays.hashCode(bytes));
         } catch (IOException | RuntimeException | LinkageError error) {
             LOG.warn("[hiore] HD font init failed; falling back to vanilla font: {}", error.toString());
             return null;
@@ -225,6 +237,15 @@ final class HiOreHdFont {
             return 0f;
         }
         return activeFace.width(text, role, physScale);
+    }
+
+    static void invalidate() {
+        for (FontFace font : FACES.values()) {
+            font.resetAtlasPages();
+            font.pendingCount = 0;
+            font.metricsMap.clear();
+        }
+        builtinAttempted = false;
     }
 
     static void flushUploads() {
@@ -505,6 +526,7 @@ final class HiOreHdFont {
                 }
             }
             if (pageCount >= MAX_PAGES) {
+                LOG.info("[hiore] HD font atlas reset for {} (all {} pages filled)", id, MAX_PAGES);
                 resetAtlasPages();
             }
             AtlasPage next = new AtlasPage(atlasPrefix + pageCount);
@@ -529,7 +551,6 @@ final class HiOreHdFont {
             }
             pageCount = 0;
             glyphs.clear();
-            LOG.info("[hiore] HD font atlas reset for {} (all {} pages filled)", id, MAX_PAGES);
         }
 
         void flushUploads(TextureManager manager) {

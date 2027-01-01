@@ -261,9 +261,9 @@ public final class Fabric26RenderContext implements IRenderContext {
         requireBegun();
         var pose = extractor.pose();
         int scale = OreGuiScale.minecraftScale();
-        int width = Math.clamp(Math.round(rect.width() * scale * Math.hypot(pose.m00(), pose.m01())), 1, 4096);
-        int height = Math.clamp(Math.round(rect.height() * scale * Math.hypot(pose.m10(), pose.m11())), 1, 4096);
-        Identifier id = SvgTextureCache.request(svg, width, height, svg.usesCurrentColor() ? tintArgb : -1);
+        int width = SvgTextureCache.physicalSize(rect.width(), scale, Math.hypot(pose.m00(), pose.m01()));
+        int height = SvgTextureCache.physicalSize(rect.height(), scale, Math.hypot(pose.m10(), pose.m11()));
+        Identifier id = SvgTextureCache.request(svg, width, height, svg.usesCurrentColor() ? tintArgb : -1, null);
         if (id != null) {
             int w = Math.max(1, Math.round(rect.width()));
             int h = Math.max(1, Math.round(rect.height()));
@@ -315,7 +315,8 @@ public final class Fabric26RenderContext implements IRenderContext {
                 phase, round, Math.clamp(miterLimit, 0f, 16f), closed, pixelSize()));
     }
 
-    private float pixelSize() {
+    @Override
+    public float pixelSize() {
         var pose = extractor.pose();
         return 1f / Math.max(0.0001f, (float) Math.hypot(pose.m00(), pose.m01()) * OreGuiScale.minecraftScale());
     }
@@ -522,6 +523,9 @@ public final class Fabric26RenderContext implements IRenderContext {
         if (markerIndex == markers.size()) markers.add(new SceneCompositor.Marker());
         return markers.get(markerIndex++);
     }
+
+    @Override
+    public boolean supportsLayerComposition() { return true; }
 
     @Override
     public void pushLayer(dev.hiore.core.geom.SceneProjection projection, float alpha) {

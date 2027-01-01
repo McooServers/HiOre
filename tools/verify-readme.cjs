@@ -89,6 +89,9 @@ final class ExampleScreen extends Screen {
     private void onPrimary() {}
     private void mountedScene() {
         ${snippet('java', '.widget(ctx ->')}
+        ${snippet('java', 'HiOreHost.prepareResources(scene)')}
+        warmup.advance(8, java.time.Duration.ofMillis(2));
+        warmup.close();
     }
     ${snippet('java', 'HiOreHost.mount(this,')}
 }
