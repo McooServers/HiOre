@@ -148,11 +148,13 @@ public final class OreToolCard extends OreInteractive {
     private final OreIconButton star;
     private final int variant;
     private final int tintVariant;
-    private final IconKey glyph;
     private final Rect2f cardInner = new Rect2f();
     private final Rect2f badgeRect = new Rect2f();
+    private final Rect2f iconRect = new Rect2f();
     private final OreLabel titleLabel;
     private final OreLabel detailLabel;
+    private IconKey customIcon;
+    private String textureIconId;
     private IText titleText;
     private IText detailText;
     private Runnable open;
@@ -178,7 +180,7 @@ public final class OreToolCard extends OreInteractive {
         int hash = Math.floorMod(id.hashCode(), 1024);
         this.variant = hash % GLYPHS.length;
         this.tintVariant = hash % TINTS.length;
-        this.glyph = IconRegistry.isRegistered(icon) ? icon : GLYPHS[variant];
+        this.customIcon = icon;
 
         if (this.cardStyle == CardStyle.TILE) {
             int tileW = SizeToken.HUB_TILE_WIDTH.value();
@@ -258,6 +260,22 @@ public final class OreToolCard extends OreInteractive {
         star.setIconKey(pinned ? SVG_STAR_FILLED : SVG_STAR);
         star.setIconColor(pinned ? ColorRole.TOAST_WARNING_ACCENT
                 : cardStyle == CardStyle.TILE ? ColorRole.TEXT_MUTED : ColorRole.TEXT_SECONDARY);
+        markDirty();
+    }
+
+    public OreToolCard setTextureIconId(String textureIconId) {
+        this.textureIconId = (textureIconId == null || textureIconId.isBlank()) ? null : textureIconId;
+        return this;
+    }
+
+    public void updateIcon(IconKey icon, String textureIconId) {
+        String normalized = (textureIconId == null || textureIconId.isBlank()) ? null : textureIconId;
+        if (java.util.Objects.equals(this.customIcon, icon)
+                && java.util.Objects.equals(this.textureIconId, normalized)) {
+            return;
+        }
+        this.customIcon = icon;
+        this.textureIconId = normalized;
         markDirty();
     }
 
@@ -407,11 +425,26 @@ public final class OreToolCard extends OreInteractive {
             badgeRect.set(boxX + pixel, boxY + pixel, box - pixel * 2f, box - pixel * 2f);
             ctx.submitSdfRect(badgeRect, badgeFill, Math.max(0f, br - pixel), 0f);
         }
-        icon(ctx, glyph, boxX + (box - iconSize) * 0.5f, boxY + (box - iconSize) * 0.5f,
-                iconSize, launchable ? TINTS[tintVariant] : ColorRole.TEXT_MUTED);
+        renderCardIcon(ctx, boxX + (box - iconSize) * 0.5f, boxY + (box - iconSize) * 0.5f,
+                iconSize, launchable ? TINTS[tintVariant] : ColorRole.TEXT_MUTED, launchable);
         if (launchable) {
             icon(ctx, SVG_ARROW_UP_RIGHT, arrowX, arrowY, arrowSize, ColorRole.ACCENT_HIGHLIGHT);
         }
+    }
+
+    private void renderCardIcon(IRenderContext ctx, float x, float y, int size, ColorRole fallbackRole,
+                                boolean launchable) {
+        if (IconRegistry.isRegistered(customIcon)) {
+            icon(ctx, customIcon, x, y, size, fallbackRole);
+            return;
+        }
+        if (textureIconId != null) {
+            iconRect.set(x, y, size, size);
+            int tint = launchable ? -1 : ColorMath.withAlpha(-1, 160);
+            ctx.submitTexture(textureIconId, iconRect, tint);
+            return;
+        }
+        icon(ctx, GLYPHS[variant], x, y, size, fallbackRole);
     }
 
     private void renderRow(IRenderContext ctx, float x, float y, float w, float h,
@@ -424,8 +457,8 @@ public final class OreToolCard extends OreInteractive {
             outline(ctx, hot ? ColorRole.ACCENT_HIGHLIGHT : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
             fill(ctx, ColorRole.BEVEL_LIGHT, x + pixel, y + pixel, w - Border.THICK.value(), pixel);
             fill(ctx, ColorRole.SURFACE_SUNKEN, left, top, tile, tile);
-            icon(ctx, glyph, left + Space.SM.value(), top + Space.SM.value(),
-                    SizeToken.ICON_LG.value(), TINTS[tintVariant]);
+            renderCardIcon(ctx, left + Space.SM.value(), top + Space.SM.value(),
+                    SizeToken.ICON_LG.value(), TINTS[tintVariant], isEnabled());
             if (isEnabled()) {
                 fill(ctx, ColorRole.ACCENT_HIGHLIGHT, x + pixel, y + pixel, Space.XXS.value(), h - Border.THICK.value());
             }
@@ -433,8 +466,8 @@ public final class OreToolCard extends OreInteractive {
             ctx.submitPixelRect(bounds(), fillColor);
             outline(ctx, hot ? ColorRole.FOCUS_RING : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
             fill(ctx, ColorRole.SURFACE_SUNKEN, left, top, tile, tile);
-            icon(ctx, glyph, left + Space.SM.value(), top + Space.SM.value(),
-                    SizeToken.ICON_LG.value(), TINTS[tintVariant]);
+            renderCardIcon(ctx, left + Space.SM.value(), top + Space.SM.value(),
+                    SizeToken.ICON_LG.value(), TINTS[tintVariant], isEnabled());
             if (isEnabled()) {
                 fill(ctx, ColorRole.ACCENT_DEFAULT, x + pixel, y + pixel, Space.XXS.value(), h - Border.THICK.value());
             }
@@ -449,8 +482,8 @@ public final class OreToolCard extends OreInteractive {
                 outline(ctx, hot ? ColorRole.FOCUS_RING : ColorRole.BORDER_OUTER, x, y, w, h, pixel);
             }
             fillForm(ctx, ColorRole.SURFACE_SUNKEN, left, top, tile, tile, Radius.MD);
-            icon(ctx, glyph, left + Space.SM.value(), top + Space.SM.value(),
-                    SizeToken.ICON_LG.value(), TINTS[tintVariant]);
+            renderCardIcon(ctx, left + Space.SM.value(), top + Space.SM.value(),
+                    SizeToken.ICON_LG.value(), TINTS[tintVariant], isEnabled());
             if (isEnabled()) {
                 fillForm(ctx, ColorRole.ACCENT_HIGHLIGHT, x + Space.XS.value(), y + Space.SM.value(),
                         Space.XXS.value(), h - Space.SM.value() * 2f, Radius.SM);

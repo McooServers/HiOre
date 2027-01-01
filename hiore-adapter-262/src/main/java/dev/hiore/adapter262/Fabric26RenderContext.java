@@ -116,7 +116,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         }
         SdfRectState sdf = new SdfRectState(Fabric26Pipelines.SDF, new Matrix3x2f(extractor.pose()),
                 rect.x(), rect.y(), rect.right(), rect.bottom(), applyOpacity(argb),
-                Math.round(radius), Math.round(border), scissor);
+                radius, border, scissor);
         if (sdf.bounds() == null) {
             return;
         }
@@ -345,12 +345,17 @@ public final class Fabric26RenderContext implements IRenderContext {
         float dx = x1 - x0, dy = y1 - y0;
         float length = (float) Math.sqrt(dx * dx + dy * dy);
         if (!(length > 0f)) return;
+        float capsuleLength = lineCapsuleLength(length, thickness);
         extractor.pose().pushMatrix();
         extractor.pose().translate((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
         extractor.pose().rotate((float) Math.atan2(dy, dx));
-        vectorScratch.set(-length * 0.5f, -thickness * 0.5f, length, thickness);
+        vectorScratch.set(-capsuleLength * 0.5f, -thickness * 0.5f, capsuleLength, thickness);
         submitSdfRect(vectorScratch, argb, thickness * 0.5f, 0f);
         extractor.pose().popMatrix();
+    }
+
+    static float lineCapsuleLength(float segmentLength, float thickness) {
+        return segmentLength + thickness;
     }
 
     private static boolean isEmptyScissor(ScreenRectangle scissor) {

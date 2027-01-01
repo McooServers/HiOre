@@ -1,5 +1,6 @@
 package dev.hiore.adapter262;
 
+import dev.hiore.components.IconKey;
 import dev.hiore.components.LiteralText;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModDependency;
@@ -272,6 +273,46 @@ class HiOreModCatalogTest {
 
         assertEquals("blankmod", items.get("blankmod").description());
         assertEquals("nulldescmod", items.get("nulldescmod").description());
+    }
+
+    @Test
+    void propagatesScreenIconKeyAndNormalizesAssetsTexturePaths() {
+        IconKey mergedIcon = IconKey.of("flymetothemcoo:svg/logo");
+        IconKey fallbackIcon = IconKey.of("standalone:svg/logo");
+        ModContainer recommends = mod("flymetothemcoo", "FlyMeToTheMcoo", "Rocket garage",
+                "assets/flymetothemcoo/icon.png",
+                dependency("hiore", ModDependency.Kind.RECOMMENDS));
+        ModContainer noModIcon = mod("noiconmod", "No Icon Mod", "Summary", null,
+                dependency("hiore", ModDependency.Kind.RECOMMENDS));
+        registerScreen(new HiOreScreenRegistry.Entry(
+                "flymetothemcoo:garage", new LiteralText("Garage"), mergedIcon, null, 0, null, () -> { }));
+        registerScreen(new HiOreScreenRegistry.Entry(
+                "noiconmod:main", new LiteralText("Main"), null, "noiconmod:textures/gui/logo.png", 0, null, () -> { }));
+        registerScreen(new HiOreScreenRegistry.Entry(
+                "standalone:panel", new LiteralText("Panel"), fallbackIcon, null, 0, null, () -> { }));
+
+        Map<String, HiOreModCatalog.Item> items = byId(HiOreModCatalog.entries(
+                List.of(recommends, noModIcon), id -> Optional.empty()));
+
+        HiOreModCatalog.Item fly = items.get("flymetothemcoo");
+        assertNotNull(fly);
+        assertEquals(mergedIcon, fly.icon());
+        assertEquals("flymetothemcoo:icon.png", fly.iconTextureId());
+
+        HiOreModCatalog.Item noIcon = items.get("noiconmod");
+        assertNotNull(noIcon);
+        assertEquals("noiconmod:textures/gui/logo.png", noIcon.iconTextureId());
+
+        HiOreModCatalog.Item standalone = items.get("standalone:panel");
+        assertNotNull(standalone);
+        assertEquals(fallbackIcon, standalone.icon());
+
+        assertEquals("flymetothemcoo:icon.png",
+                HiOreModCatalog.toTextureId("flymetothemcoo", "/assets/flymetothemcoo/icon.png"));
+        assertEquals("other:textures/logo.png",
+                HiOreModCatalog.toTextureId("flymetothemcoo", "assets/other/textures/logo.png"));
+        assertEquals("depmod:dep.png",
+                HiOreModCatalog.toTextureId("depmod", "dep.png"));
     }
 
     private void registerScreen(HiOreScreenRegistry.Entry entry) {

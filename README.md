@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.74.104+26.2" src="https://img.shields.io/badge/Version-26.74.104%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.74.106+26.2" src="https://img.shields.io/badge/Version-26.74.106%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,19 +34,18 @@
 
 ---
 
-## 26.74.104+26.2 更新说明
+## 26.74.106+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本次维护版修复了雷达图与折线面积图的数据可视化渲染问题，并补齐原生 Blaze3D 多边形与梯度面积填充（零新 Shader，兼容 Sodium / Iris）。
+本次维护版修复了模组中心不显示自定义模组图标以及折线/曲线与箭头顶点处接缝的问题。
 
-- **雷达图放射轴与视觉细节（`OreRadarChart`）**：放射轴线改为复用 2 点 `submitPolyline` 抗锯齿斜线（修复斜向轴线被绘成轴对齐实心灰块的问题）；内部面积填充透明度压低至约 22%（`alpha <= 56`）；虚线序列改为首尾闭合的虚线折线；轴标签沿半径外推并按方位居中/左右对齐，不再压住顶点圆点。
-- **平滑梯形面积渐变（`Fabric26RenderContext.submitAreaGradient` & `OreLineChart`）**：新增基于原版 `RenderPipelines.GUI` 的 `ColoredMeshState`，按段提交贴合斜边的真实梯形 Quad 实现 GPU 逐顶点纵向渐变（跨越基线时自动拆分，统一 screen-CCW 绕序并按 `scissor` 求交），折线图面积顶部透明度压低至 `alpha <= 64` 且底部保持同色相透明。
-- **多边形半透明填充（`Fabric26RenderContext.submitPolygon`）**：在保留原 SDF 抗锯齿描边之前补齐 `fillArgb` 填充，使用耳切三角剖分（退化时回退质心扇）输出无自交、全 screen-CCW 绕序的半透明底色。
+- **模组中心显示自定义 Logo（`HiOreModHubScreen` / `HiOreModCatalog` / `OreToolCard`）**：打通卡片图标链路，按「已注册自定义 SVG `IconKey`（`HiOreScreenRegistry.Entry.icon()`）→ `fabric.mod.json` 或注册项提供的有效 PNG 图标（自动归一化 `assets/<ns>/<path>` 并核验资源存在性，避免缺失贴图格）→ 内置哈希 SVG 占位」三级优先渲染，卡片复用时同步刷新图标。
+- **消除曲线与箭头拐点接缝（`Fabric26RenderContext` / `SdfRectState` / `ore_sdf.vsh`）**：`submitLineSegment` 将圆角胶囊长度调整为 `length + thickness`，使两端半圆圆心精确落于真实端点 `(x0, y0)` 与 `(x1, y1)`；`SdfRectState` 改为保守外扩 `floor`/`ceil` 包围盒，在 `UV0` 保留浮点宽高并以 `1/8 px` 定点编码 `UV1`/`UV2` 供着色器解码，消除短线段与细线半径四舍五入截短造成的接缝。
 
-**玩家升级**　用 `hiore2.0-26.74.104+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
+**玩家升级**　用 `hiore2.0-26.74.106+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
 
-**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库升级到 `26.74.104+26.2` 即可获得上述图表渲染修复，无需修改已有业务调用。
+**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库升级到 `26.74.106+26.2`。模组可通过 `HiOreScreenRegistry.Entry.icon()` 提供自定义 SVG `IconKey`，或在 `fabric.mod.json` 中提供 `assets/<modid>/icon.png` 展示专属卡片图标。
 
 [安装指南](https://github.com/McooServers/HiOre/wiki/Installation) · [接入模组中心和卡片简介](https://github.com/McooServers/HiOre/wiki/Mod-Hub) · [完整更新记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
@@ -97,7 +96,7 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.74.104%2B26.2) 下载 **`hiore2.0-26.74.104+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.74.106%2B26.2) 下载 **`hiore2.0-26.74.106+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
 可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 演示全部 24 页、32+ 控件（依赖上面的独立前置包，按 `F8` 打开 Showcase）。
 
@@ -112,7 +111,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.74.104+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.74.106+26.2"
 }
 ```
 
@@ -140,7 +139,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.74.104+26.2'
+    id 'dev.hiore.vue' version '26.74.106+26.2'
 }
 
 loom {
@@ -204,7 +203,7 @@ function onSave() {
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.74.104+26.2"
+    "hiore": ">=26.74.106+26.2"
   }
 }
 ```

@@ -1,5 +1,6 @@
 package dev.hiore.adapter262;
 
+import dev.hiore.components.IconKey;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.platform.IText;
 import net.fabricmc.loader.api.FabricLoader;
@@ -43,11 +44,16 @@ public final class HiOreModCatalog {
     private HiOreModCatalog() {
     }
 
-    public record Item(String id, String displayName, IText title, String iconTextureId,
+    public record Item(String id, String displayName, IText title, IconKey icon, String iconTextureId,
                        String description, boolean favorite, boolean available, Runnable launcher) {
         public Item(String id, String displayName, IText title, String iconTextureId,
+                    String description, boolean favorite, boolean available, Runnable launcher) {
+            this(id, displayName, title, null, iconTextureId, description, favorite, available, launcher);
+        }
+
+        public Item(String id, String displayName, IText title, String iconTextureId,
                     boolean favorite, boolean available, Runnable launcher) {
-            this(id, displayName, title, iconTextureId, "", favorite, available, launcher);
+            this(id, displayName, title, null, iconTextureId, "", favorite, available, launcher);
         }
 
         public Item {
@@ -155,7 +161,11 @@ public final class HiOreModCatalog {
             } catch (RuntimeException failure) {
                 org.slf4j.LoggerFactory.getLogger("hiore-adapter").warn("Missing card metadata for {}", id, failure);
             }
-            result.add(item(id, name, icon, description, screens.remove(id)));
+            HiOreScreenRegistry.Entry merged = screens.remove(id);
+            if (icon == null && merged != null) {
+                icon = merged.textureIconId();
+            }
+            result.add(item(id, name, icon, description, merged));
         }
         for (var entry : screens.values()) {
             String name;
@@ -196,11 +206,12 @@ public final class HiOreModCatalog {
                              HiOreScreenRegistry.Entry entry) {
         Runnable launcher = LAUNCHERS.get(id);
         boolean available = true;
+        IconKey iconKey = entry != null ? entry.icon() : null;
         if (launcher == null && entry != null) {
             available = isAvailable(entry);
             launcher = entry.opener();
         }
-        return new Item(id, name, null, icon, description, FAVORITE_IDS.contains(id), available, launcher);
+        return new Item(id, name, null, iconKey, icon, description, FAVORITE_IDS.contains(id), available, launcher);
     }
 
     public static boolean open(String modId) {
@@ -257,8 +268,30 @@ public final class HiOreModCatalog {
     }
 
     private static String iconId(ModContainer mod) {
-        return mod.getMetadata().getIconPath(0).map(path -> mod.getMetadata().getId() + ":" + path)
+        return mod.getMetadata().getIconPath(0)
+                .map(path -> toTextureId(mod.getMetadata().getId(), path))
                 .orElse(null);
+    }
+
+    static String toTextureId(String modId, String iconPath) {
+        if (iconPath == null || iconPath.isBlank()) {
+            return null;
+        }
+        String normalized = iconPath.replace('\\', '/');
+        while (normalized.startsWith("/")) {
+            normalized = normalized.substring(1);
+        }
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        if (normalized.startsWith("assets/")) {
+            String rest = normalized.substring("assets/".length());
+            int slash = rest.indexOf('/');
+            if (slash > 0 && slash + 1 < rest.length()) {
+                return rest.substring(0, slash) + ":" + rest.substring(slash + 1);
+            }
+        }
+        return modId + ":" + normalized;
     }
 
     private static boolean isAvailable(HiOreScreenRegistry.Entry entry) {

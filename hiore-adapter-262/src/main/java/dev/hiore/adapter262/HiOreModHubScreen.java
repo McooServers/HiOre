@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 /** Zero-tab app-drawer aggregate page for discovered HiOre mods with crisp SVG icons. */
 public final class HiOreModHubScreen extends Screen {
@@ -78,12 +79,31 @@ public final class HiOreModHubScreen extends Screen {
             host = HiOreHost.mount(this, ToolHubScene.create(() -> HiOreModCatalog.entries().stream()
                     .map(item -> new ToolHubScene.Tool(item.id(), item.displayName(),
                             item.description() == null || item.description().isBlank() ? item.id() : item.description(),
-                            null, item.favorite(),
+                            item.icon(), resolveTextureIcon(item.iconTextureId()), item.favorite(),
                             item.canOpen() ? () -> launchMod(item.id()) : null,
                             () -> HiOreModCatalog.toggleFavorite(item.id()))).toList(),
                     labels, theme, this::onClose, this::cycleTheme, targetMode), theme);
             mountedMode = targetMode;
         }
+    }
+
+    private static String resolveTextureIcon(String textureId) {
+        if (textureId == null || textureId.isBlank()) {
+            return null;
+        }
+        Identifier id = Identifier.tryParse(textureId);
+        if (id == null) {
+            return null;
+        }
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.getResourceManager().getResource(id).isPresent()) {
+                return textureId;
+            }
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        return null;
     }
 
     private void launchMod(String modId) {

@@ -376,4 +376,75 @@ class OreToolCardTest {
         assertEquals(2, detail.lines().size());
         assertTrue(detail.lines().get(1).endsWith("…"));
     }
+
+    @Test
+    void prefersCustomRegisteredSvgThenTextureIconBeforeFallbackGlyph() {
+        IconKey customKey = IconKey.of("testmod:svg/custom_logo");
+        IconRegistry.registerSvg(customKey,
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
+                        + "<circle cx='12' cy='12' r='10' fill='#38BDF8'/></svg>");
+        SvgDocument customSvg = IconRegistry.getSvg(customKey);
+
+        List<ToolHubScene.Tool> tools = List.of(
+                new ToolHubScene.Tool("svgmod", "Svg Mod", "Has SVG", customKey, "svgmod:icon.png",
+                        false, () -> { }, () -> { }),
+                new ToolHubScene.Tool("pngmod", "Png Mod", "Has PNG", null, "pngmod:icon.png",
+                        false, () -> { }, () -> { }),
+                new ToolHubScene.Tool("ro_png", "RO Png", "Read-only PNG", null, "ro_png:icon.png",
+                        false, null, () -> { })
+        );
+        var model = ToolHubScene.create(() -> tools,
+                new ToolHubScene.Labels("Mods", "Search...", "Empty"),
+                OreTokens.DARK, () -> { }, () -> { }, ToolHubScene.LayoutMode.STANDARD);
+        var tree = model.instantiate(TestFixtures.context()).tree();
+        tree.layout(viewport);
+
+        List<OreToolCard> cards = new ArrayList<>();
+        collectCards(tree.root(), cards);
+        OreToolCard svgCard = cards.stream().filter(c -> c.toolId().equals("svgmod")).findFirst().orElseThrow();
+        OreToolCard pngCard = cards.stream().filter(c -> c.toolId().equals("pngmod")).findFirst().orElseThrow();
+        OreToolCard roPngCard = cards.stream().filter(c -> c.toolId().equals("ro_png")).findFirst().orElseThrow();
+
+        // 1. Registered custom SVG wins over textureIconId
+        List<SvgDocument> svgCardSvgs = new ArrayList<>();
+        List<String> svgCardTextures = new ArrayList<>();
+        svgCard.renderBackground(new TestRenderContext() {
+            @Override
+            public void submitSvg(SvgDocument svg, Rect2f rect, int tintArgb) {
+                svgCardSvgs.add(svg);
+            }
+
+            @Override
+            public void submitTexture(String textureId, Rect2f rect, int tintArgb) {
+                svgCardTextures.add(textureId);
+            }
+        });
+        assertTrue(svgCardSvgs.contains(customSvg));
+        assertTrue(svgCardTextures.isEmpty());
+
+        // 2. Texture icon renders when custom IconKey is absent (full white on launchable, dimmed on read-only)
+        List<String> pngTextures = new ArrayList<>();
+        List<Integer> pngTints = new ArrayList<>();
+        pngCard.renderBackground(new TestRenderContext() {
+            @Override
+            public void submitTexture(String textureId, Rect2f rect, int tintArgb) {
+                pngTextures.add(textureId);
+                pngTints.add(tintArgb);
+            }
+        });
+        assertEquals(List.of("pngmod:icon.png"), pngTextures);
+        assertEquals(List.of(0xFFFFFFFF), pngTints);
+
+        List<String> roTextures = new ArrayList<>();
+        List<Integer> roTints = new ArrayList<>();
+        roPngCard.renderBackground(new TestRenderContext() {
+            @Override
+            public void submitTexture(String textureId, Rect2f rect, int tintArgb) {
+                roTextures.add(textureId);
+                roTints.add(tintArgb);
+            }
+        });
+        assertEquals(List.of("ro_png:icon.png"), roTextures);
+        assertEquals(List.of(0xA0FFFFFF), roTints);
+    }
 }

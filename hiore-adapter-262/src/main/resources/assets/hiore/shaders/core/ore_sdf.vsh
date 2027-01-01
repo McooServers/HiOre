@@ -25,6 +25,6 @@ void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
     vertexColor = Color;
     localPos = UV0;
-    halfSize = vec2(UV2) * 0.5;
-    shapeParams = vec2(UV1);
+    halfSize = vec2(UV2) * 0.0625;
+    shapeParams = vec2(UV1) * 0.125;
 }

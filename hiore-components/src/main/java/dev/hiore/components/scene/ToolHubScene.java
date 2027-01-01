@@ -68,8 +68,12 @@ public final class ToolHubScene {
         return Character.compare(a, b);
     };
 
-    public record Tool(String id, String name, String detail, IconKey icon, boolean favorite,
-                       Runnable open, Runnable toggle) {
+    public record Tool(String id, String name, String detail, IconKey icon, String textureIconId,
+                       boolean favorite, Runnable open, Runnable toggle) {
+        public Tool(String id, String name, String detail, IconKey icon, boolean favorite,
+                    Runnable open, Runnable toggle) {
+            this(id, name, detail, icon, null, favorite, open, toggle);
+        }
     }
 
     public record Labels(String title, String searchPlaceholder, String empty) {
@@ -307,10 +311,12 @@ public final class ToolHubScene {
             LiteralText detail = new LiteralText(tool.detail() == null ? tool.id() : tool.detail());
             if (card == null) {
                 card = new OreToolCard(ctx, tool.id(), name, detail, tool.icon(), tool.favorite(),
-                        tool.open(), toggleAction, OreToolCard.CardStyle.TILE);
+                        tool.open(), toggleAction, OreToolCard.CardStyle.TILE)
+                        .setTextureIconId(tool.textureIconId());
                 cache.put(tool.id(), card);
             } else {
                 card.updateContent(name, detail);
+                card.updateIcon(tool.icon(), tool.textureIconId());
                 card.setPinned(tool.favorite());
                 card.updateActions(tool.open(), toggleAction);
             }
