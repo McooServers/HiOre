@@ -2,6 +2,8 @@ package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
+import dev.hiore.components.platform.TextMetrics;
+import dev.hiore.core.color.ColorMath;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.Radius;
@@ -20,14 +22,20 @@ public final class OreRadarChart extends OreWidget {
         }
     }
 
+    private static final int AREA_FILL_ALPHA = 56;
+    private static final float AXIS_CENTER_THRESHOLD = 0.25f;
+    private static final float AXIS_VERTICAL_THRESHOLD = 0.5f;
+
     private IText[] axes = new IText[0];
     private List<Series> series = List.of();
     private int levels = 4;
     private int hoverAxis = -1;
     private final float[] gridX = new float[8];
     private final float[] gridY = new float[8];
-    private final float[] dataX = new float[8];
-    private final float[] dataY = new float[8];
+    private final float[] dataX = new float[9];
+    private final float[] dataY = new float[9];
+    private final float[] spokeX = new float[2];
+    private final float[] spokeY = new float[2];
 
     public OreRadarChart(ComponentContext context) {
         super(context);
@@ -90,17 +98,57 @@ public final class OreRadarChart extends OreWidget {
             points(cx, cy, scale, count, gridX, gridY);
             ctx.submitPolygon(gridX, gridY, count, 0, color(ColorRole.GAUGE_TICK), 1f);
         }
+        float labelRadius = radius + Space.SM.value() + Space.XXS.value();
+        int spokeColor = color(ColorRole.GAUGE_TICK);
         for (int i = 0; i < count; i++) {
             float angle = -((float) Math.PI * 0.5f) + (float) (Math.PI * 2d) * i / count;
-            float x = cx + (float) Math.cos(angle) * radius;
-            float y = cy + (float) Math.sin(angle) * radius;
-            fill(ctx, ColorRole.GAUGE_TICK, Math.min(cx, x), Math.min(cy, y), Math.abs(x - cx) + 1f, Math.abs(y - cy) + 1f);
-            if (axes[i] != null) text(ctx, axes[i], x - Space.SM.value(), y, TypeRole.CAPTION, ColorRole.TEXT_SECONDARY);
+            float cos = (float) Math.cos(angle);
+            float sin = (float) Math.sin(angle);
+            float x = cx + cos * radius;
+            float y = cy + sin * radius;
+            spokeX[0] = cx;
+            spokeY[0] = cy;
+            spokeX[1] = x;
+            spokeY[1] = y;
+            ctx.submitPolyline(spokeX, spokeY, 2, spokeColor, 1f, 0f, 0f);
+            if (axes[i] != null) {
+                TextMetrics metrics = context.textMeasurer().measure(axes[i], TypeRole.CAPTION, bounds().width());
+                float lx = cx + cos * labelRadius;
+                float ly = cy + sin * labelRadius;
+                float drawX;
+                if (Math.abs(cos) < AXIS_CENTER_THRESHOLD) {
+                    drawX = lx - metrics.width() * 0.5f;
+                } else if (cos > 0f) {
+                    drawX = lx;
+                } else {
+                    drawX = lx - metrics.width();
+                }
+                float drawY;
+                if (sin < -AXIS_VERTICAL_THRESHOLD) {
+                    drawY = cy + sin * (radius + Space.XS.value()) - metrics.height();
+                } else if (sin > AXIS_VERTICAL_THRESHOLD) {
+                    drawY = cy + sin * (radius + Space.XS.value());
+                } else {
+                    drawY = textCenterY(ly - metrics.height() * 0.5f, metrics.height(), metrics);
+                }
+                text(ctx, axes[i], drawX, drawY, TypeRole.CAPTION, ColorRole.TEXT_SECONDARY);
+            }
         }
         for (Series item : series) {
             pointsForSeries(cx, cy, radius, count, item.values(), dataX, dataY);
-            ctx.submitPolygon(dataX, dataY, count, item.areaFill() ? item.argb() : 0,
-                    item.argb(), item.dashed() ? Space.XXS.value() : 1f);
+            int fillArgb = item.areaFill()
+                    ? ColorMath.withAlpha(item.argb(), Math.min(ColorMath.alpha(item.argb()), AREA_FILL_ALPHA))
+                    : 0;
+            if (item.dashed()) {
+                if (fillArgb != 0) {
+                    ctx.submitPolygon(dataX, dataY, count, fillArgb, 0, 0f);
+                }
+                dataX[count] = dataX[0];
+                dataY[count] = dataY[0];
+                ctx.submitPolyline(dataX, dataY, count + 1, item.argb(), 1f, Space.SM.value(), Space.XS.value());
+            } else {
+                ctx.submitPolygon(dataX, dataY, count, fillArgb, item.argb(), 1f);
+            }
             for (int i = 0; i < count; i++) ctx.submitCircle(dataX[i], dataY[i], Space.XXS.value(),
                     item.argb(), color(ColorRole.TEXT_PRIMARY), 1f);
         }

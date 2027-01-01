@@ -107,8 +107,7 @@ public final class Fabric26RenderContext implements IRenderContext {
             return;
         }
         ScreenRectangle scissor = extractor.scissorStack.peek();
-        if (scissor != null && (scissor.width() <= 0 || scissor.height() <= 0
-                || scissor.right() <= 0 || scissor.bottom() <= 0)) {
+        if (isEmptyScissor(scissor)) {
             return;
         }
         GuiRenderState state = OreGuiRenderState.state(extractor);
@@ -249,19 +248,27 @@ public final class Fabric26RenderContext implements IRenderContext {
     public void submitAreaGradient(float[] xs, float[] ys, int count, float baselineY,
                                    int topArgb, int bottomArgb) {
         requireBegun();
-        if (!validPoints(xs, ys, count)) return;
+        if (!validPoints(xs, ys, count) || !Float.isFinite(baselineY)) {
+            return;
+        }
+        int top = applyOpacity(topArgb);
+        int bottom = applyOpacity(bottomArgb);
+        if ((top >>> 24) == 0 && (bottom >>> 24) == 0) {
+            return;
+        }
+        ScreenRectangle scissor = extractor.scissorStack.peek();
+        if (isEmptyScissor(scissor)) {
+            return;
+        }
+        GuiRenderState state = OreGuiRenderState.state(extractor);
+        if (state == null) {
+            throw new IllegalStateException("GuiRenderState access unavailable");
+        }
         int n = Math.min(count, Math.min(xs.length, ys.length));
-        for (int i = 1; i < n; i++) {
-            float left = Math.min(xs[i - 1], xs[i]);
-            float width = Math.abs(xs[i] - xs[i - 1]);
-            if (width <= 0f) continue;
-            float y = (ys[i - 1] + ys[i]) * 0.5f;
-            float top = Math.min(y, baselineY);
-            float height = Math.abs(baselineY - y);
-            if (height <= 0f) continue;
-            int midArgb = blendArgb(topArgb, bottomArgb, 0.5f);
-            vectorScratch.set(left, top, width, height);
-            submitPixelRect(vectorScratch, midArgb);
+        ColoredMeshState mesh = ColoredMeshState.areaGradient(RenderPipelines.GUI,
+                new Matrix3x2f(extractor.pose()), xs, ys, n, baselineY, top, bottom, scissor);
+        if (mesh != null && mesh.bounds() != null) {
+            state.addGuiElement(mesh);
         }
     }
 
@@ -269,8 +276,25 @@ public final class Fabric26RenderContext implements IRenderContext {
     public void submitPolygon(float[] xs, float[] ys, int count, int fillArgb, int strokeArgb,
                               float strokeWidth) {
         requireBegun();
-        if (!validPoints(xs, ys, count)) return;
+        if (!validPoints(xs, ys, count)) {
+            return;
+        }
         int n = Math.min(count, Math.min(xs.length, ys.length));
+        int fill = applyOpacity(fillArgb);
+        if (n >= 3 && (fill >>> 24) != 0) {
+            ScreenRectangle scissor = extractor.scissorStack.peek();
+            if (!isEmptyScissor(scissor)) {
+                GuiRenderState state = OreGuiRenderState.state(extractor);
+                if (state == null) {
+                    throw new IllegalStateException("GuiRenderState access unavailable");
+                }
+                ColoredMeshState mesh = ColoredMeshState.polygonFill(RenderPipelines.GUI,
+                        new Matrix3x2f(extractor.pose()), xs, ys, n, fill, scissor);
+                if (mesh != null && mesh.bounds() != null) {
+                    state.addGuiElement(mesh);
+                }
+            }
+        }
         if (strokeWidth > 0f && (strokeArgb >>> 24) != 0) {
             submitPolyline(xs, ys, n, strokeArgb, strokeWidth, 0f, 0f);
             submitLineSegment(xs[n - 1], ys[n - 1], xs[0], ys[0], strokeArgb, strokeWidth);
@@ -329,18 +353,15 @@ public final class Fabric26RenderContext implements IRenderContext {
         extractor.pose().popMatrix();
     }
 
+    private static boolean isEmptyScissor(ScreenRectangle scissor) {
+        return scissor != null && (scissor.width() <= 0 || scissor.height() <= 0
+                || scissor.right() <= 0 || scissor.bottom() <= 0);
+    }
+
     private static boolean validPoints(float[] xs, float[] ys, int count) {
         if (xs == null || ys == null || count < 2 || xs.length < count || ys.length < count) return false;
         for (int i = 0; i < count; i++) if (!Float.isFinite(xs[i]) || !Float.isFinite(ys[i])) return false;
         return true;
-    }
-
-    private static int blendArgb(int top, int bottom, float amount) {
-        int a = Math.round(((top >>> 24) & 0xFF) * (1f - amount) + ((bottom >>> 24) & 0xFF) * amount);
-        int r = Math.round(((top >>> 16) & 0xFF) * (1f - amount) + ((bottom >>> 16) & 0xFF) * amount);
-        int g = Math.round(((top >>> 8) & 0xFF) * (1f - amount) + ((bottom >>> 8) & 0xFF) * amount);
-        int b = Math.round((top & 0xFF) * (1f - amount) + (bottom & 0xFF) * amount);
-        return a << 24 | r << 16 | g << 8 | b;
     }
 
     private static void warnTexture(String textureId) {

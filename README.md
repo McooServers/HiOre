@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.74.100+26.2" src="https://img.shields.io/badge/Version-26.74.100%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.74.104+26.2" src="https://img.shields.io/badge/Version-26.74.104%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,24 +34,19 @@
 
 ---
 
-## 26.74.100+26.2 更新说明
-
-本次版本新增原生数据可视化控件与抗锯齿矢量绘制原语。
-
-- 新增 `OreLineChart`、`OreMetricCard`、`OreRadarChart`、`OreBalanceBar` 与 `OreRadialGauge`。
-- `IRenderContext` 新增折线、面积、多边形、圆和圆弧提交接口，Fabric 26.2 适配器继续使用 RenderPipeline/SDF，不调用 raw OpenGL。
-- Vue AOT Schema 与编译器新增 `line-chart`、`metric-card`、`radar-chart`、`balance-bar` 和 `radial-gauge` 标签。
+## 26.74.104+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本次维护版优化了可选依赖模组在模组中心中的自动发现与卡片简介展示。
+本次维护版修复了雷达图与折线面积图的数据可视化渲染问题，并补齐原生 Blaze3D 多边形与梯度面积填充（零新 Shader，兼容 Sodium / Iris）。
 
-- 模组中心现在同时识别 `fabric.mod.json` 中对 `hiore` 的 `recommends` 与 `suggests` 可选依赖（以及运行时通过 `HiOreModCatalog.registerLauncher` 注册的已加载模组），客户端可选依赖 HiOre 的模组无需写入 `depends` 即可正确合并入口并展示顶层 `description`。
-- `HiOreScreenRegistry` 未合并进模组列表的兜底入口现在会按 `modid` 前缀反查 `FabricLoader.getModContainer(prefix)` 读取顶层 `description` 与缺失时的默认图标，不再直接将 `modid:screen` 界面 ID 显示为简介，且查找与元数据异常均保持隔离。
+- **雷达图放射轴与视觉细节（`OreRadarChart`）**：放射轴线改为复用 2 点 `submitPolyline` 抗锯齿斜线（修复斜向轴线被绘成轴对齐实心灰块的问题）；内部面积填充透明度压低至约 22%（`alpha <= 56`）；虚线序列改为首尾闭合的虚线折线；轴标签沿半径外推并按方位居中/左右对齐，不再压住顶点圆点。
+- **平滑梯形面积渐变（`Fabric26RenderContext.submitAreaGradient` & `OreLineChart`）**：新增基于原版 `RenderPipelines.GUI` 的 `ColoredMeshState`，按段提交贴合斜边的真实梯形 Quad 实现 GPU 逐顶点纵向渐变（跨越基线时自动拆分，统一 screen-CCW 绕序并按 `scissor` 求交），折线图面积顶部透明度压低至 `alpha <= 64` 且底部保持同色相透明。
+- **多边形半透明填充（`Fabric26RenderContext.submitPolygon`）**：在保留原 SDF 抗锯齿描边之前补齐 `fillArgb` 填充，使用耳切三角剖分（退化时回退质心扇）输出无自交、全 screen-CCW 绕序的半透明底色。
 
-**玩家升级**　用 `hiore2.0-26.74.100+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
+**玩家升级**　用 `hiore2.0-26.74.104+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
 
-**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库升级到 `26.74.100+26.2`。以 HiOre 作为可选客户端依赖的模组可将 `"hiore"` 写在 `recommends` 或 `suggests` 中，并在 `fabric.mod.json` 顶层维护 `description`。
+**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库升级到 `26.74.104+26.2` 即可获得上述图表渲染修复，无需修改已有业务调用。
 
 [安装指南](https://github.com/McooServers/HiOre/wiki/Installation) · [接入模组中心和卡片简介](https://github.com/McooServers/HiOre/wiki/Mod-Hub) · [完整更新记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
@@ -102,7 +97,7 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.74.100%2B26.2) 下载 **`hiore2.0-26.74.100+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.74.104%2B26.2) 下载 **`hiore2.0-26.74.104+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
 可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 演示全部 24 页、32+ 控件（依赖上面的独立前置包，按 `F8` 打开 Showcase）。
 
@@ -117,7 +112,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.74.100+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.74.104+26.2"
 }
 ```
 
@@ -145,7 +140,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.74.100+26.2'
+    id 'dev.hiore.vue' version '26.74.104+26.2'
 }
 
 loom {
@@ -209,7 +204,7 @@ function onSave() {
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.74.100+26.2"
+    "hiore": ">=26.74.104+26.2"
   }
 }
 ```

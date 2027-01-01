@@ -2,7 +2,7 @@ package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
-import dev.hiore.components.platform.TextMetrics;
+import dev.hiore.core.color.ColorMath;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.Radius;
@@ -30,6 +30,8 @@ public final class OreLineChart extends OreWidget {
             this(id, new LiteralText(label == null ? id : label), values, argb, thickness, dashed, areaFill);
         }
     }
+
+    private static final int AREA_TOP_ALPHA = 64;
 
     private List<Series> series = List.of();
     private float[] xValues;
@@ -120,7 +122,12 @@ public final class OreLineChart extends OreWidget {
                 float value = Float.isFinite(values[i]) ? values[i] : min;
                 ys[s][i] = bottom - (value - min) / (max - min) * (bottom - top);
             }
-            if (item.areaFill()) ctx.submitAreaGradient(xs, ys[s], count, bottom, item.argb(), 0);
+            if (item.areaFill()) {
+                int topArgb = ColorMath.withAlpha(item.argb(),
+                        Math.min(ColorMath.alpha(item.argb()), AREA_TOP_ALPHA));
+                int bottomArgb = ColorMath.withAlpha(item.argb(), 0);
+                ctx.submitAreaGradient(xs, ys[s], count, bottom, topArgb, bottomArgb);
+            }
             ctx.submitPolyline(xs, ys[s], count, item.argb(), Math.max(0.5f, item.thickness()),
                     item.dashed() ? Space.SM.value() : 0f, item.dashed() ? Space.XS.value() : 0f);
         }
