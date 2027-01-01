@@ -40,6 +40,9 @@ public final class Fabric26RenderContext implements IRenderContext {
     private final List<SdfRectState> panelStates = new ArrayList<>();
     private PanelAtlas panels;
     private int panelIndex;
+    private final List<SceneCompositor.Marker> markers = new ArrayList<>();
+    private int markerIndex;
+    private final StrokeState.Pool strokes = new StrokeState.Pool();
     private final Rect2f vectorScratch = new Rect2f();
     private final Fabric26GameObjectRenderer gameObjectRenderer;
     private boolean begun;
@@ -67,6 +70,7 @@ public final class Fabric26RenderContext implements IRenderContext {
     }
 
     void closePanels() {
+        strokes.close();
         if (panels != null) {
             panels.release();
             panels = null;
@@ -90,6 +94,8 @@ public final class Fabric26RenderContext implements IRenderContext {
         extractor.pose().pushMatrix();
         begun = true;
         panelIndex = 0;
+        markerIndex = 0;
+        strokes.begin();
         stack.begin();
         if (gameObjectRenderer != null) {
             gameObjectRenderer.bind(extractor, partialTick);
@@ -267,33 +273,31 @@ public final class Fabric26RenderContext implements IRenderContext {
     @Override
     public void submitPolyline(float[] xs, float[] ys, int count, int argb, float thickness,
                                float dashLen, float gapLen) {
+        submitStroke(xs, ys, count, argb, thickness, dashLen, gapLen, 0f, true, 0f, false);
+    }
+
+    @Override
+    public void submitStroke(float[] xs, float[] ys, int count, int argb, float width,
+                             float dash, float gap, float phase, boolean round, float miterLimit, boolean closed) {
         requireBegun();
-        if (!validPoints(xs, ys, count) || thickness <= 0f || (argb >>> 24) == 0) return;
-        int n = Math.min(count, Math.min(xs.length, ys.length));
-        boolean dashed = dashLen > 0f && gapLen > 0f;
-        for (int i = 1; i < n; i++) {
-            float x0 = xs[i - 1], y0 = ys[i - 1], x1 = xs[i], y1 = ys[i];
-            float dx = x1 - x0, dy = y1 - y0;
-            float length = (float) Math.sqrt(dx * dx + dy * dy);
-            if (!(length > 0f)) continue;
-            if (!dashed) {
-                submitLineSegment(x0, y0, x1, y1, argb, thickness);
-                continue;
-            }
-            float offset = 0f;
-            while (offset < length) {
-                float period = dashLen + gapLen;
-                float phase = offset % period;
-                float step = phase < dashLen ? Math.min(dashLen - phase, length - offset) : Math.min(period - phase, length - offset);
-                if (phase < dashLen) {
-                    float ax = x0 + dx * offset / length;
-                    float ay = y0 + dy * offset / length;
-                    float end = offset + step;
-                    submitLineSegment(ax, ay, x0 + dx * end / length, y0 + dy * end / length, argb, thickness);
-                }
-                offset += step;
-            }
-        }
+        int color = applyOpacity(argb);
+        ScreenRectangle clip = extractor.scissorStack.peek();
+        if (!(width > 0f) || !Float.isFinite(width) || ColorMath.alpha(color) == 0
+                || !Float.isFinite(miterLimit) || isEmptyScissor(clip)) return;
+        submitStrokeState(strokes.path(extractor.pose(), clip, xs, ys, count, color, width, dash, gap,
+                phase, round, Math.clamp(miterLimit, 0f, 16f), closed, pixelSize()));
+    }
+
+    private float pixelSize() {
+        var pose = extractor.pose();
+        return 1f / Math.max(0.0001f, (float) Math.hypot(pose.m00(), pose.m01()) * OreGuiScale.minecraftScale());
+    }
+
+    private void submitStrokeState(StrokeState stroke) {
+        if (stroke == null || stroke.bounds() == null) return;
+        GuiRenderState state = OreGuiRenderState.state(extractor);
+        if (state == null) throw new IllegalStateException("GuiRenderState access unavailable");
+        state.addGuiElement(stroke);
     }
 
     @Override
@@ -348,8 +352,7 @@ public final class Fabric26RenderContext implements IRenderContext {
             }
         }
         if (strokeWidth > 0f && (strokeArgb >>> 24) != 0) {
-            submitPolyline(xs, ys, n, strokeArgb, strokeWidth, 0f, 0f);
-            submitLineSegment(xs[n - 1], ys[n - 1], xs[0], ys[0], strokeArgb, strokeWidth);
+            submitStroke(xs, ys, n, strokeArgb, strokeWidth, 0f, 0f, 0f, true, 0f, true);
         }
     }
 
@@ -372,42 +375,14 @@ public final class Fabric26RenderContext implements IRenderContext {
     public void submitArc(float cx, float cy, float radius, float startDeg, float sweepDeg,
                           int argb, float thickness, boolean roundedCaps) {
         requireBegun();
-        if (!(radius > 0f) || !(thickness > 0f) || !Float.isFinite(startDeg) || !Float.isFinite(sweepDeg)) return;
-        int steps = Math.max(2, Math.min(256, (int) Math.ceil(Math.abs(sweepDeg) / 8f)));
-        float previousX = cx + (float) Math.cos(Math.toRadians(startDeg)) * radius;
-        float previousY = cy + (float) Math.sin(Math.toRadians(startDeg)) * radius;
-        for (int i = 1; i <= steps; i++) {
-            float angle = startDeg + sweepDeg * i / steps;
-            float nextX = cx + (float) Math.cos(Math.toRadians(angle)) * radius;
-            float nextY = cy + (float) Math.sin(Math.toRadians(angle)) * radius;
-            submitLineSegment(previousX, previousY, nextX, nextY, argb, thickness);
-            previousX = nextX;
-            previousY = nextY;
-        }
-        if (roundedCaps) {
-            submitCircle(cx + (float) Math.cos(Math.toRadians(startDeg)) * radius,
-                    cy + (float) Math.sin(Math.toRadians(startDeg)) * radius, thickness * 0.5f, argb, 0, 0f);
-            float end = startDeg + sweepDeg;
-            submitCircle(cx + (float) Math.cos(Math.toRadians(end)) * radius,
-                    cy + (float) Math.sin(Math.toRadians(end)) * radius, thickness * 0.5f, argb, 0, 0f);
-        }
-    }
-
-    private void submitLineSegment(float x0, float y0, float x1, float y1, int argb, float thickness) {
-        float dx = x1 - x0, dy = y1 - y0;
-        float length = (float) Math.sqrt(dx * dx + dy * dy);
-        if (!(length > 0f)) return;
-        float capsuleLength = lineCapsuleLength(length, thickness);
-        extractor.pose().pushMatrix();
-        extractor.pose().translate((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
-        extractor.pose().rotate((float) Math.atan2(dy, dx));
-        vectorScratch.set(-capsuleLength * 0.5f, -thickness * 0.5f, capsuleLength, thickness);
-        submitSdfRect(vectorScratch, argb, thickness * 0.5f, 0f);
-        extractor.pose().popMatrix();
-    }
-
-    static float lineCapsuleLength(float segmentLength, float thickness) {
-        return segmentLength + thickness;
+        int color = applyOpacity(argb);
+        ScreenRectangle clip = extractor.scissorStack.peek();
+        if (!(radius > 0f) || !(thickness > 0f) || !Float.isFinite(radius) || !Float.isFinite(thickness)
+                || !Float.isFinite(cx) || !Float.isFinite(cy) || !Float.isFinite(startDeg)
+                || !Float.isFinite(sweepDeg) || Math.round(sweepDeg * 64f) == 0
+                || ColorMath.alpha(color) == 0 || isEmptyScissor(clip)) return;
+        submitStrokeState(strokes.arc(extractor.pose(), clip, cx, cy, radius, startDeg, sweepDeg,
+                color, thickness, roundedCaps, pixelSize()));
     }
 
     private static boolean isEmptyScissor(ScreenRectangle scissor) {
@@ -513,6 +488,27 @@ public final class Fabric26RenderContext implements IRenderContext {
         requireBegun();
         stack.popTransform();
         extractor.pose().popMatrix();
+    }
+
+    private SceneCompositor.Marker marker() {
+        requireBegun();
+        if (markerIndex == markers.size()) markers.add(new SceneCompositor.Marker());
+        return markers.get(markerIndex++);
+    }
+
+    @Override
+    public void pushLayer(dev.hiore.core.geom.SceneProjection projection, float alpha) {
+        marker().begin(extractor, projection, alpha);
+    }
+
+    @Override
+    public void popLayer() {
+        marker().end(extractor);
+    }
+
+    @Override
+    public void blurBackdrop(float progress) {
+        if (progress > 0) marker().blur(extractor, progress);
     }
 
     @Override

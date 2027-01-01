@@ -38,25 +38,36 @@ function onReset() {
       </slot>
       <div direction="row" align="center" gap="sm">
         <label>音量</label>
-        <slider id="vol" mode="discrete" v-model="volume" width="slider" />
+        <slider class="bar" id="vol" mode="discrete" v-model="volume" width="slider" />
       </div>
       <div direction="row" align="center" gap="sm">
+        <toggle class="switch" v-model="agreed" />
         <choice id="agree" mode="checkbox" v-model="agreed" />
         <label>启用高级选项</label>
       </div>
+      <segmented id="modePicker" class="picker" :items="opts" :selected="quality" @select="onPick" />
+      <item-slot id="bareItem" @click="onOpenModal" :chrome-visible="false" :show-single="true" />
       <dropdown id="qual" size="standard" :items="opts" :selected="quality" @select="onPick" width="dropdown" />
       <virtual-list id="vlist" :items="rows" row-height="md" policy="fixed">
         <label v-for="item in rows">{{ item }}</label>
       </virtual-list>
       <div direction="row" gap="sm">
-        <button variant="primary" @click="onOpenModal">打开弹窗</button>
+        <button class="trigger" variant="primary" @click="onOpenModal">打开弹窗</button>
         <button variant="secondary" @click="onReset">重置</button>
       </div>
       <label>{{ status }}</label>
     </surface>
-    <modal id="confirm" title="确认操作" size="sm" :open="modalOpen" @close="onCloseModal">
+    <modal transition="floating" class="glass" :blur-progress="volume" id="confirm" title="确认操作" size="sm" :open="modalOpen" @close="onCloseModal">
       <label>确定应用当前配置吗？</label>
       <button variant="danger" @click="onCloseModal">关闭</button>
     </modal>
   </form>
 </template>
+
+<style scoped>
+.glass { background: var(--material-glass); border: var(--border-glass); }
+.trigger { background: var(--material-glass); --hiore-hover-border: var(--border-glass); }
+.bar { --hiore-fill-background: var(--material-glass); --hiore-knob-border-radius: var(--radius-pill); }
+.picker { --hiore-selection-background: var(--material-glass); }
+.switch { --hiore-thumb-border: var(--border-glass); }
+</style>

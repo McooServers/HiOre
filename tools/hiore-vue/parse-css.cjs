@@ -202,13 +202,15 @@ function parseStyles(styleBlocks, schema, file, fail) {
         if (FORBIDDEN_COLOR_PROPS.has(prop) || COLOR_VALUE_REGEX.test(rawVal)) {
           locFail(child, '禁止在 CSS 中硬编码颜色（' + prop + ': ' + rawVal + '），请通过主题或组件 variant/role 控制外观', 'CSS_FORBIDDEN_COLOR')
         }
-        if (Object.hasOwn(cssSpec.panelTokens, prop)) {
-          const family = cssSpec.panelTokens[prop]
+        const part = /^--hiore-(?:(track|thumb|fill|knob|base|selection)-)?(?:(hover|pressed|disabled|focused)-)?(border-radius|background|border|box-shadow)$/.exec(prop)
+        if (part || Object.hasOwn(cssSpec.panelTokens, prop)) {
+          const family = cssSpec.panelTokens[part ? part[3] : prop]
           const match = /^var\(\s*--(radius|material|border|shadow)-([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*\)$/.exec(rawVal)
           if (!match || match[1] !== family || (family === 'radius' && !cssSpec.radiusTokens.includes(match[2]))) {
             locFail(child, prop + ' 仅支持 var(--' + family + '-*) 主题 Token', 'CSS_INVALID_VALUE')
           }
-          declStyle[family] = match[2]
+          const name = part ? [part[1] || '', part[2] || '', family].join('.') : family
+          declStyle[name] = match[2]
           continue
         }
         if (!allowedProps.has(prop)) {
@@ -347,7 +349,7 @@ function parseStyles(styleBlocks, schema, file, fail) {
   return cssMap
 }
 
-function resolveClassLayout(classAttrValue, cssMap, node, fail, surface = false) {
+function resolveClassLayout(classAttrValue, cssMap, node, fail, target) {
   const names = String(classAttrValue ?? '').trim().split(/\s+/).filter(Boolean)
   let merged = {}
   for (const name of names) {
@@ -356,14 +358,27 @@ function resolveClassLayout(classAttrValue, cssMap, node, fail, surface = false)
     }
     merged = mergeLayout(merged, cssMap.get(name))
   }
-  if (!surface && hasPanelStyle(merged)) {
-    fail(node, '面板外观属性仅支持 <surface>', 'CSS_PANEL_TARGET')
+  const parts = panelParts[target]
+  for (const key of Object.keys(merged)) {
+    if (key.includes('.')) {
+      const [part, state] = key.split('.')
+      if (!parts || !parts.includes(part || parts[0]) || (state && ['surface', 'modal'].includes(target))) {
+        fail(node, '当前组件不支持指定的面板部件或状态', 'CSS_PANEL_TARGET')
+      }
+    } else if (['radius', 'material', 'border', 'shadow'].includes(key)) {
+      if (!parts) fail(node, '当前组件不支持面板外观', 'CSS_PANEL_TARGET')
+    } else if (target === 'modal') {
+      fail(node, 'modal 的 class 仅支持面板外观属性', 'CSS_PANEL_TARGET')
+    }
   }
   return merged
 }
 
 function hasPanelStyle(layout) {
-  return !!(layout.radius || layout.material || layout.border || layout.shadow)
+  return !!layout && !!(layout.radius || layout.material || layout.border || layout.shadow ||
+    Object.keys(layout).some(key => key.includes('.')))
 }
+
+const { panelParts } = require('./hiore-schema.json').css
 
 module.exports = { parseStyles, resolveClassLayout, mergeLayout, hasPanelStyle }

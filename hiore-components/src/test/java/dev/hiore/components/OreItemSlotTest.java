@@ -52,6 +52,30 @@ class OreItemSlotTest {
     }
 
     @Test
+    void hiddenChromeKeepsItemSingleCountWarningAndPointer() {
+        RecordingRenderer renderer = new RecordingRenderer();
+        OreItemSlot slot = new OreItemSlot(TestFixtures.context(renderer), SlotStyle.STANDARD_18)
+                .setChromeVisible(false).setShowSingleCount(true).setCountArgb(0xFFFF2929);
+        slot.setItem(item(1));
+        var tree = new ComponentTree(slot);
+        tree.clearFocus();
+        tree.layout(new Rect2f(0, 0, 18, 18));
+        slot.setHovered(true);
+        CountingContext ctx = new CountingContext();
+        slot.renderBackground(ctx);
+        slot.renderForeground(ctx);
+        assertEquals(0, ctx.chrome);
+        assertEquals(1, ctx.argbCount);
+        assertEquals(0xFFFF2929, ctx.lastArgb);
+        assertEquals(14, renderer.rect.width());
+        var clicks = new java.util.concurrent.atomic.AtomicInteger();
+        slot.setOnClick(clicks::incrementAndGet);
+        org.junit.jupiter.api.Assertions.assertTrue(slot.pointerDown(8, 8));
+        org.junit.jupiter.api.Assertions.assertTrue(slot.pointerUp(8, 8));
+        assertEquals(1, clicks.get());
+    }
+
+    @Test
     void singleCountHiddenUnlessEnabled() {
         OreItemSlot hidden = slot(1, 18, 18);
         CountingContext c1 = new CountingContext();
@@ -104,6 +128,7 @@ class OreItemSlotTest {
     }
 
     private static final class CountingContext implements IRenderContext {
+        private int chrome;
         private int textCount;
         private int argbCount;
         private int lastArgb;
@@ -118,6 +143,7 @@ class OreItemSlotTest {
 
         @Override
         public void submitPixelRect(Rect2f rect, int argb) {
+            chrome++;
         }
 
         @Override

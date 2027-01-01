@@ -94,6 +94,8 @@ import dev.hiore.core.geom.Insets;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
+import dev.hiore.theme.Border;
+import dev.hiore.theme.StrokeStyle;
 import dev.hiore.theme.AssetKey;
 import dev.hiore.theme.BorderKey;
 import dev.hiore.theme.ColorRole;
@@ -140,7 +142,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
             "标签页（水平）", "标签页（垂直）", "页面布局模板", "图标点阵", "3D 模型预览",
             "P47 交互回调", "中文标题字体", "长表单整页滚动", "无绘制分组",
             "E1 定位与容器", "E2 等比自适应", "E3 自定义弹窗", "E4 物品槽增强",
-            "E5 图标按钮", "E6 跨模组切换器", "面板材质"
+            "E5 图标按钮", "E6 跨模组切换器", "面板材质", "连续笔画与圆弧", "控件材质与弹窗"
     };
     private static final MaterialKey HORIZON = new MaterialKey("showcase-horizon");
     private static final MaterialKey ICE = new MaterialKey("showcase-ice");
@@ -174,6 +176,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
     private OreItemSlot standardSlot;
     private OreItemSlot outputSlot;
     private OreItemSlot ghostSlot;
+    private OreItemSlot bareSlot;
     private OreEntityPreview preview;
     private OrePanelFrame panel;
     private boolean panelOpen;
@@ -259,6 +262,8 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         pages.add(buildE5IconButton(context));
         pages.add(buildE6ModSwitcher(context));
         pages.add(buildMaterials(context));
+        pages.add(buildStrokes(context));
+        pages.add(buildStyledControls(context));
         stage.addChild(pages.get(0));
         updatePageLabel();
         if (INITIAL_PAGE > 0) {
@@ -267,12 +272,20 @@ public final class HiOreComponentShowcaseScreen extends Screen {
 
         tree = new ComponentTree(root);
         contextMenu.setOverlayManager(tree.overlayManager());
+        float plotScale = Float.parseFloat(System.getProperty("hiore.plotScale", "1"));
         host = new OreFabricScreenHost(this, SHOWCASE_THEME, textSource,
                 (ctx, layer, tickDelta) -> {
                     if (layer == OreFabricScreenHost.RenderLayer.FOREGROUND) {
 
-                        tree.renderBackground(ctx);
-                        tree.renderForeground(ctx);
+                        boolean scalePlot = pageIndex == 25 && plotScale != 1f;
+                        if (scalePlot) ctx.pushTransform(viewport.x() * (1f - plotScale),
+                                viewport.y() * (1f - plotScale), plotScale);
+                        try {
+                            tree.renderBackground(ctx);
+                            tree.renderForeground(ctx);
+                        } finally {
+                            if (scalePlot) ctx.popTransform();
+                        }
                         if (Boolean.getBoolean("hiore.dump") && !loggedFailures
                                 && !tree.failures().isEmpty()) {
                             loggedFailures = true;
@@ -447,6 +460,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
             standardSlot.setItem(realItem(Items.APPLE, 5));
             outputSlot.setItem(realItem(Items.DIAMOND, 64));
             ghostSlot.setItem(realItem(Items.STICK, 1));
+            bareSlot.setItem(realItem(Items.DIAMOND, 1));
             return true;
         } catch (RuntimeException exception) {
             if (!pendingLogged) {
@@ -1334,6 +1348,78 @@ public final class HiOreComponentShowcaseScreen extends Screen {
                 overflow, (int) width, maxLines, TextAlign.START);
         label.style().width(width);
         row.addChild(label);
+    }
+
+    private Box buildStyledControls(ComponentContext context) {
+        Box page = newPage(context);
+        PanelStyle glass = new PanelStyle(Radius.PILL, MaterialKey.GLASS, BorderKey.GLASS, null);
+        PanelStyle light = new PanelStyle(Radius.PILL, HORIZON, BorderKey.GLASS, null);
+        PanelStyle ice = new PanelStyle(Radius.PILL, ICE, null, null);
+        Box row = card(context, page, "交互状态", "移动鼠标查看悬浮材质，点击打开可逆弹窗", 32f);
+        OreButton button = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
+                new LiteralText("打开弹窗"), () -> {
+                    OreTextField field = new OreTextField(context, InputValidation.TEXT, 32,
+                            new Fabric26TextFieldHost(32));
+                    field.style().width(280f);
+                    field.setText("焦点与输入");
+                    OreModal popup = new OreModal(context, new LiteralText("玻璃面板"), field, 320f, 180f)
+                            .setTransition(dev.hiore.theme.LayerTransition.FLOATING).setBlurProgress(1f)
+                            .setPanelStyle(new PanelStyle(Radius.LG, MaterialKey.GLASS, BorderKey.GLASS, ShadowKey.FLOATING));
+                    tree.overlayManager().push(popup, OverlayManager.Layer.MODAL);
+                    popup.setOpen(true);
+                }).setPanelStates(new dev.hiore.theme.PanelStates(glass, light, ice, null, null));
+        button.style().width(120f);
+        row.addChild(button);
+        row.addChild(new OreToggle(context).setTrackStyle(glass).setThumbStyle(ice));
+        OreToggle on = new OreToggle(context).setTrackStyle(light).setThumbStyle(glass);
+        on.setOn(true);
+        row.addChild(on);
+        Box progress = card(context, page, "滑条与分段器", "独立轨道、进度、旋钮和选中胶囊", 32f);
+        OreSlider slider = new OreSlider(context, SliderMode.CONTINUOUS)
+                .setTrackStyle(glass).setFillStyle(light).setKnobStyle(ice);
+        slider.setValue(0.5f);
+        progress.addChild(slider);
+        progress.addChild(new OreSegmentedControl(context, Orientation.HORIZONTAL,
+                List.of(new LiteralText("一"), new LiteralText("二"), new LiteralText("三")))
+                .setBaseStyle(glass).setSelectionStyle(light));
+        Box items = card(context, page, "物品槽", "关闭槽底后保留物品、单数和缺料颜色", 32f);
+        bareSlot = new OreItemSlot(context, SlotStyle.STANDARD_18)
+                .setChromeVisible(false).setShowSingleCount(true).setCountColor(ColorRole.GLASS_TINT);
+        bareSlot.setItem(new PreviewItem(1, false, 0, 0));
+        items.addChild(bareSlot);
+        return page;
+    }
+
+    private Box buildStrokes(ComponentContext context) {
+        Box page = newPage(context);
+        OreSurface plot = new OreSurface(context, SurfaceVariant.WELL);
+        plot.style().width(CONTENT_W).height(160f);
+        float[] x = new float[64], slope = new float[64], spikes = new float[64], flat = new float[64];
+        for (int i = 0; i < x.length; i++) {
+            float u = i / (x.length - 1f);
+            x[i] = 12f + u * 260f;
+            slope[i] = 32f + (float) Math.cos(u * Math.TAU) * Space.MD.value();
+            spikes[i] = 82f + (i % 16 == 0 ? -Space.LG.value() : Space.SM.value());
+            flat[i] = 132f;
+        }
+        x[30] = x[29];
+        slope[30] = slope[29];
+        StrokeStyle solid = StrokeStyle.solid(Border.THICK);
+        StrokeStyle miter = new StrokeStyle(Border.THICK, StrokeStyle.Join.MITER, StrokeStyle.Cap.FLAT,
+                4f, Space.NONE, Space.NONE, 0f);
+        StrokeStyle dashed = new StrokeStyle(Border.THICK, StrokeStyle.Join.ROUND, StrokeStyle.Cap.FLAT,
+                4f, Space.SM, Space.XS, 0f);
+        plot.setCustomRender(view -> {
+            // The plot uses the same captured data for all GUI scales.
+            view.polyline(x, slope, x.length, ColorRole.GAUGE_TICK, solid);
+            view.polyline(x, spikes, x.length, ColorRole.GLASS_TINT, miter);
+            view.polyline(x, flat, x.length, ColorRole.GLASS_LIGHT, dashed);
+            view.arc(346f, 74f, 32f, 135f, 270f, ColorRole.GLASS_TINT, Border.LIP_PANEL, StrokeStyle.Cap.ROUND);
+            view.arc(346f, 74f, 24f, 45f, -270f, ColorRole.GAUGE_TICK, Border.THICK, StrokeStyle.Cap.FLAT);
+        });
+        page.addChild(plot);
+        page.addChild(fullWidthLabel(context, "64 点缓坡  /  限幅斜接  /  连续虚线  /  正反向圆弧", TypeRole.BODY));
+        return page;
     }
 
     private Box buildMaterials(ComponentContext context) {

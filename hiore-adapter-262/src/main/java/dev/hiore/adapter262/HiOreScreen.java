@@ -60,15 +60,22 @@ public class HiOreScreen extends Screen {
         if (minecraft != null && minecraft.level == null) {
             extractPanorama(extractor, partialTick);
         }
-        if (blurBackground()) {
-            extractor.blurBeforeThisStratum();
+        if (blurBackground() && host != null) {
+            host.extractBlur(extractor);
         }
         extractMenuBackground(extractor);
     }
 
     @Override
     public void onClose() {
-        Minecraft.getInstance().gui.setScreen(parent);
+        if (host == null || !host.isMounted()) {
+            Minecraft.getInstance().gui.setScreen(parent);
+            return;
+        }
+        if (host.scene().tree().overlayManager().closeTop()) return;
+        host.setVisible(false, () -> {
+            if (minecraft.gui.screen() == this) minecraft.gui.setScreen(parent);
+        });
     }
 
     @Override

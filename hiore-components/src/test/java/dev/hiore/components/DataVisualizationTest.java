@@ -141,6 +141,27 @@ class DataVisualizationTest {
         assertFalse(call.topArgb == lineColor);
     }
 
+    @Test
+    void monotoneSamplesStayBoundedAndHoverUsesSourceIndices() {
+        float[] values = {0, 2, 2, -1, 5};
+        var chart = new OreLineChart(TestFixtures.context()).setMonotone(true).setSeries(List.of(
+                new OreLineChart.Series("a", "A", values, 0x80FFFFFF, 2f, false, true)));
+        chart.layoutNode().frame().set(0, 0, 232, 120);
+        chart.syncFrames();
+        var render = new TestRenderContext();
+        chart.renderForeground(render);
+        var path = render.polylines.getFirst();
+        assertEquals(17, path.count());
+        assertEquals(17, render.areaGradients.getFirst().count());
+        for (int i = 0; i < 16; i++) {
+            float start = path.ys()[i / 4 * 4], end = path.ys()[i / 4 * 4 + 4];
+            assertTrue(path.ys()[i] >= Math.min(start, end) && path.ys()[i] <= Math.max(start, end));
+        }
+        chart.pointerMove(124, 60);
+        assertEquals(2, chart.hoverIndex());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new float[]{0, 2, 2, -1, 5}, values);
+    }
+
     private record PolylineCall(float[] xs, float[] ys, int count, int argb, float thickness,
                                 float dashLen, float gapLen) { }
 

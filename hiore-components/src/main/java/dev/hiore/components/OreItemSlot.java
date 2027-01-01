@@ -33,6 +33,26 @@ public final class OreItemSlot extends OreInteractive {
     private boolean hasCountArgb;
     private int countArgb;
 
+    private boolean chromeVisible = true;
+    private Runnable onClick;
+
+    public OreItemSlot setOnClick(Runnable callback) {
+        onClick = callback;
+        return this;
+    }
+
+    @Override
+    protected void activate() {
+        if (onClick != null) onClick.run();
+    }
+
+    public OreItemSlot setChromeVisible(boolean visible) {
+        chromeVisible = visible;
+        return this;
+    }
+
+    public boolean isChromeVisible() { return chromeVisible; }
+
     public OreItemSlot(ComponentContext context, SlotStyle slotStyle) {
         super(context);
         this.slotStyle = slotStyle;
@@ -123,12 +143,14 @@ public final class OreItemSlot extends OreInteractive {
         float y = bounds().y();
         float w = bounds().width();
         float h = bounds().height();
-        fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, w, h);
-        fill(ctx, ColorRole.WELL_SHADOW, x, y, w, Space.XXS.value());
-        fill(ctx, ColorRole.WELL_RIM, x, y + h - BORDER, w, BORDER);
-        outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, BORDER);
-        if (state() == ControlState.HOVER) {
-            fill(ctx, ColorRole.SLOT_HOVER, x + BORDER, y + BORDER, w - BORDER * Border.THICK.value(), h - BORDER * Border.THICK.value());
+        if (chromeVisible) {
+            fill(ctx, ColorRole.SURFACE_SUNKEN, x, y, w, h);
+            fill(ctx, ColorRole.WELL_SHADOW, x, y, w, Space.XXS.value());
+            fill(ctx, ColorRole.WELL_RIM, x, y + h - BORDER, w, BORDER);
+            outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, BORDER);
+            if (state() == ControlState.HOVER) {
+                fill(ctx, ColorRole.SLOT_HOVER, x + BORDER, y + BORDER, w - BORDER * Border.THICK.value(), h - BORDER * Border.THICK.value());
+            }
         }
         drawItem(ctx);
         drawDamage(ctx);

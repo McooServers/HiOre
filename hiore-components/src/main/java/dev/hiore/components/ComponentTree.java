@@ -19,6 +19,55 @@ public final class ComponentTree {
 
     private final List<WidgetFailure> rootFailures = new ArrayList<>();
     private OreWidget focused;
+    private boolean suspended;
+    private OreWidget savedFocus;
+    private final Rect2f inputFrame = new Rect2f();
+
+    void suspendFocus(boolean suspend) {
+        if (suspend == suspended) return;
+        suspended = suspend;
+        if (suspend) {
+            savedFocus = focused;
+            setFocused(null);
+        } else {
+            OreWidget restore = savedFocus;
+            savedFocus = null;
+            if (restore != null && attached(restore)) setFocused(restore);
+        }
+    }
+
+    /** Resolve the active IME anchor through scroll, nested modal projections, host projection and fit. */
+    public void syncInputFrame(dev.hiore.core.geom.SceneProjection projection, float x, float y, float scale) {
+        OreTextField field = inputFrame(inputFrame);
+        if (field == null) return;
+        try {
+            projectFrame(inputFrame, projection);
+            field.syncNativeFrame(x + inputFrame.x() * scale, y + inputFrame.y() * scale,
+                    inputFrame.width() * scale, inputFrame.height() * scale);
+        } catch (Throwable failure) {
+            field.quarantine("nativeFrame", failure);
+        }
+    }
+
+    private OreTextField inputFrame(Rect2f frame) {
+        OreModal modal = overlayManager.topModal();
+        if (modal != null && modal.contentTree() != null) {
+            OreTextField field = modal.contentTree().inputFrame(frame);
+            if (field != null) projectFrame(frame, modal.projection());
+            return field;
+        }
+        if (focused instanceof OreTextField field) {
+            frame.set(field.bounds()).offset(0, -toLocalY(field, 0));
+            return field;
+        }
+        return null;
+    }
+
+    private static void projectFrame(Rect2f frame, dev.hiore.core.geom.SceneProjection projection) {
+        float x = projection.x(frame.x(), frame.y());
+        float y = projection.y(frame.x(), frame.y());
+        frame.set(x, y, projection.x(frame.right(), frame.y()) - x, projection.y(frame.x(), frame.bottom()) - y);
+    }
     private boolean autoFocus = true;
     private OreWidget captured;
     private final java.util.IdentityHashMap<OreWidget, OreVirtualList<?>> virtualRows =
@@ -42,6 +91,7 @@ public final class ComponentTree {
             throw new NullPointerException("root");
         }
         this.root = root;
+        overlayManager.owner(this);
         root.setOverlayManager(overlayManager);
         engine.setRoot(root.layoutNode());
     }
@@ -84,7 +134,7 @@ public final class ComponentTree {
                 collectFocusables(root);
                 if (!focusables.contains(focused)) {
                     setFocused(null);
-                    if (autoFocus && !focusables.isEmpty()) {
+                    if (autoFocus && !suspended && !focusables.isEmpty()) {
                         setFocused(focusables.get(0));
                     }
                 }
@@ -335,6 +385,7 @@ public final class ComponentTree {
         if (event.code() == KeyCodes.TAB) {
             return focusNext((event.modifiers() & SHIFT_MODIFIER) != 0);
         }
+        if (focused instanceof OreSegmentedControl && isDirection(event.code()) && dispatchFocusedKey(event)) return true;
         if (focused instanceof OreTextField && (event.code() == KeyCodes.LEFT || event.code() == KeyCodes.RIGHT)) {
             return dispatchFocusedKey(event);
         }

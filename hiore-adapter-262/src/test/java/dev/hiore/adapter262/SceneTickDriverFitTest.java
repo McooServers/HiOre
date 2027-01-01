@@ -8,6 +8,50 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** E2: fit transform math and input round-trip for {@link SceneTickDriver}. */
 class SceneTickDriverFitTest {
+    @Test
+    void inverseMatchesAllCornersAfterFitResizeAndRotation() {
+        var theme = dev.hiore.theme.OreTokens.DARK;
+        for (FitPolicy policy : FitPolicy.values()) {
+            SceneTickDriver driver = driver(policy, 0.1f, 2f, 12f, new Capture());
+            for (float window : new float[]{401, 1200, 2560}) {
+                driver.layout(window, 791, 800, 450);
+                driver.transform(new dev.hiore.core.geom.SceneTransform(-15, 8, 0.83f, -23, 17, 880), theme);
+                for (float x : new float[]{0, 15, 400, 800}) {
+                    for (float y : new float[]{0, 12, 225, 450}) {
+                        float sx = driver.screenX(x, y), sy = driver.screenY(x, y);
+                        assertEquals(x, driver.sceneX(sx, sy), EPS);
+                        assertEquals(y, driver.sceneY(sx, sy), EPS);
+                    }
+                }
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                        () -> driver.transform(new dev.hiore.core.geom.SceneTransform(0, 0, 1, 75, 0, 10), theme));
+                driver.refresh(theme.derive().reducedMotion(true).build(), false);
+                org.junit.jupiter.api.Assertions.assertTrue(driver.projection.identity());
+            }
+        }
+    }
+
+    @Test
+    void localFontsDoNotChangeGlobalSelection() {
+        OreFonts.Snapshot initial = OreFonts.snapshot();
+        int version = OreFonts.generation();
+        var previous = OreFonts.pushScope(OreFonts.Family.HARMONY);
+        try {
+            org.junit.jupiter.api.Assertions.assertTrue(OreFonts.isHdFontActive());
+            var nested = OreFonts.pushScope(OreFonts.Family.DEFAULT);
+            try {
+                org.junit.jupiter.api.Assertions.assertFalse(OreFonts.isHdFontActive());
+            } finally {
+                OreFonts.popScope(nested);
+            }
+            assertEquals(OreFonts.Family.HARMONY, OreFonts.bodyFamily());
+        } finally {
+            OreFonts.popScope(previous);
+        }
+        assertEquals(initial, OreFonts.snapshot());
+        assertEquals(version, OreFonts.generation());
+    }
+
     private static final float EPS = 0.01f;
 
     private static final class Capture {

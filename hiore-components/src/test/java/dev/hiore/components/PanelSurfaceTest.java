@@ -110,7 +110,74 @@ class PanelSurfaceTest {
         assertEquals(2f, recording.border);
     }
 
+    @Test
+    void partsFollowActualGeometryAndRetainStateInput() {
+        var ctx = TestFixtures.context();
+        var calls = new Recording();
+        var outline = new PanelStyle(Radius.PILL, MaterialKey.NONE, BorderKey.GLASS, null);
+        var states = new dev.hiore.theme.PanelStates(GLASS, outline, null, null, outline);
+        OreButton button = new OreButton(ctx, dev.hiore.theme.ButtonVariant.PRIMARY, ControlSize.MD,
+                TestFixtures.text("Click"), null).setPanelStates(states);
+        OreToggle toggle = new OreToggle(ctx).setTrackStyle(GLASS).setThumbStyle(outline);
+        OreSlider slider = new OreSlider(ctx, SliderMode.CONTINUOUS)
+                .setTrackStyle(GLASS).setFillStyle(GLASS).setKnobStyle(outline);
+        OreSegmentedControl segmented = new OreSegmentedControl(ctx, Orientation.HORIZONTAL,
+                java.util.List.of(TestFixtures.text("A"), TestFixtures.text("B")))
+                .setBaseStyle(GLASS).setSelectionStyle(outline);
+        for (OreWidget w : new OreWidget[]{button, toggle, slider, segmented}) {
+            w.layoutNode().frame().set(5, 10, 150, 20);
+            w.syncFrames();
+        }
+        button.renderBackground(calls);
+        assertEquals(MaterialKey.GLASS, calls.material);
+        button.setHovered(true);
+        button.update(0.02f);
+        button.renderBackground(calls);
+        assertEquals(MaterialKey.NONE, calls.material);
+        assertTrue(button.transition() < 1);
+        toggle.keyPressed(KeyCodes.SPACE, 0);
+        toggle.update(1);
+        toggle.renderBackground(calls);
+        assertEquals(1, toggle.thumbProgress());
+        assertEquals(toggle.thumbBounds(new Rect2f()).x(), calls.left);
+        slider.pointerDown(8, 15);
+        slider.pointerMove(110, 15);
+        slider.pointerUp(110, 15);
+        slider.renderBackground(calls);
+        assertEquals(slider.knobBounds(new Rect2f()).x(), calls.left);
+        assertTrue(slider.value() > 0.5f);
+        segmented.keyPressed(KeyCodes.RIGHT, 0);
+        segmented.renderBackground(calls);
+        assertEquals(1, segmented.selected());
+        assertEquals(9, calls.panels);
+    }
+
+    @Test
+    void toastCanPaintAboveModalWithoutInterceptingEscape() {
+        var ctx = TestFixtures.context();
+        var toast = new OreToast(ctx, TestFixtures.text("Notice"), ToastSeverity.INFO)
+                .setPanelStyle(GLASS).setAboveModal(true);
+        toast.layoutNode().frame().set(0, 0, 120, 24);
+        toast.syncFrames();
+        toast.show();
+        var modal = new OreModal(ctx, TestFixtures.text("M"), TestFixtures.text("B"), ModalSize.CONFIRM_SM)
+                .setPanelStyle(new PanelStyle(Radius.LG, MaterialKey.NONE, BorderKey.GLASS, null));
+        var manager = new OverlayManager();
+        manager.layout(new Rect2f(0, 0, 400, 300));
+        manager.push(toast, OverlayManager.Layer.TOAST);
+        manager.push(modal, OverlayManager.Layer.MODAL);
+        modal.setOpen(true);
+        manager.update(1);
+        var calls = new Recording();
+        manager.render(calls);
+        assertEquals(2, calls.panels);
+        assertEquals(MaterialKey.GLASS, calls.material);
+        assertTrue(manager.closeTop());
+        assertEquals(toast, manager.top());
+    }
+
     private static final class Recording extends TestRenderContext {
+        private float left;
         private int panels;
         private int sdf;
         private float radius;
@@ -122,6 +189,7 @@ class PanelSurfaceTest {
         @Override
         public void submitPanel(Rect2f rect, float radius, MaterialKey material, BorderKey border, ShadowKey shadow) {
             panels++;
+            left = rect.x();
             this.radius = radius;
             this.material = material;
             this.stroke = border;

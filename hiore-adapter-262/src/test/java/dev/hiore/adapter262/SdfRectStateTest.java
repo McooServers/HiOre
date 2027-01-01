@@ -25,8 +25,7 @@ class SdfRectStateTest {
     @Test
     void preservesSubpixelFloatSizeAndRadiusWithoutRoundingTruncation() {
         // Short 1px-thick line capsule centered at origin: length 2.375 + thickness 1.0 = 3.375
-        float capsuleLen = Fabric26RenderContext.lineCapsuleLength(2.375f, 1.0f);
-        assertEquals(3.375f, capsuleLen, 0.0001f);
+        float capsuleLen = 3.375f;
 
         SdfRectState state = new SdfRectState(null, new Matrix3x2f().translate(50f, 50f),
                 -capsuleLen * 0.5f, -0.5f, capsuleLen * 0.5f, 0.5f,

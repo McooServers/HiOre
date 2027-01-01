@@ -181,6 +181,10 @@ public final class OreTextField extends OreInteractive {
         }
     }
 
+    void syncNativeFrame(float x, float y, float width, float height) {
+        if (inputHost != null) inputHost.setBounds(x, y, width, height);
+    }
+
     @Override
     public void syncFrames() {
         super.syncFrames();

@@ -11,6 +11,11 @@
     "width": { "kind": "static", "enum": ["auto", "sm", "md", "lg", "slider", "dropdown", "sidebar", "modal-sm", "modal-md"] }
   },
   "css": {
+    "panelParts": {
+      "surface": ["panel"], "modal": ["panel"], "button": ["panel"],
+      "toggle": ["track", "thumb"], "slider": ["track", "fill", "knob"],
+      "segmented": ["base", "selection"]
+    },
     "panelTokens": {
       "border-radius": "radius",
       "background": "material",
@@ -64,12 +69,12 @@
     "form": {
       "roles": ["title", "heading", "label"],
       "containers": ["div", "surface", "modal", "virtual-list", "slot"],
-      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "segmented", "button", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
     },
     "hub": {
       "roles": ["title", "heading", "label"],
       "containers": ["div", "grid", "surface", "modal", "virtual-list", "slot"],
-      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "button", "tool-card", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
+      "controls": ["label", "input", "toggle", "slider", "choice", "dropdown", "tabs", "segmented", "button", "tool-card", "item-slot", "item-grid", "fluid-slot", "entity-preview", "model-preview", "line-chart", "metric-card", "radar-chart", "balance-bar", "radial-gauge"]
     }
   },
   "containers": {
@@ -100,6 +105,9 @@
         "title": { "kind": "static", "type": "string" },
         ":title": { "kind": "bind", "type": "string" },
         "size": { "kind": "static", "enum": ["sm", "md", "lg"], "default": "md" },
+        "class": { "kind": "static", "type": "string" },
+        "transition": { "kind": "static", "enum": ["floating", "none"] },
+        ":blur-progress": { "kind": "bind", "type": "number" },
         ":open": { "kind": "bind", "type": "boolean", "required": true },
         "@close": { "kind": "event", "payload": "void", "required": true }
       },
@@ -227,6 +235,18 @@
         "v-if": { "kind": "directive", "type": "boolean" }
       }
     },
+    "segmented": {
+      "roots": ["form", "hub"],
+      "allowChildren": false,
+      "allowLayoutAttrs": true,
+      "attrs": {
+        "id": { "kind": "static", "type": "string", "unique": true },
+        ":items": { "kind": "bind", "type": "string[]", "required": true },
+        ":selected": { "kind": "bind", "type": "number", "required": true },
+        "@select": { "kind": "event", "payload": "number", "required": true },
+        "v-if": { "kind": "directive", "type": "boolean" }
+      }
+    },
     "tool-card": {
       "roots": ["hub"],
       "allowChildren": false,
@@ -250,6 +270,8 @@
         "id": { "kind": "static", "type": "string", "unique": true },
         "slot-style": { "kind": "static", "enum": ["standard", "large", "output", "ghost"], "default": "standard" },
         ":item": { "kind": "bind", "type": "ItemHandle", "optional": true },
+        "@click": { "kind": "event", "payload": "void" },
+        ":chrome-visible": { "kind": "bind", "type": "boolean", "optional": true },
         ":show-single": { "kind": "bind", "type": "boolean", "optional": true },
         "v-if": { "kind": "directive", "type": "boolean" }
       }

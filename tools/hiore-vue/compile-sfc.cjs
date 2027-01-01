@@ -75,7 +75,7 @@ function emitDts() {
     ' * - Handlers: function name(p: Type) { local const/let; if/else; ref.value = expr; props.host.method(...); return; }.',
     ' * - Unsupported in AOT: try/catch, Array.isArray, .find(), .map(), object spread, eval().',
     ' * - Styles use single class selectors, flexbox, gap, padding, margin and size tokens.',
-    ' * - Only surface accepts border-radius, background, border and box-shadow via --radius-*, --material-*, --border-* and --shadow-*.',
+    ' * - Surface, modal, button, toggle, slider and segmented accept panel tokens via --radius-*, --material-*, --border-* and --shadow-*.',
     ' * - A standalone surface can omit script setup and uses a transparent scene root.',
     ' * - Game widgets: item-slot, item-grid, fluid-slot, entity-preview, model-preview accept opaque handles (ItemHandle, FluidHandle, EntityHandle, ModelHandle) via defineProps.',
     ' * - Template: pass entry.id (not whole record) if host/handler expects string; <label> inside <grid> requires v-if.',
@@ -255,7 +255,7 @@ function compile(text, controls, file = filename) {
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
           if (!cAllowed.includes(key)) fail(p, node.tag + ' 可用属性 ' + cAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
-          if (validateLayoutAttr(p, key, node.tag === 'surface')) { seenC.add(key); continue }
+          if (validateLayoutAttr(p, key, node.tag)) { seenC.add(key); continue }
           if (key === 'id') {
             const val = p.value?.content
             if (!val?.trim() || ids.has(val)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
@@ -305,7 +305,7 @@ function compile(text, controls, file = filename) {
         const key = p.type === 6 ? p.name : p.rawName
         if (inVirtualList && key === 'v-for') { seen.add(key); continue }
         if (!allowed.includes(key)) fail(p, '可用属性 ' + allowed.join(', '), 'UNKNOWN_ATTRIBUTE')
-        if (validateLayoutAttr(p, key)) { seen.add(key); continue }
+        if (validateLayoutAttr(p, key, node.tag)) { seen.add(key); continue }
         if (key === 'v-model') {
           if (!p.exp?.content.trim()) fail(p, 'v-model 需要 ref 名称', 'INVALID_MODEL')
           models.push({ prop: p, tag: node.tag, name: p.exp.content.trim() })

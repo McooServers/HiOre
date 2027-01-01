@@ -48,6 +48,47 @@ class OreCustomRenderTest {
     }
 
     @Test
+    void localPlotBalancesItsTransformOnFailure() {
+        float[] xs = {0, 8, 16}, ys = {0, 10, 5};
+        var style = dev.hiore.theme.StrokeStyle.solid(Border.THICK);
+        var surface = new OreSurface(TestFixtures.context(), SurfaceVariant.PANEL).setCustomRender(view -> {
+            view.polyline(xs, ys, 3, ColorRole.TEXT_PRIMARY, style);
+            view.arc(16, 16, 8, 90, -270, ColorRole.TEXT_PRIMARY, Border.THICK, style.cap());
+            view.areaGradient(xs, ys, 3, 14, ColorRole.GLASS_TINT, ColorRole.GLASS_LIGHT);
+        });
+        surface.layoutNode().frame().set(20, 10, 80, 50);
+        surface.syncFrames();
+        var trace = new TestRenderContext() {
+            int depth;
+            int calls;
+            @Override public void pushTransform(float x, float y, float s) {
+                assertEquals(20, x);
+                assertEquals(10, y);
+                depth++;
+            }
+            @Override public void popTransform() { depth--; }
+            @Override public void submitPolyline(float[] x, float[] y, int n, int color, float width, float dash, float gap) {
+                assertEquals(2, width);
+                calls++;
+            }
+            @Override public void submitArc(float x, float y, float r, float start, float sweep, int argb, float width, boolean round) {
+                assertEquals(-270, sweep);
+                assertEquals(2, width);
+                calls++;
+            }
+            @Override public void submitAreaGradient(float[] x, float[] y, int n, float baseline, int top, int bottom) {
+                calls++;
+                throw new IllegalStateException("test");
+            }
+        };
+        var tree = new ComponentTree(surface);
+        tree.renderBackground(trace);
+        tree.renderForeground(trace);
+        assertEquals(3, trace.calls);
+        assertEquals(0, trace.depth);
+    }
+
+    @Test
     void escapeHatchDrawsThroughRestrictedView() {
         ComponentContext context = TestFixtures.context();
         OreSurface surface = new OreSurface(context, SurfaceVariant.PANEL);

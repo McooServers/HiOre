@@ -1,6 +1,8 @@
 package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.theme.PanelStates;
+import dev.hiore.theme.PanelStyle;
 import dev.hiore.core.anim.Spring;
 import dev.hiore.theme.Motion;
 import dev.hiore.theme.Space;
@@ -18,6 +20,40 @@ public final class OreSlider extends OreInteractive {
     private float value;
     private boolean dragging;
     private Consumer<Float> onChanged;
+
+    private PanelStates trackStates;
+    private PanelStates fillStates;
+    private PanelStates knobStates;
+
+    public OreSlider setTrackStyle(PanelStyle style) {
+        return setTrackStates(PanelStates.of(style));
+    }
+
+    public OreSlider setTrackStates(PanelStates styles) {
+        if (styles != null) styles.validate(context.theme());
+        trackStates = styles;
+        return this;
+    }
+
+    public OreSlider setFillStyle(PanelStyle style) {
+        return setFillStates(PanelStates.of(style));
+    }
+
+    public OreSlider setFillStates(PanelStates styles) {
+        if (styles != null) styles.validate(context.theme());
+        fillStates = styles;
+        return this;
+    }
+
+    public OreSlider setKnobStyle(PanelStyle style) {
+        return setKnobStates(PanelStates.of(style));
+    }
+
+    public OreSlider setKnobStates(PanelStates styles) {
+        if (styles != null) styles.validate(context.theme());
+        knobStates = styles;
+        return this;
+    }
 
     public OreSlider(ComponentContext context, SliderMode mode) {
         super(context);
@@ -130,44 +166,59 @@ public final class OreSlider extends OreInteractive {
         changeValue(ratio);
     }
 
+    public float knobProgress() {
+        return animated() ? Math.clamp(thumbSpring.value(), 0f, 1f) : value;
+    }
+
+    public dev.hiore.core.geom.Rect2f knobBounds(dev.hiore.core.geom.Rect2f out) {
+        float w = SizeToken.SLIDER_KNOB_W.value(), h = SizeToken.SLIDER_KNOB_H.value();
+        return out.set(bounds().x() + (bounds().width() - w) * knobProgress(),
+                bounds().y() + (bounds().height() - h) * 0.5f, w, h);
+    }
+
+    private final dev.hiore.core.geom.Rect2f knobRect = new dev.hiore.core.geom.Rect2f();
+
     @Override
     public void renderBackground(IRenderContext ctx) {
-        float x = bounds().x();
-        float y = bounds().y();
-        float w = bounds().width();
+        float x = bounds().x(), w = bounds().width();
         float track = SizeToken.SLIDER_TRACK.value();
-        float knobW = SizeToken.SLIDER_KNOB_W.value();
-        float knobH = SizeToken.SLIDER_KNOB_H.value();
-        float trackY = y + (bounds().height() - track) * 0.5f;
+        float trackY = bounds().y() + (bounds().height() - track) * 0.5f;
+        knobBounds(knobRect);
+        float thumbX = knobRect.x(), thumbY = knobRect.y(), knobW = knobRect.width(), knobH = knobRect.height();
         FormAppearance form = context.theme().formAppearance();
-        if (form != FormAppearance.ORE) {
-            float visual = animated() ? Math.clamp(thumbSpring.value(), 0f, 1f) : value;
-            Radius radius = form == FormAppearance.ROUNDED ? Radius.PILL : Radius.NONE;
-            float thumbX = x + (w - knobW) * visual;
-            float thumbY = y + (bounds().height() - knobH) * 0.5f;
-            fillForm(ctx, ColorRole.SLIDER_TRACK, x, trackY, w, track, radius);
-            fillForm(ctx, isEnabled() ? ColorRole.ACCENT_DEFAULT : ColorRole.ACCENT_DISABLED,
-                    x, trackY, thumbX - x + knobW * 0.5f, track, radius);
-            fillForm(ctx, isEnabled() ? ColorRole.SLIDER_KNOB : ColorRole.TEXT_DISABLED,
-                    thumbX, thumbY, knobW, knobH, radius);
-            drawFocus(ctx);
-            return;
+        Radius radius = form == FormAppearance.ROUNDED ? Radius.PILL : Radius.NONE;
+        float edge = Border.HAIRLINE.value(), thick = Border.THICK.value();
+        if (trackStates == null || !panelPart(ctx, trackStates.resolve(state()), x, trackY, w, track)) {
+            if (form == FormAppearance.ORE) {
+                fill(ctx, ColorRole.BORDER_OUTER, x, trackY, w, track);
+                fill(ctx, ColorRole.SLIDER_TRACK_HIGHLIGHT, x + edge, trackY + edge, w - thick, thick);
+                fill(ctx, ColorRole.SLIDER_TRACK, x + edge, trackY + thick + edge, w - thick, thick);
+            } else {
+                fillForm(ctx, ColorRole.SLIDER_TRACK, x, trackY, w, track, radius);
+            }
         }
-        float fillWidth = Math.max(0f, (w - Border.THICK.value()) * value);
-
-        fill(ctx, ColorRole.BORDER_OUTER, x, trackY, w, track);
-        fill(ctx, ColorRole.SLIDER_TRACK_HIGHLIGHT, x + Border.HAIRLINE.value(), trackY + Border.HAIRLINE.value(), w - Border.THICK.value(), Border.THICK.value());
-        fill(ctx, ColorRole.SLIDER_TRACK, x + Border.HAIRLINE.value(), trackY + (Border.THICK.value() + Border.HAIRLINE.value()), w - Border.THICK.value(), Border.THICK.value());
-        fill(ctx, ColorRole.ACCENT_HIGHLIGHT, x + Border.HAIRLINE.value(), trackY + Border.HAIRLINE.value(), fillWidth, Border.THICK.value());
-        fill(ctx, ColorRole.ACCENT_DEFAULT, x + Border.HAIRLINE.value(), trackY + (Border.THICK.value() + Border.HAIRLINE.value()), fillWidth, Border.THICK.value());
-
-
-        float thumbX = x + (w - knobW) * value;
-        float thumbY = y + (bounds().height() - knobH) * 0.5f;
-        fill(ctx, ColorRole.BORDER_OUTER, thumbX, thumbY, knobW, knobH);
-        fill(ctx, ColorRole.SLIDER_THUMB_HIGHLIGHT, thumbX + Border.HAIRLINE.value(), thumbY + Border.HAIRLINE.value(), knobW - Border.THICK.value(), knobH - Border.THICK.value());
-        fill(ctx, ColorRole.SLIDER_KNOB, thumbX + Border.THICK.value(), thumbY + Border.THICK.value(), knobW - Space.XS.value(), knobH - (Border.THICK.value() + Border.HAIRLINE.value()));
-        fill(ctx, ColorRole.SLIDER_THUMB_SHADOW, thumbX + Border.HAIRLINE.value(), thumbY + knobH - (Border.THICK.value() + Border.HAIRLINE.value()), knobW - Border.THICK.value(), Border.THICK.value());
+        float toCenter = thumbX - x + knobW * 0.5f;
+        if (fillStates == null || !panelPart(ctx, fillStates.resolve(state()), x, trackY, toCenter, track)) {
+            if (form == FormAppearance.ORE) {
+                float filled = Math.max(0f, (w - thick) * value);
+                fill(ctx, ColorRole.ACCENT_HIGHLIGHT, x + edge, trackY + edge, filled, thick);
+                fill(ctx, ColorRole.ACCENT_DEFAULT, x + edge, trackY + thick + edge, filled, thick);
+            } else {
+                fillForm(ctx, isEnabled() ? ColorRole.ACCENT_DEFAULT : ColorRole.ACCENT_DISABLED,
+                        x, trackY, toCenter, track, radius);
+            }
+        }
+        if (knobStates == null || !panelPart(ctx, knobStates.resolve(state()), thumbX, thumbY, knobW, knobH)) {
+            if (form == FormAppearance.ORE) {
+                fill(ctx, ColorRole.BORDER_OUTER, thumbX, thumbY, knobW, knobH);
+                fill(ctx, ColorRole.SLIDER_THUMB_HIGHLIGHT, thumbX + edge, thumbY + edge, knobW - thick, knobH - thick);
+                fill(ctx, ColorRole.SLIDER_KNOB, thumbX + thick, thumbY + thick, knobW - Space.XS.value(), knobH - thick - edge);
+                fill(ctx, ColorRole.SLIDER_THUMB_SHADOW, thumbX + edge, thumbY + knobH - thick - edge, knobW - thick, thick);
+            } else {
+                fillForm(ctx, isEnabled() ? ColorRole.SLIDER_KNOB : ColorRole.TEXT_DISABLED,
+                        thumbX, thumbY, knobW, knobH, radius);
+            }
+        }
         drawFocus(ctx);
     }
 }

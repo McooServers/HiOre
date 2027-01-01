@@ -1,6 +1,8 @@
 package dev.hiore.components;
 
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.theme.PanelStates;
+import dev.hiore.theme.PanelStyle;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.color.ColorMath;
@@ -28,6 +30,18 @@ public final class OreButton extends OreInteractive {
     private TextMetrics metrics;
     private float measuredWidth = Float.NaN;
     private int generation;
+
+    private PanelStates panelStates;
+
+    public OreButton setPanelStyle(PanelStyle style) {
+        return setPanelStates(PanelStates.of(style));
+    }
+
+    public OreButton setPanelStates(PanelStates styles) {
+        if (styles != null) styles.validate(context.theme());
+        panelStates = styles;
+        return this;
+    }
 
     public OreButton(ComponentContext context, ButtonVariant variant, ControlSize size,
                      IText text, Runnable action) {
@@ -101,6 +115,10 @@ public final class OreButton extends OreInteractive {
         float w = bounds().width();
         float h = bounds().height();
         ButtonAppearance appearance = context.theme().buttonAppearance();
+        if (panelStates != null && panelPart(ctx, panelStates.resolve(state()), x, y, w, h)) {
+            drawFocus(ctx);
+            return;
+        }
         if (appearance.beveled(variant)) {
             drawBevel(ctx, state, x, y, w, h);
         } else if (appearance.drawsSurface(variant, state())) {

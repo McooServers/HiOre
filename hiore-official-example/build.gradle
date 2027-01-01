@@ -44,6 +44,9 @@ loom {
             if (project.hasProperty('hioreScene')) {
                 vmArg "-Dhiore.scene=${project.property('hioreScene')}"
             }
+            if (project.hasProperty('hiorePlotScale')) {
+                vmArg "-Dhiore.plotScale=${project.property('hiorePlotScale')}"
+            }
             if (project.hasProperty('hiorePage')) {
                 vmArg "-Dhiore.page=${project.property('hiorePage')}"
             }

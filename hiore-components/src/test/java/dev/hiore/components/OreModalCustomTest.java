@@ -34,6 +34,88 @@ class OreModalCustomTest {
     }
 
     @Test
+    void vetoExitReverseAndRestoreFocusOnlyAfterDetach() {
+        ComponentContext context = TestFixtures.context();
+        OreButton root = contentButton(context, new AtomicInteger());
+        ComponentTree tree = new ComponentTree(root);
+        tree.layout(VIEWPORT);
+        tree.dispatch(pointer(IInputEvent.Kind.POINTER_DOWN, 1, 1));
+        tree.dispatch(pointer(IInputEvent.Kind.POINTER_UP, 1, 1));
+        assertTrue(root.isFocused());
+        AtomicInteger closed = new AtomicInteger();
+        OreModal dialog = new OreModal(context, TestFixtures.text("Header"),
+                contentButton(context, new AtomicInteger()), 200, 150)
+                .setTransition(dev.hiore.theme.LayerTransition.FLOATING)
+                .setBlurProgress(1).setOnCloseRequest(() -> false)
+                .setOnClose(() -> {
+                    assertTrue(root.isFocused());
+                    assertTrue(tree.overlayManager().overlays().isEmpty());
+                    closed.incrementAndGet();
+                });
+        tree.overlayManager().push(dialog, OverlayManager.Layer.MODAL);
+        dialog.setOpen(true);
+        tree.update(1);
+        assertFalse(root.isFocused());
+        assertTrue(tree.overlayManager().closeTop());
+        assertFalse(dialog.isClosing());
+        dialog.setOnCloseRequest(() -> true);
+        assertTrue(tree.overlayManager().closeTop());
+        tree.update(0.08f);
+        assertTrue(dialog.isClosing());
+        float mid = dialog.transitionProgress();
+        assertTrue(mid > 0 && mid < 1);
+        assertTrue(tree.dispatch(pointer(IInputEvent.Kind.POINTER_DOWN, 1, 1)));
+        assertTrue(tree.overlayManager().closeTop());
+        dialog.setOpen(true);
+        assertEquals(mid, dialog.transitionProgress());
+        tree.update(1);
+        assertEquals(1, dialog.transitionProgress());
+        assertEquals(0, closed.get());
+        dialog.setOpen(false);
+        tree.update(1);
+        tree.update(1);
+        assertEquals(1, closed.get());
+        assertFalse(dialog.isOpen());
+        assertTrue(root.isFocused());
+    }
+
+    @Test
+    void groupedEscapeDismissesPopupFirstAndHardTeardownCancelsCompletion() {
+        ComponentContext context = TestFixtures.context();
+        AtomicInteger closed = new AtomicInteger();
+        OreModal dialog = modal(context, contentButton(context, closed), 200, 120, closed)
+                .setTransition(dev.hiore.theme.LayerTransition.FLOATING);
+        OverlayManager manager = new OverlayManager();
+        manager.push(dialog, OverlayManager.Layer.MODAL);
+        manager.layout(VIEWPORT);
+        manager.update(1);
+        dialog.contentTree().overlayManager().push(contentButton(context, closed), OverlayManager.Layer.POPUP);
+        assertTrue(manager.closeTop());
+        assertFalse(dialog.isClosing());
+        assertTrue(manager.closeTop());
+        assertTrue(dialog.isClosing());
+        manager.clear();
+        assertTrue(manager.overlays().isEmpty());
+        assertFalse(dialog.isOpen());
+        assertEquals(0, closed.get());
+    }
+
+    @Test
+    void delayedTimelineAndReducedMotion() {
+        LayerProgress p = new LayerProgress(false);
+        var theme = dev.hiore.theme.OreTokens.DARK;
+        var style = new dev.hiore.theme.LayerTransition(dev.hiore.theme.Motion.SLOW, dev.hiore.theme.Motion.FAST,
+                0.9f, dev.hiore.theme.Space.SM);
+        p.target(true, style, theme);
+        p.advance(0.05f, style, theme);
+        assertEquals(0, p.value());
+        p.advance(0.06f, style, theme);
+        assertTrue(p.value() > 0);
+        p.target(false, style, theme.derive().reducedMotion(true).build());
+        assertTrue(p.hidden());
+    }
+
+    @Test
     void innerButtonClickFiresAndDoesNotClose() {
         ComponentContext ctx = TestFixtures.context();
         AtomicInteger clicks = new AtomicInteger();

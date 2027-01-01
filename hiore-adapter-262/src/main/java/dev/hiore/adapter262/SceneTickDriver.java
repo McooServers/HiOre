@@ -3,6 +3,15 @@ package dev.hiore.adapter262;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.platform.ITimeSource;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.core.geom.SceneProjection;
+import dev.hiore.core.geom.SceneTransform;
+import dev.hiore.components.LayerProgress;
+import dev.hiore.components.ComponentTree;
+import dev.hiore.components.platform.IInputEvent;
+import dev.hiore.components.platform.InputEvent;
+import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.theme.LayerTransition;
+import dev.hiore.theme.OreTheme;
 
 /**
  * Per-frame driver shared by {@link HiOreHost}: updates the scene before resolving this frame’s layout and
@@ -20,6 +29,16 @@ final class SceneTickDriver {
     private final float maxFitScale;
     private final float fitMargin;
     private final Rect2f viewport = new Rect2f();
+    final SceneProjection projection = new SceneProjection();
+    final LayerProgress progress = new LayerProgress(true);
+    private SceneTransform transform = SceneTransform.IDENTITY;
+    private LayerTransition transition;
+    private float opacity = 1;
+    OreFonts.Family fontFamily;
+    private float delta;
+    private boolean inside;
+    private Runnable leave;
+    private Runnable exited;
     private float offsetX;
     private float offsetY;
     private float scale = 1f;
@@ -43,7 +62,8 @@ final class SceneTickDriver {
     }
 
     void tick(float viewportWidth, float viewportHeight, float sceneWidth, float sceneHeight) {
-        updateSink.update(timeSource.deltaSeconds());
+        delta = timeSource.deltaSeconds();
+        updateSink.update(delta);
         layout(viewportWidth, viewportHeight, sceneWidth, sceneHeight);
     }
 
@@ -66,6 +86,116 @@ final class SceneTickDriver {
             viewport.set(offsetX, offsetY, sceneWidth, sceneHeight);
         }
         layoutSink.layout(viewport);
+    }
+
+    void transform(SceneTransform value, OreTheme theme) {
+        project(value, theme);
+        transform = value;
+    }
+
+    void opacity(float value) { opacity = LayerProgress.unit(value); }
+    void onLeave(Runnable callback) { leave = callback; }
+
+    void transition(LayerTransition style, OreTheme theme) {
+        transition = style;
+        progress.snap(style == null);
+        visible(true, theme, null);
+    }
+
+    void visible(boolean show, OreTheme theme, Runnable completion) {
+        exited = show ? null : completion;
+        progress.target(show, transition, theme);
+        refresh(theme, false);
+    }
+
+    void refresh(OreTheme theme, boolean advance) {
+        if (advance) progress.advance(delta, transition, theme);
+        project(transform, theme);
+        if (progress.hidden() && exited != null) {
+            Runnable completion = exited;
+            exited = null;
+            completion.run();
+        }
+    }
+
+    private void project(SceneTransform value, OreTheme theme) {
+        float p = progress.value();
+        boolean animate = transition != null && !theme.reducedMotion();
+        projection.set(viewport, theme.reducedMotion() ? SceneTransform.IDENTITY : value,
+                animate ? transition.scale(p) : 1, animate ? transition.offset(theme, p) : 0);
+    }
+
+    private boolean fit() { return fitPolicy == FitPolicy.CONTAIN; }
+
+    float screenX(float x, float y) {
+        return (fit() ? offsetX : 0) + scale * projection.x(x + viewport.x(), y + viewport.y());
+    }
+
+    float screenY(float x, float y) {
+        return (fit() ? offsetY : 0) + scale * projection.y(x + viewport.x(), y + viewport.y());
+    }
+
+    float sceneX(float x, float y) {
+        return projection.inverseX(fit() ? (x - offsetX) / scale : x, fit() ? (y - offsetY) / scale : y) - viewport.x();
+    }
+
+    float sceneY(float x, float y) {
+        return projection.inverseY(fit() ? (x - offsetX) / scale : x, fit() ? (y - offsetY) / scale : y) - viewport.y();
+    }
+
+    boolean dispatch(ComponentTree tree, IInputEvent event) {
+        OreFonts.Family previous = OreFonts.pushScope(fontFamily);
+        try {
+            return input(tree, event);
+        } finally {
+            OreFonts.popScope(previous);
+        }
+    }
+
+    private boolean input(ComponentTree tree, IInputEvent event) {
+        if (event == null || progress.hidden()) return false;
+        if (!progress.visible()) return true;
+        switch (event.kind()) {
+            case POINTER_DOWN, POINTER_MOVE, POINTER_UP, WHEEL -> {
+                float x = sceneX(event.x(), event.y()), y = sceneY(event.x(), event.y());
+                boolean hit = x >= 0 && y >= 0 && x < viewport.width() && y < viewport.height();
+                if (inside && !hit && leave != null) leave.run();
+                inside = hit;
+                if (fit() || !projection.identity()) {
+                    return tree.dispatch(new InputEvent(event.kind(), x + viewport.x(), y + viewport.y(),
+                            event.code(), event.modifiers(), event.character()));
+                }
+            }
+            default -> { }
+        }
+        return tree.dispatch(event);
+    }
+
+    void render(ComponentTree tree, IRenderContext ctx) {
+        float alpha = progress.value() * opacity;
+        if (alpha <= 0) return;
+        OreFonts.Family previous = OreFonts.pushScope(fontFamily);
+        try {
+            renderGroup(tree, ctx, alpha);
+        } finally {
+            OreFonts.popScope(previous);
+        }
+    }
+
+    private void renderGroup(ComponentTree tree, IRenderContext ctx, float alpha) {
+        boolean layer = alpha < 1 || !projection.identity();
+        if (fit()) ctx.pushTransform(offsetX, offsetY, scale);
+        try {
+            if (layer) ctx.pushLayer(projection, alpha);
+            try {
+                tree.renderBackground(ctx);
+                tree.renderForeground(ctx);
+            } finally {
+                if (layer) ctx.popLayer();
+            }
+        } finally {
+            if (fit()) ctx.popTransform();
+        }
     }
 
     Rect2f viewport() {

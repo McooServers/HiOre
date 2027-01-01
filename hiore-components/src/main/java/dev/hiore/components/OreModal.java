@@ -5,7 +5,10 @@ import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.platform.TextMetrics;
-import dev.hiore.core.anim.Easings;
+import dev.hiore.core.geom.SceneProjection;
+import dev.hiore.theme.LayerTransition;
+import dev.hiore.theme.MaterialKey;
+import dev.hiore.theme.PanelStyle;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
@@ -25,7 +28,7 @@ import dev.hiore.theme.TypeRole;
  */
 public final class OreModal extends OreWidget {
     private static final LiteralText OK = new LiteralText("OK");
-    private static final float ENTER_SECONDS = Motion.SLOW.millis() / 1000f;
+    private static final LayerTransition ENTER = new LayerTransition(Motion.SLOW, Motion.INSTANT, 1f, Space.NONE);
     private static final float HEADER_HEIGHT = 20f;
     private static final float CLOSE_ICON = 12f;
     private static final float CLOSE_HIT = 16f;
@@ -45,8 +48,15 @@ public final class OreModal extends OreWidget {
     private final Rect2f closeRect = new Rect2f();
     private ComponentTree contentTree;
     private boolean open;
-    private boolean focusLocked;
-    private float age;
+    private final LayerProgress progress = new LayerProgress(false);
+    private final SceneProjection projection = new SceneProjection();
+    private final Rect2f legacyRect = new Rect2f();
+    private OverlayManager stack;
+    private PanelStyle panelStyle;
+    private LayerTransition transition;
+    private float blur;
+    private java.util.function.BooleanSupplier closeRequest;
+    private boolean requesting;
     private boolean showHeader = true;
     private boolean showCloseButton = true;
     private boolean closeOnBackdropClick = true;
@@ -124,42 +134,129 @@ public final class OreModal extends OreWidget {
         return open;
     }
 
-    public void setOpen(boolean open) {
-        if (open && !this.open) {
-            age = 0f;
-        }
-        boolean wasOpen = this.open;
-        this.open = open;
-        focusLocked = open;
-        if (!open && wasOpen && onClose != null) {
-            onClose.run();
+    public OreModal setPanelStyle(PanelStyle value) {
+        if (value != null) value.validate(context.theme());
+        panelStyle = value;
+        return this;
+    }
+
+    public OreModal setTransition(LayerTransition value) {
+        transition = value;
+        return this;
+    }
+
+    public OreModal setBlurProgress(float value) {
+        blur = LayerProgress.unit(value);
+        return this;
+    }
+
+    /** Return false to veto a close. Completion is delivered via setOnClose after detaching. */
+    public OreModal setOnCloseRequest(java.util.function.BooleanSupplier allow) {
+        closeRequest = allow;
+        return this;
+    }
+
+    public boolean isClosing() { return open && !progress.visible(); }
+    public boolean isFocusLocked() { return open; }
+    public float transitionProgress() { return progress.value(); }
+
+    void bindStack(OverlayManager value) { stack = value; }
+    ComponentTree contentTree() { return contentTree; }
+    SceneProjection projection() { return projection; }
+
+    public void setOpen(boolean show) {
+        if (!show) {
+            requestClose();
+        } else if (!open || isClosing()) {
+            open = true;
+            progress.target(true, transition == null ? ENTER : transition, context.theme());
+            project();
+            if (stack != null) stack.syncFocus();
         }
     }
 
-    public boolean isFocusLocked() {
-        return focusLocked;
+    public boolean requestClose() {
+        if (!open || requesting || isClosing()) return false;
+        requesting = true;
+        try {
+            if (contentTree != null && contentTree.overlayManager().closeTop()) return false;
+            if (closeRequest != null && !closeRequest.getAsBoolean()) return false;
+            progress.target(false, transition, context.theme());
+            if (progress.hidden()) finish(true);
+            return true;
+        } finally {
+            requesting = false;
+        }
+    }
+
+    void discard() { finish(false); }
+
+    private void finish(boolean notify) {
+        if (!open) return;
+        open = false;
+        progress.snap(false);
+        closeHovered = false;
+        if (contentTree != null) {
+            contentTree.overlayManager().clear();
+            contentTree.clearFocus();
+        }
+        if (stack != null) stack.remove(this);
+        if (notify && onClose != null) onClose.run();
     }
 
     public void setViewport(Rect2f viewport) {
         this.viewport.set(viewport);
+        project();
     }
 
     @Override
     public void update(float deltaSeconds) {
-        if (open && age < ENTER_SECONDS) {
-            age = Math.min(ENTER_SECONDS, age + deltaSeconds);
+        if (open) {
+            progress.advance(deltaSeconds, transition == null ? ENTER : transition, context.theme());
+            if (progress.hidden()) {
+                finish(true);
+                return;
+            }
+            project();
         }
-        if (custom && contentTree != null) {
-            contentTree.update(deltaSeconds);
-        }
+        if (contentTree != null) contentTree.update(deltaSeconds);
         super.update(deltaSeconds);
     }
 
+    private void project() {
+        float p = progress.value();
+        Rect2f area = custom && !modalRect.isEmpty() ? modalRect : area();
+        projection.set(area.x() + area.width() * 0.5f, area.y() + area.height() * 0.5f, 0f,
+                transition == null ? 0 : transition.offset(context.theme(), p),
+                transition == null ? 1 : transition.scale(p));
+    }
+
     private float alpha() {
-        if (!open) {
-            return 0f;
+        return !open ? 0f : transition == null ? progress.value() : 1f;
+    }
+
+    void renderOverlay(IRenderContext ctx, boolean top) {
+        if (!open) return;
+        float p = progress.value();
+        if (top && blur > 0) ctx.blurBackdrop(blur * (transition == null ? 1 : p));
+        if (p <= 0) return;
+        boolean group = transition != null && p < 1;
+        if (transition != null) {
+            Rect2f area = area();
+            ctx.pushOpacity(p);
+            try {
+                fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+            } finally {
+                ctx.popOpacity();
+            }
         }
-        return Easings.ORE_ENTER.apply(Math.min(1f, age / ENTER_SECONDS));
+        if (group) ctx.pushLayer(projection, p);
+        try {
+            renderBackground(ctx);
+            renderForeground(ctx);
+        } finally {
+            if (group) ctx.popLayer();
+        }
     }
 
     private Rect2f area() {
@@ -187,6 +284,7 @@ public final class OreModal extends OreWidget {
         float mx = Math.round(area.x() + (area.width() - w) * 0.5f);
         float my = Math.round(area.y() + (area.height() - h) * 0.5f);
         modalRect.set(mx, my, w, h);
+        project();
         float headerH = headerHeight();
         contentRect.set(mx, my + headerH, w, h - headerH);
         closeRect.set(mx + w - CLOSE_INSET_RIGHT, my + CLOSE_INSET_TOP, CLOSE_HIT, CLOSE_HIT);
@@ -206,6 +304,15 @@ public final class OreModal extends OreWidget {
         if (custom && modalRect.isEmpty()) {
             layoutContent();
         }
+        if (isClosing()) return true;
+        if (!projection.identity()) {
+            event = switch (event.kind()) {
+                case POINTER_DOWN, POINTER_MOVE, POINTER_UP, WHEEL -> new InputEvent(event.kind(),
+                        projection.inverseX(event.x(), event.y()), projection.inverseY(event.x(), event.y()),
+                        event.code(), event.modifiers(), event.character());
+                default -> event;
+            };
+        }
         switch (event.kind()) {
             case POINTER_DOWN -> {
                 pointerDownEvent(event);
@@ -224,10 +331,6 @@ public final class OreModal extends OreWidget {
                 return true;
             }
         }
-    }
-
-    boolean closeContentOverlay() {
-        return contentTree != null && contentTree.overlayManager().closeTop();
     }
 
     private void dispatchToContent(IInputEvent event) {
@@ -265,31 +368,8 @@ public final class OreModal extends OreWidget {
 
     @Override
     public boolean pointerDown(float x, float y) {
-        if (!open) {
-            return false;
-        }
-        if (custom) {
-            if (modalRect.isEmpty()) {
-                layoutContent();
-            }
-            if (showHeader && showCloseButton && closeRect.contains(x, y)) {
-                setOpen(false);
-                return true;
-            }
-            if (!modalRect.contains(x, y)) {
-                if (closeOnBackdropClick) {
-                    setOpen(false);
-                }
-                return true;
-            }
-            dispatchToContent(new InputEvent(IInputEvent.Kind.POINTER_DOWN, x, y, 0, 0, '\0'));
-            return true;
-        }
-        if (area().contains(x, y)) {
-            setOpen(false);
-            return true;
-        }
-        return false;
+        if (!custom && !area().contains(x, y)) return false;
+        return handleEvent(new InputEvent(IInputEvent.Kind.POINTER_DOWN, x, y, 0, 0, '\0'));
     }
 
     private void updateCloseHover(float x, float y) {
@@ -317,7 +397,11 @@ public final class OreModal extends OreWidget {
         Rect2f area = area();
         ctx.pushOpacity(alpha);
         try {
-            fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+            if (transition == null) fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+            if (panelStyle != null) {
+                panel(ctx, modalRect, panelStyle, MaterialKey.NONE);
+                return;
+            }
             FormAppearance form = context.theme().formAppearance();
             float pixel = Border.HAIRLINE.value();
             if (form == FormAppearance.ROUNDED) {
@@ -409,7 +493,7 @@ public final class OreModal extends OreWidget {
         Rect2f area = area();
         ctx.pushOpacity(alpha);
         try {
-            fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
+            if (transition == null) fill(ctx, ColorRole.BACKDROP, area.x(), area.y(), area.width(), area.height());
             float w = modalSize.fullscreen()
                     ? area.width() - Space.LG.value() : Math.min(modalSize.width(), area.width() - Space.LG.value());
             float h = panelHeight(area);
@@ -420,7 +504,10 @@ public final class OreModal extends OreWidget {
             float okW = SizeToken.MODAL_OK_W.value();
             float okH = SizeToken.SLOT_STANDARD.value();
             FormAppearance form = context.theme().formAppearance();
-            if (form == FormAppearance.ORE) {
+            if (panelStyle != null) {
+                panel(ctx, legacyRect.set(x, y, w, h), panelStyle, MaterialKey.NONE);
+                fillForm(ctx, ColorRole.SURFACE_RAISED_DEFAULT, okX, okY, okW, okH, Radius.LG);
+            } else if (form == FormAppearance.ORE) {
                 fill(ctx, ColorRole.SURFACE_BASE, x, y, w, h);
                 outline(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Border.HAIRLINE.value());
                 fill(ctx, ColorRole.BEVEL_LIGHT, x + Border.HAIRLINE.value(), y + Border.HAIRLINE.value(), w - Border.THICK.value(), Border.HAIRLINE.value());

@@ -10,6 +10,7 @@ import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
+import dev.hiore.theme.StrokeStyle;
 
 /**
  * Restricted primitive surface handed to {@link OreCustomRender}. It exposes submitted primitives
@@ -36,6 +37,15 @@ public interface CustomRenderContext {
     void panel(Rect2f rect, PanelStyle style);
 
     void outline(Rect2f rect, ColorRole role, Border thickness);
+
+    /** Plot operations (polyline, arc, areaGradient) use coordinates relative to the widget origin. */
+    void polyline(float[] xs, float[] ys, int count, ColorRole color, StrokeStyle stroke);
+
+    /** Radius and centre are plot coordinates. Positive sweep is clockwise in GUI space. */
+    void arc(float cx, float cy, float radius, float startDegrees, float sweepDegrees,
+             ColorRole color, Border width, StrokeStyle.Cap cap);
+
+    void areaGradient(float[] xs, float[] ys, int count, float baseline, ColorRole top, ColorRole bottom);
 
     void text(Rect2f box, IText text, TypeRole role, ColorRole color);
 

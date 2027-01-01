@@ -59,7 +59,6 @@ final class HiOreHdFont {
 
     private static final Map<String, FontFace> FACES = new HashMap<>(4);
     private static boolean builtinAttempted;
-    private static FontFace activeFace;
 
     private static final float[][] SCRATCH_QUADS = new float[MAX_PAGES][];
     private static final int[] SCRATCH_COUNTS = new int[MAX_PAGES];
@@ -119,34 +118,17 @@ final class HiOreHdFont {
         return true;
     }
 
-    static void activateBuiltIn(boolean harmony) {
-        if (!harmony) {
-            activeFace = null;
-            return;
-        }
-        activeFace = ensureBuiltIn();
+    static boolean loaded(String id) {
+        return FACES.containsKey(id);
     }
 
-    static boolean activateCustomIfLoaded(String id) {
-        if (id == null) {
-            return false;
-        }
-        FontFace loaded = FACES.get(id);
-        if (loaded == null) {
-            return false;
-        }
-        activeFace = loaded;
-        return true;
-    }
-
-    static boolean registerAndActivateCustom(String id, byte[] ttfBytes) {
+    static boolean registerCustom(String id, byte[] ttfBytes) {
         if (id == null || id.isBlank() || ttfBytes == null || ttfBytes.length == 0) {
             return false;
         }
         int contentHash = Arrays.hashCode(ttfBytes);
         FontFace existing = FACES.get(id);
         if (existing != null && existing.contentLength == ttfBytes.length && existing.contentHash == contentHash) {
-            activeFace = existing;
             return true;
         }
         FontFace created = loadFaceFromBytes(id, ttfBytes, contentHash);
@@ -157,26 +139,16 @@ final class HiOreHdFont {
             existing.close();
         }
         FACES.put(id, created);
-        activeFace = created;
         return true;
     }
 
-    static boolean isAvailable() {
-        if (!OreFonts.isHdFontActive()) {
-            return false;
-        }
+    private static FontFace face() {
+        if (!OreFonts.isHdFontActive()) return null;
         String customId = OreFonts.customFontId();
-        if (customId != null) {
-            FontFace custom = FACES.get(customId);
-            if (custom != null) {
-                activeFace = custom;
-                return true;
-            }
-            return false;
-        }
-        activeFace = ensureBuiltIn();
-        return activeFace != null;
+        return customId == null ? ensureBuiltIn() : FACES.get(customId);
     }
+
+    static boolean isAvailable() { return face() != null; }
 
     private static FontFace ensureBuiltIn() {
         FontFace cached = FACES.get(BUILTIN_ID);
@@ -240,14 +212,16 @@ final class HiOreHdFont {
     }
 
     static RunMetrics measure(String text, TypeRole role, float physScale) {
-        if (!isAvailable()) {
+        FontFace activeFace = face();
+        if (activeFace == null) {
             return null;
         }
         return activeFace.measure(text, role, physScale);
     }
 
     static float width(String text, TypeRole role, float physScale) {
-        if (!isAvailable() || text == null || text.isEmpty()) {
+        FontFace activeFace = face();
+        if (activeFace == null || text == null || text.isEmpty()) {
             return 0f;
         }
         return activeFace.width(text, role, physScale);
@@ -258,7 +232,7 @@ final class HiOreHdFont {
     }
 
     static void flushUploads(Minecraft client) {
-        FontFace faceObj = activeFace;
+        FontFace faceObj = face();
         if (faceObj == null || client == null) {
             return;
         }
@@ -268,7 +242,8 @@ final class HiOreHdFont {
     static boolean submitText(GuiRenderState state, Matrix3x2fc pose, String text,
                               float x, float y, TypeRole role, int argb, boolean shadow,
                               ScreenRectangle scissor, Rect2f logicalClip) {
-        if (!isAvailable() || state == null || text == null || text.isEmpty()) {
+        FontFace activeFace = face();
+        if (activeFace == null || state == null || text == null || text.isEmpty()) {
             return false;
         }
         return activeFace.submitText(state, pose, text, x, y, role, argb, shadow, scissor, logicalClip);

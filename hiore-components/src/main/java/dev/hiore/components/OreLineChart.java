@@ -3,6 +3,7 @@ package dev.hiore.components;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.core.color.ColorMath;
+import dev.hiore.core.geom.StrokePath;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.Radius;
@@ -45,18 +46,39 @@ public final class OreLineChart extends OreWidget {
     private float[] xs = new float[0];
     private float[][] ys = new float[0][];
 
+    private boolean monotone;
+    private float[] smoothX;
+    private float[] smoothY;
+
+    public OreLineChart setMonotone(boolean enabled) {
+        monotone = enabled;
+        resizeSamples();
+        return this;
+    }
+
+    private void resizeSamples() {
+        if (monotone && xs.length > 1 && xs.length - 1 <= StrokePath.LIMIT / StrokePath.STEPS) {
+            int capacity = (xs.length - 1) * StrokePath.STEPS + 1;
+            smoothX = new float[capacity];
+            smoothY = new float[capacity];
+        } else {
+            smoothX = smoothY = null;
+        }
+    }
+
     public OreLineChart(ComponentContext context) {
         super(context);
         style().width(SizeToken.SCENE_WIDE.value()).height(SizeToken.TAB_WIDTH_LG.value());
     }
 
     public OreLineChart setSeries(List<Series> next) {
-        if (next == null || next.isEmpty()) { series = List.of(); xs = new float[0]; ys = new float[0][]; return this; }
+        if (next == null) next = List.of();
         series = List.copyOf(next.subList(0, Math.min(6, next.size())));
         int count = 0;
         for (Series item : series) count = Math.max(count, item.values().length);
         xs = new float[count];
         ys = new float[series.size()][count];
+        resizeSamples();
         return this;
     }
 
@@ -100,8 +122,10 @@ public final class OreLineChart extends OreWidget {
         float max = yMax;
         if (autoRange || !Float.isFinite(min) || !Float.isFinite(max) || max <= min) {
             min = Float.POSITIVE_INFINITY; max = Float.NEGATIVE_INFINITY;
-            for (Series item : series) for (float value : item.values()) if (Float.isFinite(value)) {
-                min = Math.min(min, value); max = Math.max(max, value);
+            for (int index = 0; index < series.size(); ++index) {
+                for (float value : series.get(index).values()) if (Float.isFinite(value)) {
+                    min = Math.min(min, value); max = Math.max(max, value);
+                }
             }
             if (!Float.isFinite(min)) { min = 0f; max = 1f; }
             if (max <= min) { min -= 1f; max += 1f; }
@@ -122,13 +146,19 @@ public final class OreLineChart extends OreWidget {
                 float value = Float.isFinite(values[i]) ? values[i] : min;
                 ys[s][i] = bottom - (value - min) / (max - min) * (bottom - top);
             }
+            float[] pathX = xs, pathY = ys[s];
+            if (smoothX != null && count > 1) {
+                count = StrokePath.monotone(xs, ys[s], count, smoothX, smoothY);
+                pathX = smoothX;
+                pathY = smoothY;
+            }
             if (item.areaFill()) {
                 int topArgb = ColorMath.withAlpha(item.argb(),
                         Math.min(ColorMath.alpha(item.argb()), AREA_TOP_ALPHA));
                 int bottomArgb = ColorMath.withAlpha(item.argb(), 0);
-                ctx.submitAreaGradient(xs, ys[s], count, bottom, topArgb, bottomArgb);
+                ctx.submitAreaGradient(pathX, pathY, count, bottom, topArgb, bottomArgb);
             }
-            ctx.submitPolyline(xs, ys[s], count, item.argb(), Math.max(0.5f, item.thickness()),
+            ctx.submitPolyline(pathX, pathY, count, item.argb(), Math.max(0.5f, item.thickness()),
                     item.dashed() ? Space.SM.value() : 0f, item.dashed() ? Space.XS.value() : 0f);
         }
         if (hoverIndex >= 0 && hoverIndex < xs.length) {

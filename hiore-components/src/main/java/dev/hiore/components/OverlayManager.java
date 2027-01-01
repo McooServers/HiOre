@@ -28,6 +28,27 @@ public final class OverlayManager {
     private final Rect2f lastViewport = new Rect2f();
     private boolean hasViewport;
     private boolean clipPopups;
+    private ComponentTree owner;
+
+    void owner(ComponentTree tree) { owner = tree; }
+
+    void syncFocus() {
+        Entry exclusive = topExclusive();
+        if (owner != null) owner.suspendFocus(exclusive != null);
+        for (Entry entry : stack) {
+            if (entry.widget instanceof OreModal modal && modal.contentTree() != null) {
+                modal.contentTree().suspendFocus(entry != exclusive);
+            }
+        }
+    }
+
+    /** Immediate teardown on screen replacement. Do not run user close handlers during disconnect. */
+    public void clear() {
+        for (Entry entry : stack) {
+            if (entry.widget instanceof OreModal modal) modal.discard();
+            detach(entry);
+        }
+    }
 
     void restrictPopupsToViewport() {
         clipPopups = true;
@@ -57,6 +78,10 @@ public final class OverlayManager {
         entries.add(entry);
         sortByLayer();
         stack = entries.toArray(Entry[]::new);
+        if (overlay instanceof OreModal modal) {
+            modal.bindStack(this);
+            syncFocus();
+        }
         if (hasViewport) {
             layoutEntry(entry);
         }
@@ -108,6 +133,10 @@ public final class OverlayManager {
             entry.active = false;
             entries.remove(entry);
             stack = entries.toArray(Entry[]::new);
+            if (entry.widget instanceof OreModal modal) {
+                modal.bindStack(null);
+                syncFocus();
+            }
         }
     }
 
@@ -173,14 +202,13 @@ public final class OverlayManager {
     }
 
     private void close(Entry entry) {
-        if (entry.widget instanceof OreModal modal && modal.closeContentOverlay()) {
-            return;
-        }
-        detach(entry);
         try {
             if (entry.widget instanceof OreModal modal) {
-                modal.setOpen(false);
-            } else if (entry.widget instanceof OreModSwitcherDrawer drawer) {
+                modal.requestClose();
+                return;
+            }
+            detach(entry);
+            if (entry.widget instanceof OreModSwitcherDrawer drawer) {
                 drawer.setOpen(false);
             } else if (entry.widget instanceof OreDropdown.DropdownPopup popup) {
                 popup.overlayClosed();
@@ -215,13 +243,25 @@ public final class OverlayManager {
      * layer order; one broken overlay is isolated.
      */
     public void render(IRenderContext ctx) {
+        Entry exclusive = topExclusive();
+        renderPass(ctx, exclusive, false);
+        if (exclusive != null) renderPass(ctx, exclusive, true);
+    }
+
+    private void renderPass(IRenderContext ctx, Entry exclusive, boolean above) {
         for (Entry entry : stack) {
-            if (!entry.active) {
+            boolean late = exclusive != null && entry.layer == Layer.TOAST
+                    && entry.widget instanceof OreToast toast && toast.aboveModal();
+            if (!entry.active || late != above) {
                 continue;
             }
             try {
-                entry.widget.renderBackground(ctx);
-                entry.widget.renderForeground(ctx);
+                if (entry.widget instanceof OreModal modal) {
+                    modal.renderOverlay(ctx, entry == exclusive);
+                } else {
+                    entry.widget.renderBackground(ctx);
+                    entry.widget.renderForeground(ctx);
+                }
             } catch (Throwable throwable) {
                 quarantine(entry, "overlayRender", throwable);
             }

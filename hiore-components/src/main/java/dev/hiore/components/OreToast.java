@@ -20,6 +20,21 @@ public final class OreToast extends OreWidget {
     private final ToastSeverity severity;
     private float remaining;
     private float age;
+    private dev.hiore.theme.PanelStyle panelStyle;
+    private boolean aboveModal;
+
+    public OreToast setPanelStyle(dev.hiore.theme.PanelStyle value) {
+        if (value != null) value.validate(context.theme());
+        panelStyle = value;
+        return this;
+    }
+
+    public OreToast setAboveModal(boolean value) {
+        aboveModal = value;
+        return this;
+    }
+
+    boolean aboveModal() { return aboveModal; }
 
     public OreToast(ComponentContext context, IText text, ToastSeverity severity) {
         super(context);
@@ -62,6 +77,7 @@ public final class OreToast extends OreWidget {
         if (remaining <= 0f) {
             return 0f;
         }
+        if (context.theme().reducedMotion()) return 1f;
         float fadeIn = Math.min(1f, age / FADE_IN_SECONDS);
         float fadeOut = Math.min(1f, remaining / FADE_OUT_SECONDS);
         return Math.min(fadeIn, fadeOut);
@@ -81,7 +97,9 @@ public final class OreToast extends OreWidget {
             float w = bounds().width();
             float h = bounds().height();
             float edge = Border.HAIRLINE.value();
-            if (form == FormAppearance.ROUNDED) {
+            if (panelStyle != null) {
+                panel(ctx, bounds(), panelStyle, dev.hiore.theme.MaterialKey.NONE);
+            } else if (form == FormAppearance.ROUNDED) {
                 fillForm(ctx, ColorRole.BORDER_OUTER, x, y, w, h, Radius.LG);
                 fillForm(ctx, ColorRole.SURFACE_CARD, x + edge, y + edge, w - edge * 2f, h - edge * 2f, Radius.LG);
                 fillForm(ctx, accent(), x + Space.XS.value(), y + Space.XS.value(),

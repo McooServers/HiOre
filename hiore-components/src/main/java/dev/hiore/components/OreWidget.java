@@ -17,6 +17,7 @@ import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
+import dev.hiore.theme.StrokeStyle;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -315,6 +316,12 @@ public abstract class OreWidget {
         return Math.max(0f, Math.min(context.theme().radius(radius), Math.min(width, height) * 0.5f));
     }
 
+    protected final boolean panelPart(IRenderContext ctx, PanelStyle style, float x, float y, float w, float h) {
+        if (style == null) return false;
+        panel(ctx, scratch.set(x, y, w, h), style, MaterialKey.NONE);
+        return true;
+    }
+
     protected final void panel(IRenderContext ctx, Rect2f rect, PanelStyle style, MaterialKey fallback) {
         if (rect.isEmpty()) return;
         Radius radius = style.radius();
@@ -518,6 +525,42 @@ public abstract class OreWidget {
         public void outline(Rect2f rect, ColorRole role, Border thickness) {
             OreWidget.this.outline(ctx, role, rect.x(), rect.y(), rect.width(), rect.height(),
                     context.theme().border(thickness));
+        }
+
+        @Override
+        public void polyline(float[] xs, float[] ys, int count, ColorRole role, StrokeStyle style) {
+            var theme = context.theme();
+            ctx.pushTransform(bounds().x(), bounds().y(), 1f);
+            try {
+                ctx.submitStroke(xs, ys, count, color(role), theme.border(style.width()),
+                        theme.space(style.dash()), theme.space(style.gap()), style.phase(),
+                        style.cap() == StrokeStyle.Cap.ROUND,
+                        style.join() == StrokeStyle.Join.MITER ? style.miterLimit() : 0f, false);
+            } finally {
+                ctx.popTransform();
+            }
+        }
+
+        @Override
+        public void arc(float cx, float cy, float radius, float start, float sweep, ColorRole role,
+                        Border width, StrokeStyle.Cap cap) {
+            ctx.pushTransform(bounds().x(), bounds().y(), 1f);
+            try {
+                ctx.submitArc(cx, cy, radius, start, sweep, color(role), context.theme().border(width),
+                        cap == StrokeStyle.Cap.ROUND);
+            } finally {
+                ctx.popTransform();
+            }
+        }
+
+        @Override
+        public void areaGradient(float[] xs, float[] ys, int count, float baseline, ColorRole top, ColorRole bottom) {
+            ctx.pushTransform(bounds().x(), bounds().y(), 1f);
+            try {
+                ctx.submitAreaGradient(xs, ys, count, baseline, color(top), color(bottom));
+            } finally {
+                ctx.popTransform();
+            }
         }
 
         @Override

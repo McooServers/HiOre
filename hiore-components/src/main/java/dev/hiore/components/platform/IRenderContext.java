@@ -63,6 +63,18 @@ public interface IRenderContext {
 
     void pushOpacity(float alpha);
 
+    /** Group compositing includes native items and pictures. Headless implementations keep opacity. */
+    default void pushLayer(dev.hiore.core.geom.SceneProjection projection, float alpha) {
+        pushOpacity(alpha);
+    }
+
+    default void popLayer() {
+        popOpacity();
+    }
+
+    default void blurBackdrop(float progress) {
+    }
+
     void popOpacity();
 
     /**
@@ -78,6 +90,11 @@ public interface IRenderContext {
     default void submitPolyline(float[] xs, float[] ys, int count, int argb, float thickness,
                                 float dashLen, float gapLen) {
         // no-op default keeps old adapters and headless stubs source and binary compatible
+    }
+
+    default void submitStroke(float[] xs, float[] ys, int count, int argb, float width,
+                              float dash, float gap, float phase, boolean round, float miterLimit, boolean closed) {
+        submitPolyline(xs, ys, count, argb, width, dash, gap);
     }
 
     /** Submits a vertical gradient between a polyline and a baseline. */

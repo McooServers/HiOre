@@ -306,7 +306,13 @@ def archives = tasks.register('verifyReleaseArchives') {
                     throw new GradleException("Invalid Fabric metadata or nested jars in ${artifact.name}")
                 }
                 if (id == 'hiore') {
+                    read('hiore.client.mixins.json')
+                    ['ore_stroke.vsh', 'ore_stroke.fsh', 'ore_composite.fsh', 'ore_sdf.vsh', 'ore_sdf.fsh'].each {
+                        read("assets/hiore/shaders/core/${it}")
+                    }
                     ['adapter262/Fabric26Pipelines', 'adapter262/HiOreClientInit', 'core/geom/Rect2f',
+                     'adapter262/SceneCompositor', 'adapter262/mixin/GuiRendererMixin', 'adapter262/StrokeState',
+                     'core/geom/SceneTransform', 'theme/PanelStates', 'theme/StrokeStyle', 'theme/LayerTransition',
                      'layout/LayoutEngine', 'theme/OreTheme', 'components/platform/ITextSource',
                      'components/ApiSceneFactory'].each { read("dev/hiore/${it}.class") }
                     def service = read('META-INF/services/dev.hiore.api.OreSceneFactory')

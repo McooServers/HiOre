@@ -672,8 +672,21 @@ public final class VueAotVerify {
         if (!modal.isOpen() || tree.overlayManager().topModal() != modal) {
             throw new AssertionError("Modal did not open via OverlayManager");
         }
+        tree.update(1f);
         modal.setOpen(false);
         aot.sync(tree);
+        if (!modal.isClosing() || tree.overlayManager().topModal() != modal) {
+            throw new AssertionError("Modal must retain input during exit");
+        }
+        tree.update(1f);
+        aot.sync(tree);
+        if (((dev.hiore.components.OreItemSlot) aot.control("bareItem")).isChromeVisible()) {
+            throw new AssertionError("Vue chrome binding did not apply");
+        }
+        var picker = (dev.hiore.components.OreSegmentedControl) aot.control("modePicker");
+        picker.keyPressed(KeyCodes.LEFT, 0);
+        aot.sync(tree);
+        if (picker.selected() != dropdown.selected()) throw new AssertionError("Selection binding drift");
         if (tree.overlayManager().topModal() != null) {
             throw new AssertionError("Modal did not detach from OverlayManager on close");
         }

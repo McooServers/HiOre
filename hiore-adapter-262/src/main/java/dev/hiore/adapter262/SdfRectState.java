@@ -62,7 +62,7 @@ final class SdfRectState implements GuiElementRenderState {
                 && pose.equals(transform, 0f) && Objects.equals(scissor, clip);
     }
 
-    private static ScreenRectangle computeBounds(Matrix3x2fc pose, float x0, float y0,
+    static ScreenRectangle computeBounds(Matrix3x2fc pose, float x0, float y0,
                                                  float x1, float y1, ScreenRectangle scissor) {
         if (!(x1 > x0) || !(y1 > y0)) {
             return null;

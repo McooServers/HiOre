@@ -78,14 +78,14 @@ public abstract class OreInteractive extends OreWidget {
      * Eased progress from the previous state to the current state. 1 for instant transitions
      * (PRESSED/FOCUSED) and after the timed migration settles.
      */
-    protected float transition() {
+    public float transition() {
         if (transitionDuration <= 0f) {
             return 1f;
         }
         return transitionEasing.apply(Math.min(1f, transitionElapsed / transitionDuration));
     }
 
-    protected ControlState transitionFrom() {
+    public ControlState transitionFrom() {
         return transitionFrom;
     }
 

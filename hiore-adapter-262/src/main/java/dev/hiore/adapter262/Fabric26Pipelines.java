@@ -15,8 +15,28 @@ public final class Fabric26Pipelines {
     private static final Logger LOG = LoggerFactory.getLogger("hiore-adapter");
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("hiore", "core/ore_sdf");
     private static final Identifier LOCATION = Identifier.fromNamespaceAndPath("hiore", "sdf_ui");
-    public static final RenderPipeline SDF = build(false);
-    static final RenderPipeline PANEL = build(true);
+    public static final RenderPipeline SDF = build(LOCATION, SHADER, null);
+    static final RenderPipeline PANEL = build(id("sdf_panel"), SHADER, "PANEL_MATERIAL");
+    static final RenderPipeline STROKE = build(id("stroke"), id("core/ore_stroke"), "STROKE_PATH");
+    static final RenderPipeline ARC = build(id("arc"), id("core/ore_stroke"), null);
+
+    static final RenderPipeline COMPOSITE = RenderPipeline.builder()
+            .withLocation(id("scene_composite"))
+            .withVertexShader(Identifier.withDefaultNamespace("core/screenquad"))
+            .withFragmentShader(id("core/ore_composite"))
+            .withBindGroupLayout(BindGroupLayout.builder()
+                    .withUniform("DynamicTransforms", com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER)
+                    .withSampler("InSampler").build())
+            .withColorTargetState(new com.mojang.blaze3d.pipeline.ColorTargetState(
+                    com.mojang.blaze3d.pipeline.BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+            .withPrimitiveTopology(com.mojang.blaze3d.PrimitiveTopology.TRIANGLES)
+            .withDepthStencilState(Optional.empty())
+            .withCull(false)
+            .build();
+
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath("hiore", path);
+    }
 
     private Fabric26Pipelines() {
     }
@@ -25,7 +45,7 @@ public final class Fabric26Pipelines {
         LOG.info("[hiore] sdf pipeline sortKey={}", SDF.getSortKey());
     }
 
-    private static RenderPipeline build(boolean panel) {
+    private static RenderPipeline build(Identifier location, Identifier shader, String variant) {
         VertexFormat format = VertexFormat.builder(0)
                 .addAttribute("Position", GpuFormat.RGB32_FLOAT)
                 .addAttribute("Color", GpuFormat.RGBA8_UNORM)
@@ -36,9 +56,9 @@ public final class Fabric26Pipelines {
 
         RenderPipeline base = RenderPipelines.GUI;
         RenderPipeline.Builder builder = RenderPipeline.builder()
-                .withLocation(panel ? Identifier.fromNamespaceAndPath("hiore", "sdf_panel") : LOCATION)
-                .withVertexShader(SHADER)
-                .withFragmentShader(SHADER)
+                .withLocation(location)
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
                 .withVertexBinding(0, format)
                 .withColorTargetState(base.getColorTargetState())
                 .withDepthStencilState(Optional.ofNullable(base.getDepthStencilState()))
@@ -48,8 +68,10 @@ public final class Fabric26Pipelines {
         for (BindGroupLayout layout : base.getBindGroupLayouts()) {
             builder.withBindGroupLayout(layout);
         }
-        if (panel) {
-            builder.withShaderDefine("PANEL_MATERIAL")
+        if ("STROKE_PATH".equals(variant)) {
+            builder.withShaderDefine(variant).withBindGroupLayout(BindGroupLayout.builder().withSampler("Sampler0").build());
+        } else if (variant != null) {
+            builder.withShaderDefine(variant)
                     .withBindGroupLayout(BindGroupLayout.builder()
                             .withSampler("Sampler0").withSampler("Sampler1").build());
         }

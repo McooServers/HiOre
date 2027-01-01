@@ -25,6 +25,18 @@ public final class OreFonts {
     public record Snapshot(Family family, String customFontId) {
     }
 
+    private static final ThreadLocal<Family> LOCAL = new ThreadLocal<>();
+
+    static Family pushScope(Family family) {
+        Family previous = LOCAL.get();
+        LOCAL.set(family);
+        return previous;
+    }
+
+    static void popScope(Family previous) {
+        LOCAL.set(previous);
+    }
+
     private static Family bodyFamily = Family.DEFAULT;
     private static String customFontId;
     private static int generation;
@@ -33,19 +45,21 @@ public final class OreFonts {
     }
 
     public static Family bodyFamily() {
-        return bodyFamily;
+        Family family = LOCAL.get();
+        return family == null ? bodyFamily : family;
     }
 
     public static String customFontId() {
-        return customFontId;
+        return LOCAL.get() == null ? customFontId : null;
     }
 
     public static boolean isHdFontActive() {
-        return customFontId != null || bodyFamily == Family.HARMONY;
+        return customFontId() != null || bodyFamily() == Family.HARMONY;
     }
 
     public static int generation() {
-        return generation;
+        Family family = LOCAL.get();
+        return family == null ? generation : -1 - family.ordinal();
     }
 
     public static Snapshot snapshot() {
@@ -56,7 +70,7 @@ public final class OreFonts {
         if (snapshot == null) {
             return;
         }
-        if (snapshot.customFontId() != null && HiOreHdFont.activateCustomIfLoaded(snapshot.customFontId())) {
+        if (snapshot.customFontId() != null && HiOreHdFont.loaded(snapshot.customFontId())) {
             bodyFamily = snapshot.family() == null ? Family.DEFAULT : snapshot.family();
             customFontId = snapshot.customFontId();
             generation++;
@@ -72,7 +86,7 @@ public final class OreFonts {
         }
         bodyFamily = family;
         customFontId = null;
-        HiOreHdFont.activateBuiltIn(family == Family.HARMONY);
+        if (family == Family.HARMONY) HiOreHdFont.isAvailable();
         generation++;
         MinecraftFonts.invalidateBody();
     }
@@ -85,7 +99,7 @@ public final class OreFonts {
         if (id == null || id.isBlank() || ttfBytes == null || ttfBytes.length == 0) {
             return false;
         }
-        if (!HiOreHdFont.registerAndActivateCustom(id, ttfBytes)) {
+        if (!HiOreHdFont.registerCustom(id, ttfBytes)) {
             return false;
         }
         customFontId = id;

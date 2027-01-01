@@ -1075,7 +1075,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       if (node.tag === 'div') {
         let direction = null
         let vIfCode = null
-        const layout = resolveNodeClassLayout(node.props)
+        const layout = resolveNodeClassLayout(node.props, node.tag)
         const dAllowed = containerProps('div')
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
@@ -1110,7 +1110,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         let variant = 'card'
         let direction = null
         let vIfCode = null
-        const layout = resolveNodeClassLayout(node.props, true)
+        const layout = resolveNodeClassLayout(node.props, 'surface')
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
           if (!sAllowed.includes(key)) fail(p, 'surface 可用属性 ' + sAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
@@ -1153,6 +1153,8 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       if (node.tag === 'modal') {
         if (!schema.roots[rootTag].containers.includes('modal')) fail(node, '当前根节点不支持 modal', 'UNKNOWN_TAG')
         const mAllowed = containerProps('modal')
+        const layout = resolveNodeClassLayout(node.props, 'modal')
+        let transition = 'none', blurExpr = null
         let id = null
         let titleCode = '""'
         let titleDynamic = false
@@ -1178,6 +1180,12 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
               fail(p, 'size 仅支持 sm | md | lg', 'INVALID_TOKEN')
             }
             size = v
+          } else if (key === 'transition') {
+            transition = p.value?.content
+            if (!['none', 'floating'].includes(transition)) fail(p, 'transition 仅支持 none 或 floating', 'INVALID_TOKEN')
+          } else if (key === ':blur-progress') {
+            blurExpr = transpileExpr(parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1))
+            if (!isNumericKind(blurExpr.type)) fail(p, 'blur-progress 需要数值', 'INVALID_TOKEN')
           } else if (key === ':open') {
             const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
             openExpr = transpileExpr(ast)
@@ -1200,7 +1208,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         const children = visit(node, [...groups, 'modal' + (id ? '#' + id : '')])
         const slot = nextSlot++
         const mdl = {
-          slot, id, titleCode, titleDynamic, size, openExpr, closeHandler, children,
+          slot, id, titleCode, titleDynamic, size, openExpr, closeHandler, children, layout, transition, blurExpr,
           line: node.loc.start.line, column: node.loc.start.column,
           path: [rootTag, ...groups, 'modal#' + (id ?? slot)].join(' > ')
         }
@@ -1263,7 +1271,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       let selectedExpr = null
       let selectHandler = null
       let itemExpr = null
-      let showSingleExpr = null
+      let showSingleExpr = null, chromeExpr = null
       let fluidExpr = null
       let levelExpr = null
       let entityExpr = null
@@ -1291,7 +1299,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       let textExpr = null
       let unitText = null
       let vIfCode = null
-      const layout = resolveNodeClassLayout(node.props)
+      const layout = resolveNodeClassLayout(node.props, node.tag)
       for (const p of node.props) {
         const key = p.type === 6 ? p.name : p.rawName
         if (!allowed.includes(key)) fail(p, '可用属性 ' + allowed.join(', '), 'UNKNOWN_ATTRIBUTE')
@@ -1350,6 +1358,8 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         } else if (key === ':item') {
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
           itemExpr = transpileExpr(ast)
+        } else if (key === ':chrome-visible') {
+          chromeExpr = transpileExpr(parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1))
         } else if (key === ':show-single') {
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
           showSingleExpr = transpileExpr(ast)
@@ -1514,7 +1524,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         selectedExpr,
         selectHandler,
         itemExpr,
-        showSingleExpr,
+        showSingleExpr, chromeExpr,
         fluidExpr,
         levelExpr,
         entityExpr,
@@ -1589,7 +1599,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   const hasConditionals = hasRootCond || condDivs.length > 0
   const hasGrid = grids.length > 0
   const eventDrivenGrid = hasGrid && !readsExternalState && ![...propsInfo.fields.values()].some(isListType)
-  const hasTabs = controls.some(c => c.tag === 'tabs')
+  const hasTabs = controls.some(c => c.tag === 'tabs' || c.tag === 'segmented')
   const hasToggle = controls.some(c => c.tag === 'toggle')
   const hasInput = controls.some(c => c.tag === 'input')
   const hasButton = controls.some(c => c.tag === 'button')
@@ -1683,16 +1693,17 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   if (hasModelHandle) imports.add('dev.hiore.components.platform.IModelPreviewHandle')
   if (hasTabs) {
     imports.add('dev.hiore.components.OreTabs')
+    imports.add('dev.hiore.components.OreSegmentedControl')
     imports.add('dev.hiore.components.Orientation')
     imports.add('dev.hiore.components.platform.IText')
   }
   if (hasSurface) {
     imports.add('dev.hiore.components.OreSurface')
     imports.add('dev.hiore.components.SurfaceVariant')
-    if (surfaces.some(sf => hasPanelStyle(sf.layout))) {
-      for (const type of ['PanelStyle', 'MaterialKey', 'BorderKey', 'ShadowKey', 'Radius']) {
-        imports.add('dev.hiore.theme.' + type)
-      }
+  }
+  if ([...controls, ...modals, ...surfaces].some(n => hasPanelStyle(n.layout))) {
+    for (const type of ['PanelStyle', 'PanelStates', 'MaterialKey', 'BorderKey', 'ShadowKey', 'Radius']) {
+      imports.add('dev.hiore.theme.' + type)
     }
   }
   if (hasModal) {
@@ -1774,6 +1785,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       : c.tag === 'choice' ? 'OreChoiceBox'
       : c.tag === 'dropdown' ? 'OreDropdown'
       : c.tag === 'tabs' ? 'OreTabs'
+      : c.tag === 'segmented' ? 'OreSegmentedControl'
       : c.tag === 'item-slot' ? 'OreItemSlot'
       : c.tag === 'item-grid' ? 'OreItemGrid'
       : c.tag === 'fluid-slot' ? 'OreFluidSlot'
@@ -2023,6 +2035,37 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     lines.push('')
   }
 
+  // Unprefixed CSS styles the primary part. State overrides inherit the other three tokens.
+  function emitPanels(name, tag, layout) {
+    if (!hasPanelStyle(layout)) return
+    const parts = schema.css.panelParts[tag]
+    const ref = (type, value) => value ? 'new ' + type + '(' + javaString(value) + ')' : 'null'
+    for (const part of parts) {
+      const fields = (state) => {
+        const tokens = {}
+        for (const [key, value] of Object.entries(layout)) {
+          const [target, variant, family] = key.includes('.') ? key.split('.') : ['', '', key]
+          if ((target || parts[0]) === part && variant === state && ['radius', 'material', 'border', 'shadow'].includes(family)) {
+            tokens[family] = value
+          }
+        }
+        return tokens
+      }
+      const normal = fields('')
+      const styles = ['', 'hover', 'pressed', 'disabled', 'focused'].map(state => {
+        const overrides = fields(state)
+        if (!Object.keys(overrides).length) return 'null'
+        const { radius, material, border, shadow } = { ...normal, ...overrides }
+        return 'new PanelStyle(' + [radius ? 'Radius.' + radius.toUpperCase() : 'null',
+          ref('MaterialKey', material), ref('BorderKey', border), ref('ShadowKey', shadow)].join(', ') + ')'
+      })
+      if (styles.every(s => s === 'null')) continue
+      const method = name + '.set' + part[0].toUpperCase() + part.slice(1)
+      const args = styles.slice(1).every(s => s === 'null') ? 'Style(' + styles[0] : 'States(new PanelStates(' + styles.join(', ') + ')'
+      lines.push('        ' + method + args + ');')
+    }
+  }
+
   // Emit container layout helpers for styled divs, surfaces, modals, virtual lists, and slots.
   const styledDivs = []
   function collectStyledDivs(nodes) {
@@ -2057,13 +2100,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     lines.push('    private OreWidget buildSurface' + sf.slot + '(ComponentContext ctx, boolean inRow) {')
     lines.push('        OreSurface surface = new OreSurface(ctx, ' + vEnum + ');')
     lines.push('        surface.style().direction(' + dEnum + ').gap(ctx.theme().space(Space.SM));')
-    if (hasPanelStyle(sf.layout)) {
-      const { radius, material, border, shadow } = sf.layout
-      const ref = (type, name) => name ? 'new ' + type + '(' + javaString(name) + ')' : 'null'
-      const args = [radius ? 'Radius.' + radius.toUpperCase() : 'null', ref('MaterialKey', material),
-        ref('BorderKey', border), ref('ShadowKey', shadow)]
-      lines.push('        surface.setPanelStyle(new PanelStyle(' + args.join(', ') + '));')
-    }
+    emitPanels('surface', 'surface', sf.layout)
     if (sf.layout && Object.keys(sf.layout).length > 0) {
       emitLayoutStmts(lines, 'surface', sf.layout, '        ', false)
     }
@@ -2098,6 +2135,8 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       lines.push('        body.addChild(' + emitNodeExpr(ch, false) + ');')
     }
     lines.push('        this.modal' + mdl.slot + ' = new OreModal(ctx, new LiteralText(' + mdl.titleCode + '), body, ' + wTok + '.value(), ' + hTok + '.value());')
+    emitPanels('this.modal' + mdl.slot, 'modal', mdl.layout)
+    if (mdl.transition === 'floating') lines.push('        this.modal' + mdl.slot + '.setTransition(dev.hiore.theme.LayerTransition.FLOATING);')
     lines.push('        this.modal' + mdl.slot + '.setOnClose(() -> {')
     if (mdl.closeHandler.kind === 'assign') {
       lines.push('            this.' + mdl.closeHandler.refName + ' = ' + mdl.closeHandler.rhsCode + ';')
@@ -2342,6 +2381,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       if (c.disabledExpr) {
         lines.push('        this.w' + c.slot + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
       }
+      emitPanels('this.w' + c.slot, c.tag, c.layout)
       emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
@@ -2370,6 +2410,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       if (c.disabledExpr) {
         lines.push('        this.w' + c.slot + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
       }
+      emitPanels('this.w' + c.slot, c.tag, c.layout)
       emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
@@ -2423,13 +2464,17 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
       lines.push('        return this.w' + c.slot + ';')
-    } else if (c.tag === 'tabs') {
+    } else if (c.tag === 'tabs' || c.tag === 'segmented') {
       lines.push('        List<String> items = ' + c.itemsExpr.code + ';')
       lines.push('        List<IText> labels = new ArrayList<>(items.size());')
       lines.push('        for (String item : items) labels.add(new LiteralText(item));')
-      lines.push('        this.w' + c.slot + ' = new OreTabs(ctx, Orientation.HORIZONTAL, labels);')
-      lines.push('        this.w' + c.slot + '.setSizing(OreTabs.TabSizing.EQUAL);')
-      lines.push('        this.w' + c.slot + '.style().width(SizeToken.PANEL_MIN_WIDTH.value()).height(SizeToken.TAB_HEIGHT_LG.value()).flexShrink(0);')
+      if (c.tag === 'segmented') {
+        lines.push('        this.w' + c.slot + ' = new OreSegmentedControl(ctx, Orientation.HORIZONTAL, labels);')
+      } else {
+        lines.push('        this.w' + c.slot + ' = new OreTabs(ctx, Orientation.HORIZONTAL, labels);')
+        lines.push('        this.w' + c.slot + '.setSizing(OreTabs.TabSizing.EQUAL);')
+        lines.push('        this.w' + c.slot + '.style().width(SizeToken.PANEL_MIN_WIDTH.value()).height(SizeToken.TAB_HEIGHT_LG.value()).flexShrink(0);')
+      }
       lines.push('        int sel = ' + c.selectedExpr.code + ';')
       lines.push('        if (sel >= 0 && sel < labels.size()) this.w' + c.slot + '.select(sel);')
       lines.push('        this.w' + c.slot + '.setOnSelect(idx -> {')
@@ -2441,6 +2486,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         lines.push('            ' + c.selectHandler.callName + '(' + c.selectHandler.argsCode + ');')
       }
       lines.push('        });')
+      emitPanels('this.w' + c.slot, c.tag, c.layout)
       emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.widgets.add(this.w' + c.slot + ');')
@@ -2465,6 +2511,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       } else {
         lines.push('        if (inRow) this.w' + c.slot + '.style().flexGrow(1);')
       }
+      emitPanels('this.w' + c.slot, c.tag, c.layout)
       emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
       lines.push('        this.rawTexts.put(this.w' + c.slot + ', initText);')
@@ -2523,6 +2570,13 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       const styleExpr = SLOT_STYLE_MAP[c.slotStyleAttr || 'standard']
       lines.push('        this.w' + c.slot + ' = new OreItemSlot(ctx, ' + styleExpr + ');')
       if (c.itemExpr) lines.push('        this.w' + c.slot + '.setItem(' + c.itemExpr.code + ');')
+      if (c.actionCall) {
+        lines.push('        this.w' + c.slot + '.setOnClick(() -> {')
+        lines.push('            flushInputs();')
+        lines.push('            ' + c.actionCall.name + '(' + c.actionCall.argsCode + ');')
+        lines.push('        });')
+      }
+      if (c.chromeExpr) lines.push('        this.w' + c.slot + '.setChromeVisible(' + toBooleanExpr(c.chromeExpr) + ');')
       if (c.showSingleExpr) lines.push('        this.w' + c.slot + '.setShowSingleCount(' + toBooleanExpr(c.showSingleExpr) + ');')
       emitLayoutStmts(lines, 'this.w' + c.slot, c.layout, '        ', false)
       lines.push('        this.meta.put(this.w' + c.slot + ', ' + metaExpr + ');')
@@ -2658,7 +2712,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         lines.push('            if (this.w' + c.slot + '.isEnabled() != active) this.w' + c.slot + '.setEnabled(active);')
         lines.push('        }')
       }
-    } else if (c.tag === 'tabs') {
+    } else if (c.tag === 'tabs' || c.tag === 'segmented') {
       lines.push('        if (this.w' + c.slot + ' != null && this.w' + c.slot + '.selected() != ' + c.selectedExpr.code + ') {')
       lines.push('            this.w' + c.slot + '.select(' + c.selectedExpr.code + ');')
       lines.push('        }')
@@ -2694,9 +2748,10 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         lines.push('        }')
       }
     } else if (c.tag === 'item-slot') {
-      if (c.itemExpr || c.showSingleExpr) {
+      if (c.itemExpr || c.showSingleExpr || c.chromeExpr) {
         lines.push('        if (this.w' + c.slot + ' != null) {')
         if (c.itemExpr) lines.push('            this.w' + c.slot + '.setItem(' + c.itemExpr.code + ');')
+        if (c.chromeExpr) lines.push('            this.w' + c.slot + '.setChromeVisible(' + toBooleanExpr(c.chromeExpr) + ');')
         if (c.showSingleExpr) lines.push('            this.w' + c.slot + '.setShowSingleCount(' + toBooleanExpr(c.showSingleExpr) + ');')
         lines.push('        }')
       }
@@ -2742,15 +2797,18 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   }
   for (const mdl of modals) {
     lines.push('        if (this.modal' + mdl.slot + ' != null) {')
+    if (mdl.blurExpr) {
+      const blur = mdl.blurExpr.type === 'double' ? '(float) (' + mdl.blurExpr.code + ')' : mdl.blurExpr.code
+      lines.push('            this.modal' + mdl.slot + '.setBlurProgress(' + blur + ');')
+    }
     lines.push('            boolean shouldOpen = ' + toBooleanExpr(mdl.openExpr) + ';')
     lines.push('            if (shouldOpen != this.lastOpen' + mdl.slot + ') {')
     lines.push('                this.lastOpen' + mdl.slot + ' = shouldOpen;')
     lines.push('                if (shouldOpen) {')
-    lines.push('                    if (this.activeTree != null) this.activeTree.overlayManager().push(this.modal' + mdl.slot + ', OverlayManager.Layer.MODAL);')
+    lines.push('                    if (this.activeTree != null && !this.modal' + mdl.slot + '.isOpen()) this.activeTree.overlayManager().push(this.modal' + mdl.slot + ', OverlayManager.Layer.MODAL);')
     lines.push('                    this.modal' + mdl.slot + '.setOpen(true);')
     lines.push('                } else {')
     lines.push('                    this.modal' + mdl.slot + '.setOpen(false);')
-    lines.push('                    if (this.activeTree != null) this.activeTree.overlayManager().remove(this.modal' + mdl.slot + ');')
     lines.push('                }')
     lines.push('            }')
     lines.push('        }')
@@ -3319,6 +3377,26 @@ function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1
     </modal>
   </form>
 </template>`
+    const styles = allControlsSfc.replace('<slider ', '<slider class="bar" ')
+      .replace('<button variant="primary"', '<button class="primary" variant="primary"')
+      .replace('<choice ', '<item-slot :chrome-visible="false" :show-single="true" /><toggle class="switch" v-model="agreed" /><choice ')
+      .replace('<dropdown id="qual" size="standard"', '<segmented class="picker"')
+      .replace('<modal ', '<modal class="primary" transition="floating" :blur-progress="volume" ')
+      + `<style scoped>
+      .bar { background:var(--material-glass); --hiore-fill-background:var(--material-fill); --hiore-knob-border-radius:var(--radius-pill); }
+      .switch { --hiore-track-border:var(--border-glass); --hiore-thumb-background:var(--material-light); }
+      .picker { --hiore-base-background:var(--material-glass); --hiore-selection-background:var(--material-light); }
+      .primary { background:var(--material-glass); border:var(--border-glass); }
+      .action { --hiore-hover-background:var(--material-lit); }
+      </style>`
+    const styledSfc = styles.replace('<button class="primary"', '<button class="primary action"')
+    const styledJava = compileToJava(styledSfc, 'Styled.vue', 'dev.hiore.testmod.generated', 'Styled')
+    for (const method of ['setPanelStates', 'setFillStyle', 'setKnobStyle', 'setThumbStyle', 'setBaseStyle',
+      'setSelectionStyle', 'setTransition', 'setBlurProgress', 'setChromeVisible', 'setShowSingleCount']) {
+      assert.ok(styledJava.includes('.' + method + '('), method)
+    }
+    assert.throws(() => compileToJava(styles.replace('--hiore-fill-', '--hiore-thumb-'), 'Bad.vue', 'p', 'Bad'),
+      { code: 'CSS_PANEL_TARGET' })
     const allJava = compileToJava(allControlsSfc, 'all-controls.vue', 'dev.hiore.testmod.generated', 'AllControlsAotScene')
     assert.ok(allJava.includes('new OreSurface(ctx, SurfaceVariant.CARD)'))
     assert.ok(allJava.includes('new OreSlider(ctx, SliderMode.DISCRETE_TICKS)'))

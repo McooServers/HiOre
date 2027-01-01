@@ -5,9 +5,9 @@ import dev.hiore.components.ComponentTree;
 import dev.hiore.components.OreModSwitcherDrawer;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
-import dev.hiore.components.platform.IInputEvent;
+import dev.hiore.core.geom.SceneTransform;
+import dev.hiore.theme.LayerTransition;
 import dev.hiore.components.platform.IInputSink;
-import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.scene.SceneInstance;
 import dev.hiore.components.scene.SceneModel;
 import dev.hiore.theme.OreTheme;
@@ -121,6 +121,22 @@ public final class HiOreHost {
         return create(null, scene, scene.theme(), null);
     }
 
+    /** Mount using a host-local font during creation, layout and extraction. */
+    public static HiOreHost mountHud(SceneModel scene, OreFonts.Family family) {
+        OreFonts.Family previous = OreFonts.pushScope(family);
+        try {
+            return mountHud(scene).setFontFamily(family);
+        } finally {
+            OreFonts.popScope(previous);
+        }
+    }
+
+    public HiOreHost setFontFamily(OreFonts.Family family) {
+        driver.fontFamily = family;
+        scene.tree().invalidate();
+        return this;
+    }
+
     static void renderHud(net.minecraft.client.gui.GuiGraphicsExtractor extractor, float delta) {
         for (HiOreHost host : hudHosts) {
             if (host.isMounted()) {
@@ -156,19 +172,8 @@ public final class HiOreHost {
                     if (layer != OreFabricScreenHost.RenderLayer.FOREGROUND) {
                         return;
                     }
-                    if (contain) {
-                        ctx.pushTransform(driver.offsetX(), driver.offsetY(), driver.scale());
-                        try {
-                            tree.renderBackground(ctx);
-                            tree.renderForeground(ctx);
-                        } finally {
-                            ctx.popTransform();
-                        }
-                    } else {
-                        tree.renderBackground(ctx);
-                        tree.renderForeground(ctx);
-                    }
-                }, (IInputSink.Routing) event -> dispatchInput(tree, event, driver, contain), gameObjects);
+                    driver.render(tree, ctx);
+                }, (IInputSink.Routing) event -> driver.dispatch(tree, event), gameObjects);
         fabricHost.managePointerInScene();
         fabricHost.setPreferredGuiScale(preferredGuiScale);
         HiOreHost host = new HiOreHost(screen, instance, fabricHost, gameObjects,
@@ -232,6 +237,7 @@ public final class HiOreHost {
             return;
         }
         lifecycle.detach();
+        scene.tree().overlayManager().clear();
         scene.tree().clearFocus();
         if (screen == null) {
             fabricHost.detach();
@@ -279,6 +285,7 @@ public final class HiOreHost {
             return;
         }
         int previousScale = OreGuiScale.pushScope(preferredGuiScale);
+        OreFonts.Family previousFont = OreFonts.pushScope(driver.fontFamily);
         try {
             HiOreHdFont.flushUploads();
             if (advance) {
@@ -286,36 +293,61 @@ public final class HiOreHost {
             } else {
                 driver.layout(OreGuiScale.width(), OreGuiScale.height(), sceneWidth, sceneHeight);
             }
+            driver.refresh(context.theme(), advance);
+            float gui = OreGuiScale.renderScale();
+            scene.tree().syncInputFrame(driver.projection, contain ? driver.offsetX() * gui : 0f,
+                    contain ? driver.offsetY() * gui : 0f, driver.scale() * gui);
             HiOreHdFont.flushUploads();
         } finally {
+            OreFonts.popScope(previousFont);
             OreGuiScale.popScope(previousScale);
-        }
-        if (contain) {
-            gameObjects.setFitTransform(driver.offsetX(), driver.offsetY(), driver.scale());
-        } else {
-            gameObjects.setFitTransform(0f, 0f, 1f);
         }
     }
 
-    /**
-     * Dispatches an input event to the tree. In {@link dev.hiore.api.FitPolicy#CONTAIN} mode the
-     * pointer/wheel coordinates are mapped from screen space back into the scene's base coordinates
-     * so hit-testing matches the scaled render; keyboard/char events pass through unchanged (E2).
-     */
-    private static boolean dispatchInput(ComponentTree tree, IInputEvent event,
-                                         SceneTickDriver driver, boolean contain) {
-        if (!contain || event == null) {
-            return tree.dispatch(event);
-        }
-        return switch (event.kind()) {
-            case POINTER_DOWN, POINTER_MOVE, POINTER_UP, WHEEL -> {
-                float scale = driver.scale();
-                float sceneX = (event.x() - driver.offsetX()) / scale;
-                float sceneY = (event.y() - driver.offsetY()) / scale;
-                yield tree.dispatch(new InputEvent(event.kind(), sceneX, sceneY, event.code(),
-                        event.modifiers(), event.character()));
-            }
-            default -> tree.dispatch(event);
-        };
+    private float blur = 1f;
+
+    /** Logical scene coordinates are always relative to the canvas, including with FitPolicy.NONE. */
+    public float sceneToScreenX(float x, float y) { return driver.screenX(x, y); }
+    public float sceneToScreenY(float x, float y) { return driver.screenY(x, y); }
+    public float screenToSceneX(float x, float y) { return driver.sceneX(x, y); }
+    public float screenToSceneY(float x, float y) { return driver.sceneY(x, y); }
+
+    public HiOreHost setSceneTransform(SceneTransform transform) {
+        driver.transform(transform == null ? SceneTransform.IDENTITY : transform, context.theme());
+        return this;
+    }
+
+    public HiOreHost setOnPointerLeave(Runnable callback) {
+        driver.onLeave(callback);
+        return this;
+    }
+
+    public HiOreHost setOpacity(float alpha) {
+        driver.opacity(alpha);
+        return this;
+    }
+
+    /** Start an entrance. Each host (including HUD groups) can have its own delay. */
+    public HiOreHost setTransition(LayerTransition transition) {
+        driver.transition(transition, context.theme());
+        return this;
+    }
+
+    public float transitionProgress() { return driver.progress.value(); }
+
+    public void setVisible(boolean visible, Runnable onExited) {
+        driver.visible(visible, context.theme(), onExited);
+    }
+
+    public HiOreHost setBlurProgress(float value) {
+        blur = dev.hiore.components.LayerProgress.unit(value);
+        return this;
+    }
+
+    private final SceneCompositor.Marker background = new SceneCompositor.Marker();
+
+    /** Call in the screen's background pass only. HiOreScreen does this automatically. */
+    public void extractBlur(net.minecraft.client.gui.GuiGraphicsExtractor extractor) {
+        background.blur(extractor, blur * transitionProgress());
     }
 }

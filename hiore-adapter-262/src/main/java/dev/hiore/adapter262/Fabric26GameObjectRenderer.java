@@ -46,28 +46,16 @@ public final class Fabric26GameObjectRenderer implements IGameObjectRenderer {
     private GuiGraphicsExtractor extractor;
     private IModelPreviewRenderer modelPreviewRenderer;
     private float partialTick;
-    private float fitOffsetX;
-    private float fitOffsetY;
-    private float fitScale = 1f;
 
     void setModelPreviewRenderer(IModelPreviewRenderer renderer) {
         this.modelPreviewRenderer = renderer;
     }
 
-    /**
-     * Syncs the current frame's fit transform (E2). {@code submitModel}/{@code submitEntity} map
-     * their HiOre-local rects into HiOre viewport space before converting to MC GUI coordinates;
-     * {@code submitItem} relies on the pose (which already carries the transform) and must not be
-     * double-scaled.
-     */
-    void setFitTransform(float offsetX, float offsetY, float fitScale) {
-        this.fitOffsetX = offsetX;
-        this.fitOffsetY = offsetY;
-        this.fitScale = fitScale;
-    }
-
     private Rect2f mapFit(Rect2f rect) {
-        return mapFit(rect, fitOffsetX, fitOffsetY, fitScale, fitRect);
+        // Picture-in-picture states ignore the GUI pose. Include scroll translations and fit once.
+        var pose = extractor.pose();
+        float gui = OreGuiScale.renderScale();
+        return mapFit(rect, pose.m20() / gui, pose.m21() / gui, pose.m00() / gui, fitRect);
     }
 
     /**
@@ -192,7 +180,7 @@ public final class Fabric26GameObjectRenderer implements IGameObjectRenderer {
         int right = left + Math.round(mapped.width() * oreScale);
         int bottom = top + Math.round(mapped.height() * oreScale);
         float scale = entityScale(rect.width(), rect.height(), state.boundingBoxWidth, state.boundingBoxHeight);
-        target.entity(state, scale * fitScale * oreScale, origin, rotation, pitchRotation,
+        target.entity(state, scale * target.pose().m00(), origin, rotation, pitchRotation,
                 left, top, right, bottom);
     }
 
