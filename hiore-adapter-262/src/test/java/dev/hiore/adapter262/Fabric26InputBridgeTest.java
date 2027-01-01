@@ -5,6 +5,7 @@ import dev.hiore.components.platform.IInputSink;
 import dev.hiore.components.platform.InputEvent;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +31,36 @@ class Fabric26InputBridgeTest {
         assertFalse(bridge.allow(move));
         assertFalse(bridge.allow(new InputEvent(IInputEvent.Kind.POINTER_UP, 0, 0, 0, 0, 0)));
         assertTrue(bridge.allow(move));
+    }
+
+    @Test
+    void windowExitDropsDragAndLateReleaseButAllowsImmediateReentry() {
+        int[] calls = {0}, exits = {0};
+        var bridge = new Fabric26InputBridge((IInputSink.Routing) event -> {
+            calls[0]++;
+            return true;
+        });
+        bridge.onWindowExit(() -> exits[0]++);
+        var down = new InputEvent(IInputEvent.Kind.POINTER_DOWN, 10, 10, 0, 0, 0);
+        var up = new InputEvent(IInputEvent.Kind.POINTER_UP, 10, 10, 0, 0, 0);
+        var drag = new InputEvent(IInputEvent.Kind.POINTER_MOVE, 10, 10, 0, 0, 0);
+        assertFalse(bridge.allow(down));
+        assertTrue(bridge.isPointerDown());
+        assertFalse(bridge.windowPresence(false));
+        assertFalse(bridge.windowPresence(false));
+        assertEquals(1, exits[0]);
+        assertFalse(bridge.isPointerDown());
+        assertFalse(bridge.allow(drag));
+        assertTrue(bridge.windowPresence(true));
+        assertTrue(bridge.consumePointerRefresh());
+        assertFalse(bridge.allow(up));
+        assertEquals(1, calls[0]);
+        assertFalse(bridge.allow(down));
+        bridge.windowPresence(false);
+        bridge.windowPresence(true);
+        assertFalse(bridge.allow(down));
+        assertFalse(bridge.allow(up));
+        assertEquals(4, calls[0]);
     }
 
     @Test

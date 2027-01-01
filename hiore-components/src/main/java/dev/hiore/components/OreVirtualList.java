@@ -41,7 +41,7 @@ public final class OreVirtualList<T> extends OreWidget {
     private final Rect2f thumb = new Rect2f();
     private boolean draggingThumb;
     private float dragOffset;
-    private OreInteractive pressedRow;
+    private OreWidget pressedRow;
     private ComponentTree inputTree;
 
     boolean hasPointerCapture() {
@@ -344,6 +344,12 @@ public final class OreVirtualList<T> extends OreWidget {
     }
 
     @Override
+    void cancelPress() {
+        draggingThumb = false;
+        cancelRowPress();
+    }
+
+    @Override
     public boolean pointerUp(float x, float y) {
         if (draggingThumb) {
             draggingThumb = false;
@@ -569,12 +575,12 @@ public final class OreVirtualList<T> extends OreWidget {
             return switch (action) {
                 case DOWN -> {
                     boolean captured = row.pointerDown(x, y);
-                    if (captured && row instanceof OreInteractive interactive) pressedRow = interactive;
+                    if (captured) pressedRow = row;
                     yield captured;
                 }
                 case UP -> {
-                    if (!bounds().contains(x, y) && row instanceof OreInteractive interactive) {
-                        interactive.cancelPress();
+                    if (!bounds().contains(x, y)) {
+                        row.cancelPress();
                         yield false;
                     }
                     yield row.pointerUp(x, y);

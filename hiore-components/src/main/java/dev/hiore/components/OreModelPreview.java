@@ -199,6 +199,11 @@ public final class OreModelPreview extends OreWidget {
     }
 
     @Override
+    void cancelPress() {
+        dragging = false;
+    }
+
+    @Override
     public boolean pointerUp(float x, float y) {
         if (!dragging) {
             return false;

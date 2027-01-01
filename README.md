@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.92.117+26.2" src="https://img.shields.io/badge/Version-26.92.117%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.95.119+26.2" src="https://img.shields.io/badge/Version-26.95.119%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,31 +34,30 @@
 
 ---
 
-## 26.92.117+26.2 更新说明
+## 26.95.119+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本版新增 4 项界面能力，修复 2 项预览问题。默认主题仍为 Ore。
+本版新增 3 项能力，修复 2 个问题。默认主题仍为 Ore。
 
 ### 新增
 
-- **分段器文字色**　`setLabelColors(normal, selected, muted, disabled)` 支持四个独立的颜色 Token。浅色胶囊经过文字时，已覆盖部分使用选中色。Vue 可用 `--hiore-label-selected-color: var(--color-text-on-light)`。
-- **按需预热**　`HiOreHost.prepareResources(scene)` 可分批准备字体、常用字形、SVG、面板和合成管线。无需挂载 HUD 或显示界面，不改变全局字体。资源重载后可继续使用原计划。
-- **双页切换**　`OrePageTurn` 支持前后方向、X/Y 轴、转角、透视和时长。连续点击可反转，旧页退出输入树，完成后解除引用。减少动态时立即切换。
-- **平滑滚动合成**　`OreScrollPane.setSmoothCompositing(true)` 按整数物理像素提交内容，整层补回小数位移。裁剪框和滚动条保持独立，命中使用原始浮点位置。此功能默认关闭。
+- **通用布局预热**　在 `HiOreHost.prepareResources(scene)` 后调用 `.layout()`，分批准备布局引擎、基础控件和宿主布局。使用 HiOre 内置样例，不执行接入方的控件工厂，也不挂载 Screen 或 HUD。
+- **窗口指针查询**　在客户端线程调用 `HiOreHost.isPointerInWindow()`，可区分移入场景留白与离开游戏窗口。视差可在留白处继续跟随鼠标，窗口失焦时回正。
+- **精确尺寸 SVG 预热**　`svg(icon, 13f, tint)` 可按实际逻辑边长准备图标，保留原有 SizeToken 用法。大小和颜色与绘制一致时，首帧可以直接复用缓存。
 
 ### 修复
 
-- HiOre 实体与按标准整数框提交的模型预览，在原版 PIP 贴图时补回左上角的取整误差。自带变换的预览沿用自己的姿态。
-- 同一帧的多个实体预览独立保存旋转和位移，避免后提交的预览覆盖前一行的姿态。
+- 原版资源加载期间，预热计划会等待资源可用再推进，避免过早编译 GPU 管线失败。
+- 指针离窗或游戏失焦时，已挂载场景取消按压和拖动。指针回到同一位置能恢复悬停，延迟到达的松开事件不会触发点击。
 
 ### 升级
 
-**玩家**　将旧前置包换成 `hiore2.0-26.92.117+26.2.jar`，已安装展示包的玩家请一并更新。按 `F8` 翻到第 29 页可试用深色底、白色胶囊、平滑滚动和双页反转。
+**玩家**　将旧前置包换成 `hiore2.0-26.95.119+26.2.jar`，如已安装展示包请一并更新。
 
-**开发者**　同步更新运行库、`dev.hiore.vue` 和最低依赖，重新编译 Vue 页面。预热时间预算只在任务之间检查，单次驱动编译或纹理上传可能超时，建议在加载阶段提前准备管线。平滑滚动会额外使用离屏图层。
+**开发者**　需要新接口时，请同步升级编译依赖和最低运行版本。布局预热默认关闭。继续在客户端每帧调用一次 `advance`，时间预算在任务间检查，单次驱动编译或纹理上传仍可能超时。
 
-[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [按需预热](https://github.com/McooServers/HiOre/wiki/Getting-Started#按需预热) · [Vue 分段器](https://github.com/McooServers/HiOre/wiki/Vue-AOT#68-分段器文字色) · [双页切换](https://github.com/McooServers/HiOre/wiki/Components-Navigation#双页切换) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
+[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [按需预热](https://github.com/McooServers/HiOre/wiki/Getting-Started#按需预热) · [窗口与场景边界](https://github.com/McooServers/HiOre/wiki/Getting-Started#窗口与场景边界) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
 ## HiOre 2.0 核心亮点
 
@@ -107,7 +106,7 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.92.117%2B26.2) 下载 **`hiore2.0-26.92.117+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.95.119%2B26.2) 下载 **`hiore2.0-26.95.119+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
 可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 需要同版本的独立前置包。按 `F8` 打开 Showcase，在第 25–29 页查看面板、连续笔画、控件材质、滚动与翻页示例。
 
@@ -122,7 +121,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.92.117+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.95.119+26.2"
 }
 ```
 
@@ -150,7 +149,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.92.117+26.2'
+    id 'dev.hiore.vue' version '26.95.119+26.2'
 }
 
 loom {
@@ -215,13 +214,18 @@ var scene = dev.hiore.components.scene.SceneBuilder.create(880, 495)
 
 ```java
 var warmup = dev.hiore.adapter262.HiOreHost.prepareResources(scene)
+    .layout()
     .font(dev.hiore.adapter262.OreFonts.Family.HARMONY)
     .glyphs(dev.hiore.theme.TypeRole.BODY, "概览 外观 声音 操作 0123456789")
     .glyphs(dev.hiore.theme.TypeRole.DISPLAY, "GARAGE")
     .panels().layers();
 ```
 
-在客户端线程每帧调用一次 `warmup.advance(8, java.time.Duration.ofMillis(2))`。返回 `true` 表示已完成。后台加载期间单次进度可能不变，避免在循环里等待。资源重载或有效缩放改变后，原计划重新分批执行。详见 [SVG、预算与作用域](https://github.com/McooServers/HiOre/wiki/Getting-Started#按需预热)。
+在客户端线程每帧调用一次 `warmup.advance(8, java.time.Duration.ofMillis(2))`。返回 `true` 表示已完成。原版资源未就绪或后台工作进行时，进度可能暂时不变。等到下一帧再推进。资源重载或有效缩放改变后，原计划重新分批执行。详见 [SVG、预算与作用域](https://github.com/McooServers/HiOre/wiki/Getting-Started#按需预热)。
+
+#### 窗口与场景边界
+
+在客户端的 `beforeExtract` 里调用 `HiOreHost.isPointerInWindow()` 可以判断指针是否在获得焦点的游戏客户区内。场景使用 `CONTAIN` 时，留白也属于窗口。需要在离开投影后的场景边界时执行操作，可继续使用 `host.setOnPointerLeave(...)`。
 
 #### 玻璃面板
 
@@ -277,7 +281,7 @@ dev.hiore.adapter262.HiOreScreen.open(page.scene(theme));
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.92.117+26.2"
+    "hiore": ">=26.95.119+26.2"
   }
 }
 ```

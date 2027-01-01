@@ -119,8 +119,10 @@ public abstract class OreInteractive extends OreWidget {
         }
     }
 
+    @Override
     void cancelPress() {
         pressed = false;
+        outside = false;
     }
 
     @Override

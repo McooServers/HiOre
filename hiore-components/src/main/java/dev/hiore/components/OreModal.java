@@ -385,6 +385,12 @@ public final class OreModal extends OreWidget {
         return handleEvent(new InputEvent(IInputEvent.Kind.POINTER_DOWN, x, y, 0, 0, '\0'));
     }
 
+    @Override
+    void cancelPress() {
+        closeHovered = false;
+        if (contentTree != null) contentTree.cancelPointer();
+    }
+
     private void updateCloseHover(float x, float y) {
         if (custom) {
             if (modalRect.isEmpty()) {

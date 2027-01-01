@@ -1,6 +1,10 @@
 package dev.hiore.adapter262;
 
 import dev.hiore.api.FitPolicy;
+import dev.hiore.components.ComponentTree;
+import dev.hiore.components.OreWidget;
+import dev.hiore.components.platform.IInputEvent;
+import dev.hiore.components.platform.InputEvent;
 import dev.hiore.core.geom.Rect2f;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +33,31 @@ class SceneTickDriverFitTest {
                 org.junit.jupiter.api.Assertions.assertTrue(driver.projection.identity());
             }
         }
+    }
+
+    @Test
+    void sceneMarginAndWindowLeaveAreSeparateAndReentryAtRestWorks() {
+        var driver = driver(FitPolicy.CONTAIN, 0.1f, 1, 0, new Capture());
+        driver.layout(1200, 495, 880, 495);
+        var tree = new ComponentTree(new OreWidget(null) { });
+        int[] exits = {0};
+        driver.onLeave(() -> exits[0]++);
+        var inside = new InputEvent(IInputEvent.Kind.POINTER_MOVE, 161, 200, 0, 0, 0);
+        var margin = new InputEvent(IInputEvent.Kind.POINTER_MOVE, 159, 200, 0, 0, 0);
+        driver.dispatch(tree, inside);
+        driver.dispatch(tree, margin);
+        driver.cancelPointer(tree);
+        assertEquals(1, exits[0]);
+        driver.dispatch(tree, inside);
+        driver.transform(new dev.hiore.core.geom.SceneTransform(6, 0, 1, 0, 0, 1350),
+                dev.hiore.theme.OreTokens.DARK);
+        driver.dispatch(tree, inside);
+        assertEquals(2, exits[0]);
+        driver.transform(dev.hiore.core.geom.SceneTransform.IDENTITY, dev.hiore.theme.OreTokens.DARK);
+        driver.dispatch(tree, inside);
+        driver.cancelPointer(tree);
+        driver.cancelPointer(tree);
+        assertEquals(3, exits[0]);
     }
 
     @Test

@@ -243,6 +243,10 @@ public abstract class OreWidget {
     public void setHovered(boolean hovered) {
     }
 
+    /** End a captured gesture without firing the release action or changing keyboard focus. */
+    void cancelPress() {
+    }
+
     public boolean pointerDown(float x, float y) {
         return false;
     }

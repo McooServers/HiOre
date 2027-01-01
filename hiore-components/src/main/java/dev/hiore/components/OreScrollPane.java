@@ -210,6 +210,11 @@ public final class OreScrollPane extends OreWidget {
     }
 
     @Override
+    void cancelPress() {
+        draggingThumb = false;
+    }
+
+    @Override
     public boolean pointerUp(float x, float y) {
         if (!draggingThumb) {
             return false;

@@ -40,7 +40,7 @@ public final class OreFabricScreenHost implements IScreenHost {
 
     private final Screen screen;
     private final Fabric26RenderContext context;
-    private boolean scenePointer;
+    private Runnable cancelPointer;
     private final RenderCallback callback;
     private final IInputSink inputSink;
     private final PassivePointerTracker pointerTracker = new PassivePointerTracker();
@@ -71,13 +71,13 @@ public final class OreFabricScreenHost implements IScreenHost {
         LOG.info("[hiore] screen host attached to {}", screen.getClass().getSimpleName());
     }
 
-    void managePointerInScene() {
-        scenePointer = true;
+    void managePointerInScene(Runnable cancel) {
+        cancelPointer = cancel;
         if (screen == null) context.openPanels();
     }
 
     private void bindScreenEvents() {
-        if (!scenePointer) {
+        if (cancelPointer == null) {
             ScreenEvents.beforeExtract(screen).register((s, extractor, mouseX, mouseY, tickDelta) -> {
                 if (attached) {
                     dispatchPassivePointer(mouseX, mouseY);
@@ -93,6 +93,7 @@ public final class OreFabricScreenHost implements IScreenHost {
         }
         pointerTracker.reset();
         inputBridge = new Fabric26InputBridge(screen, inputSink, preferredGuiScale);
+        inputBridge.onWindowExit(cancelPointer);
     }
 
     /**
@@ -170,7 +171,11 @@ public final class OreFabricScreenHost implements IScreenHost {
         if (bridge == null) {
             return;
         }
-        boolean refresh = bridge.consumePointerRefresh() || scenePointer;
+        if (cancelPointer != null && !bridge.windowPresence(HiOreHost.isPointerInWindow())) {
+            pointerTracker.reset();
+            return;
+        }
+        boolean refresh = bridge.consumePointerRefresh() || cancelPointer != null;
         if (pointerTracker.shouldDispatch(mouseX, mouseY, bridge.isPointerDown(), refresh)) {
             bridge.forwardPointerMove(mouseX, mouseY);
         }

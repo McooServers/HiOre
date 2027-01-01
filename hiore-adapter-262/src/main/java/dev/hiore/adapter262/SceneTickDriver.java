@@ -92,6 +92,17 @@ final class SceneTickDriver {
     void opacity(float value) { opacity = LayerProgress.unit(value); }
     void onLeave(Runnable callback) { leave = callback; }
 
+    void cancelPointer(ComponentTree tree) {
+        tree.cancelPointer();
+        pointerInside(false);
+    }
+
+    private void pointerInside(boolean hit) {
+        boolean left = inside && !hit;
+        inside = hit;
+        if (left && leave != null) leave.run();
+    }
+
     void transition(LayerTransition style, OreTheme theme) {
         transition = style;
         progress.snap(style == null);
@@ -155,8 +166,7 @@ final class SceneTickDriver {
             case POINTER_DOWN, POINTER_MOVE, POINTER_UP, WHEEL -> {
                 float x = sceneX(event.x(), event.y()), y = sceneY(event.x(), event.y());
                 boolean hit = x >= 0 && y >= 0 && x < viewport.width() && y < viewport.height();
-                if (inside && !hit && leave != null) leave.run();
-                inside = hit;
+                pointerInside(hit);
                 if (fit() || !projection.identity()) {
                     return tree.dispatch(new InputEvent(event.kind(), x + viewport.x(), y + viewport.y(),
                             event.code(), event.modifiers(), event.character()));

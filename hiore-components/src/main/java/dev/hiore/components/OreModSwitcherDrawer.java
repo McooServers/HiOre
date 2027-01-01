@@ -151,6 +151,11 @@ public final class OreModSwitcherDrawer extends OreWidget {
         }
     }
 
+    @Override
+    void cancelPress() {
+        closeHovered = false;
+    }
+
     private void updateCloseHover(float x, float y) {
         closeHovered = closeRect.contains(x, y);
     }

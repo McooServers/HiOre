@@ -12,6 +12,7 @@ import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.TypeRole;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.screens.LoadingOverlay;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -34,6 +35,8 @@ public final class ResourcePreparation implements AutoCloseable {
     private OreFonts.Family family;
     private PanelAtlas atlas;
     private CompletableFuture<int[]> raster;
+    private CompletableFuture<Void> engine;
+    private CompletableFuture<LayoutPreparation> sample;
     private boolean started;
     private boolean closed;
     private int epoch = -1;
@@ -45,6 +48,15 @@ public final class ResourcePreparation implements AutoCloseable {
 
     ResourcePreparation(SceneModel scene) {
         this.scene = Objects.requireNonNull(scene, "scene");
+    }
+
+    /** Warm the layout engine, basic controls and host layout using only HiOre-owned data. */
+    public ResourcePreparation layout() {
+        configuring();
+        requested.add(Stage.ENGINE);
+        requested.add(Stage.CONTROLS);
+        requested.add(Stage.LAYOUT);
+        return this;
     }
 
     /** Select a local family. Omitting this uses the current global family or custom face. */
@@ -72,8 +84,16 @@ public final class ResourcePreparation implements AutoCloseable {
 
     /** Use the same registered document, logical size and currentColor role as OreIcon. */
     public ResourcePreparation svg(IconKey key, SizeToken size, ColorRole tint) {
+        return svg(key, Objects.requireNonNull(size, "size").value(), tint);
+    }
+
+    /** Cache key for an already resolved icon size in logical units, before GUI and Fit scaling. */
+    public ResourcePreparation svg(IconKey key, float logicalSize, ColorRole tint) {
         configuring();
-        requested.add(new Svg(Objects.requireNonNull(key), Objects.requireNonNull(size), Objects.requireNonNull(tint)));
+        if (!(logicalSize > 0) || !Float.isFinite(logicalSize)) {
+            throw new IllegalArgumentException("SVG logical size must be finite and positive");
+        }
+        requested.add(new Svg(Objects.requireNonNull(key), logicalSize, Objects.requireNonNull(tint)));
         return this;
     }
 
@@ -113,6 +133,8 @@ public final class ResourcePreparation implements AutoCloseable {
             requested.clear();
             started = true;
         }
+        // CLIENT_STARTED can precede the initial shader reload. Never touch a half-loaded pipeline.
+        if (!resourcesReady(client)) return false;
         int previous = OreGuiScale.pushScope(scene.preferredGuiScale());
         OreFonts.Family oldFont = OreFonts.pushScope(family);
         try {
@@ -129,8 +151,16 @@ public final class ResourcePreparation implements AutoCloseable {
         }
     }
 
+    private static boolean resourcesReady(Minecraft client) {
+        return client.isGameLoadFinished() && !(client.gui.overlay() instanceof LoadingOverlay);
+    }
+
     public boolean isReady() {
-        if (!started || closed || epoch != revision || cursor != work.size()) return false;
+        return started && !closed && cursor == work.size() && currentGeneration();
+    }
+
+    private boolean currentGeneration() {
+        if (epoch != revision || !resourcesReady(Minecraft.getInstance())) return false;
         int previous = OreGuiScale.pushScope(scene.preferredGuiScale());
         OreFonts.Family oldFont = OreFonts.pushScope(family);
         try {
@@ -142,7 +172,9 @@ public final class ResourcePreparation implements AutoCloseable {
         }
     }
 
-    public int completed() { return closed || epoch != revision ? 0 : cursor; }
+    public int completed() {
+        return !closed && cursor != 0 && currentGeneration() ? cursor : 0;
+    }
 
     public int total() {
         if (closed) return 0;
@@ -160,7 +192,7 @@ public final class ResourcePreparation implements AutoCloseable {
         float factor = currentFit();
         int font = OreFonts.generation();
         if (epoch == revision && gui == scale && fit == factor && vanilla == nativeScale && fontGeneration == font) return;
-        raster = null;
+        discardPending();
         epoch = revision;
         gui = scale;
         vanilla = nativeScale;
@@ -169,10 +201,17 @@ public final class ResourcePreparation implements AutoCloseable {
         cursor = 0;
     }
 
+    private void discardPending() {
+        // Workers never capture the plan or the scene. Discard late results after close or reload.
+        raster = null;
+        engine = null;
+        sample = null;
+    }
+
     @Override
     public void close() {
         closed = true;
-        raster = null;
+        discardPending();
         if (atlas != null) {
             atlas.release();
             atlas = null;
@@ -196,10 +235,31 @@ public final class ResourcePreparation implements AutoCloseable {
     }
 
     private enum Stage implements Job {
-        FONT, UPLOAD, ATLAS, SDF, PANEL, BLEND, COMPOSITE, BACKDROP;
+        ENGINE, CONTROLS, LAYOUT, FONT, UPLOAD, ATLAS, SDF, PANEL, BLEND, COMPOSITE, BACKDROP;
 
         public boolean run(ResourcePreparation plan) {
             switch (this) {
+                case ENGINE -> {
+                    if (plan.engine == null) plan.engine = CompletableFuture.runAsync(LayoutPreparation::engine);
+                    if (!plan.engine.isDone()) return false;
+                    plan.engine.join();
+                    plan.engine = null;
+                }
+                case CONTROLS -> {
+                    if (plan.sample == null) plan.sample = LayoutPreparation.controls();
+                    if (!plan.sample.isDone()) return false;
+                    plan.sample.join();
+                }
+                case LAYOUT -> {
+                    // Layout alone must not implicitly load the requested or global custom face.
+                    OreFonts.Family previous = OreFonts.pushScope(OreFonts.Family.DEFAULT);
+                    try {
+                        plan.sample.join().layout();
+                        plan.sample = null;
+                    } finally {
+                        OreFonts.popScope(previous);
+                    }
+                }
                 case FONT -> {
                     if (OreFonts.isHdFontActive()) {
                         if (OreFonts.customFontId() == null && !HiOreHdFont.prepareBuiltIn()) return false;
@@ -244,11 +304,11 @@ public final class ResourcePreparation implements AutoCloseable {
         }
     }
 
-    private record Svg(IconKey key, SizeToken size, ColorRole tint) implements Job {
+    private record Svg(IconKey key, float size, ColorRole tint) implements Job {
         public boolean run(ResourcePreparation plan) {
             var document = IconRegistry.getSvg(key);
             if (document == null) throw new IllegalArgumentException("Unregistered SVG " + key.id());
-            int px = SvgTextureCache.physicalSize(size.value(), plan.vanilla, OreGuiScale.renderScale() * plan.fit);
+            int px = SvgTextureCache.physicalSize(size, plan.vanilla, OreGuiScale.renderScale() * plan.fit);
             int color = document.usesCurrentColor() ? plan.scene.theme().color(tint) : -1;
             if (SvgTextureCache.ready(document, px, color)) {
                 plan.raster = null;

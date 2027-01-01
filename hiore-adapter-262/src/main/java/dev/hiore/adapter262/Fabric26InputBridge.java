@@ -15,6 +15,9 @@ public final class Fabric26InputBridge {
     private boolean pointerRefresh;
     private InputEvent passiveMove;
     private int consumedButton = -1;
+    private int cancelledButton = -1;
+    private boolean inWindow = true;
+    private Runnable windowExit;
 
     Fabric26InputBridge(IInputSink sink) {
         if (sink == null) {
@@ -60,9 +63,49 @@ public final class Fabric26InputBridge {
                         event.codepoint(), 0, event.codepoint())));
     }
 
+    void onWindowExit(Runnable cancel) {
+        windowExit = cancel;
+    }
+
+    boolean windowPresence(boolean inside) {
+        if (inWindow == inside) return inside;
+        inWindow = inside;
+        pointerRefresh = true;
+        if (!inside) {
+            pointerDown = false;
+            if (consumedButton >= 0) cancelledButton = consumedButton;
+            consumedButton = -1;
+            if (windowExit != null) windowExit.run();
+        }
+        return inside;
+    }
+
     boolean allow(IInputEvent event) {
         if (!active) {
             return true;
+        }
+        // A release may arrive after focus returns. It still belongs to the cancelled press.
+        if (cancelledButton >= 0 && cancelledButton == event.code()) {
+            switch (event.kind()) {
+                case POINTER_DOWN -> cancelledButton = -1;
+                case POINTER_MOVE -> { return false; }
+                case POINTER_UP -> {
+                    cancelledButton = -1;
+                    return false;
+                }
+                default -> { }
+            }
+        }
+        switch (event.kind()) {
+            case POINTER_DOWN, POINTER_MOVE, POINTER_UP, WHEEL -> {
+                if (!inWindow) return true;
+                if (event.kind() == IInputEvent.Kind.POINTER_DOWN) pointerDown = true;
+                if (event.kind() == IInputEvent.Kind.POINTER_UP) {
+                    pointerDown = false;
+                    pointerRefresh = true;
+                }
+            }
+            default -> { }
         }
         if (sink instanceof IInputSink.Routing routing) {
             boolean consumed = routing.dispatch(event);
@@ -126,12 +169,8 @@ public final class Fabric26InputBridge {
         if (!active) {
             return true;
         }
-        if (kind == IInputEvent.Kind.POINTER_DOWN) {
-            pointerDown = true;
-        } else if (kind == IInputEvent.Kind.POINTER_UP) {
-            pointerDown = false;
-            pointerRefresh = true;
-        }
+        // A drag or release can arrive before the next beforeExtract, even with stale coordinates.
+        if (windowExit != null) windowPresence(HiOreHost.isPointerInWindow());
         int previous = OreGuiScale.pushScope(guiScale);
         try {
             return allow(new InputEvent(kind, OreGuiScale.toOreX((float) x),

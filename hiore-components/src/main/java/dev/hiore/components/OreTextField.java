@@ -236,6 +236,12 @@ public final class OreTextField extends OreInteractive {
     }
 
     @Override
+    void cancelPress() {
+        super.cancelPress();
+        dragging = false;
+    }
+
+    @Override
     public boolean pointerUp(float x, float y) {
         if (!dragging) {
             return false;

@@ -281,6 +281,17 @@ public final class OverlayManager {
         }
     }
 
+    void cancelPointer() {
+        for (Entry entry : stack) {
+            if (!entry.active || entry.passive) continue;
+            try {
+                entry.widget.cancelPress();
+            } catch (Throwable throwable) {
+                quarantine(entry, "overlayCancel", throwable);
+            }
+        }
+    }
+
     public boolean dispatch(IInputEvent event) {
         if (event.kind() == IInputEvent.Kind.KEY_DOWN && event.code() == KeyCodes.ESCAPE) {
             return closeTop();

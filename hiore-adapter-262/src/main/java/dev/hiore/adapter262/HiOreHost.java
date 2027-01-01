@@ -12,7 +12,9 @@ import dev.hiore.components.scene.SceneInstance;
 import dev.hiore.components.scene.SceneModel;
 import dev.hiore.theme.OreTheme;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -153,15 +155,9 @@ public final class HiOreHost {
 
     private static HiOreHost create(Screen screen, SceneModel scene, OreTheme theme,
                                     IModelPreviewRenderer modelPreviewRenderer) {
-        Fabric26TextSource textSource = new Fabric26TextSource();
-        Fabric26TextMeasurer measurer = new Fabric26TextMeasurer(textSource, theme);
         Fabric26GameObjectRenderer gameObjects = new Fabric26GameObjectRenderer();
         gameObjects.setModelPreviewRenderer(modelPreviewRenderer);
-        Fabric26TimeSource timeSource = new Fabric26TimeSource();
-        ComponentContext context = new ComponentContext(theme, textSource, measurer,
-                new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
-                timeSource, gameObjects)
-                .setResourceProvider(new Fabric26ResourceProvider(theme));
+        ComponentContext context = createContext(theme, gameObjects);
         if (screen != null) {
             context.setTextInputFactory(limit -> new Fabric26TextFieldHost(screen, limit));
         }
@@ -176,16 +172,15 @@ public final class HiOreHost {
         ComponentTree tree = instance.tree();
         tree.clearFocus();
         boolean contain = scene.fitPolicy() == dev.hiore.api.FitPolicy.CONTAIN;
-        SceneTickDriver driver = new SceneTickDriver(timeSource, instance::layout, instance::update,
-                scene.fitPolicy(), scene.minFitScale(), scene.maxFitScale(), scene.fitMargin());
-        OreFabricScreenHost fabricHost = new OreFabricScreenHost(screen, theme, textSource,
+        SceneTickDriver driver = createDriver(scene, instance, context);
+        OreFabricScreenHost fabricHost = new OreFabricScreenHost(screen, theme, context.textSource(),
                 (ctx, layer, tickDelta) -> {
                     if (layer != OreFabricScreenHost.RenderLayer.FOREGROUND) {
                         return;
                     }
                     driver.render(tree, ctx);
                 }, (IInputSink.Routing) event -> driver.dispatch(tree, event), gameObjects);
-        fabricHost.managePointerInScene();
+        fabricHost.managePointerInScene(() -> driver.cancelPointer(tree));
         fabricHost.setPreferredGuiScale(preferredGuiScale);
         HiOreHost host = new HiOreHost(screen, instance, fabricHost, gameObjects,
                 scene.width(), scene.height(), driver, contain, preferredGuiScale, context);
@@ -201,6 +196,18 @@ public final class HiOreHost {
         }
         host.prepare(false);
         return host;
+    }
+
+    static ComponentContext createContext(OreTheme theme, Fabric26GameObjectRenderer gameObjects) {
+        Fabric26TextSource source = new Fabric26TextSource();
+        return new ComponentContext(theme, source, new Fabric26TextMeasurer(source, theme),
+                new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
+                new Fabric26TimeSource(), gameObjects).setResourceProvider(new Fabric26ResourceProvider(theme));
+    }
+
+    static SceneTickDriver createDriver(SceneModel model, SceneInstance instance, ComponentContext context) {
+        return new SceneTickDriver(context.time(), instance::layout, instance::update,
+                model.fitPolicy(), model.minFitScale(), model.maxFitScale(), model.fitMargin());
     }
 
     public SceneInstance scene() {
@@ -248,6 +255,7 @@ public final class HiOreHost {
             return;
         }
         lifecycle.detach();
+        scene.tree().cancelPointer();
         scene.tree().overlayManager().clear();
         scene.tree().clearFocus();
         if (screen == null) {
@@ -265,6 +273,7 @@ public final class HiOreHost {
     private void onBeforeInit() {
         if (lifecycle.beforeInit()) {
             hooks.invalidate();
+            scene.tree().cancelPointer();
         }
     }
 
@@ -328,6 +337,19 @@ public final class HiOreHost {
         return this;
     }
 
+    /**
+     * Live client-area hover, independent of the scene projection, Fit margins and the last move.
+     * Query on the client thread. Inactive or minimized windows return false.
+     */
+    public static boolean isPointerInWindow() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || !client.isSameThread()) return false;
+        var window = client.getWindow();
+        return window != null && window.isFocused() && !window.isIconified() && window.handle() != 0
+                && GLFW.glfwGetWindowAttrib(window.handle(), GLFW.GLFW_HOVERED) == GLFW.GLFW_TRUE;
+    }
+
+    /** Scene-level leave, including crossing into a letterbox margin while still in the window. */
     public HiOreHost setOnPointerLeave(Runnable callback) {
         driver.onLeave(callback);
         return this;

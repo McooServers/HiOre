@@ -212,12 +212,27 @@ public final class ComponentTree {
         overlayManager.render(ctx);
     }
 
+    /** Cancel mouse capture on window exit or focus loss. Never synthesize a click or blur a field. */
+    public void cancelPointer() {
+        cancelCapture();
+        updateHover(null);
+        overlayManager.cancelPointer();
+    }
+
+    private void cancelCapture() {
+        OreWidget target = captured;
+        captured = null;
+        if (target == null || target.isQuarantined()) return;
+        try {
+            target.cancelPress();
+        } catch (Throwable throwable) {
+            target.quarantine("cancelPress", throwable);
+        }
+    }
+
     /** A detached page may remain drawable, but never retain capture, focus or tab stops. */
     void pageChanged() {
-        if (captured != null && !attached(captured)) {
-            if (captured instanceof OreInteractive control) control.cancelPress();
-            captured = null;
-        }
+        if (captured != null && !attached(captured)) cancelCapture();
         if (hovered != null && !attached(hovered)) updateHover(null);
         if (focused != null && !attached(focused)) setFocused(null);
         if (savedFocus != null && !attached(savedFocus)) savedFocus = null;
@@ -229,9 +244,7 @@ public final class ComponentTree {
             return false;
         }
         // A reactive update may remove a target between down and up, before the next layout.
-        if (captured != null && !attached(captured)) {
-            captured = null;
-        }
+        if (captured != null && !attached(captured)) cancelCapture();
         if (hovered != null && !attached(hovered)) {
             updateHover(null);
         }
