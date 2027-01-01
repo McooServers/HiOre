@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
@@ -30,6 +31,8 @@ public final class HiOreClientInit implements ClientModInitializer {
                 OPEN_MENU_KEY, InputConstants.Type.KEYSYM, InputConstants.KEY_H, category));
         boolean[] openKeyDown = new boolean[1];
         ClientTickEvents.END_CLIENT_TICK.register(SvgTextureCache::prepare);
+        ClientTickEvents.END_CLIENT_TICK.register(PanelAtlas::tick);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(PanelAtlas::closeAll);
         ClientTickEvents.END_CLIENT_TICK.register(HiOreHdFont::flushUploads);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (openMenu.consumeClick() && Minecraft.getInstance().gui.screen() == null) {

@@ -3,7 +3,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const { parse, parseCache, version } = require('@vue/compiler-sfc')
 const babel = require('@babel/parser')
-const { parseStyles, resolveClassLayout, mergeLayout } = require('./parse-css.cjs')
+const { parseStyles, resolveClassLayout, mergeLayout, hasPanelStyle } = require('./parse-css.cjs')
 
 const exampleProbeDir = process.env.HIORE_PROBE_DIR
   ? path.resolve(process.env.HIORE_PROBE_DIR)
@@ -201,15 +201,16 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   }
 
   const cssMap = parseStyles(d.styles, schema, file, fail)
-  if (!d.template || !d.scriptSetup || d.script || d.scriptSetup.lang !== 'ts') {
+  const roots = d.template?.ast.children.filter(node => node.type !== 3) || []
+  const standalone = roots.length === 1 && roots[0].tag === 'surface'
+  if (!d.template || d.script || (d.scriptSetup ? d.scriptSetup.lang !== 'ts' : !standalone)) {
     throw Object.assign(Error(file + ' 需要 template 和 script setup lang="ts"'), { code: 'TEMPLATE' })
   }
 
-  const roots = d.template.ast.children.filter(node => node.type !== 3)
-  if (roots.length !== 1 || !Object.hasOwn(schema.roots, roots[0].tag)) {
-    fail(d.template, 'AOT 仅支持单个受支持的根节点: ' + Object.keys(schema.roots).join(' / '), 'UNSUPPORTED_ROOT')
+  if (!standalone && (roots.length !== 1 || !Object.hasOwn(schema.roots, roots[0].tag))) {
+    fail(d.template, 'AOT 仅支持单个根节点 form / hub / surface', 'UNSUPPORTED_ROOT')
   }
-  const root = roots[0]
+  const root = standalone ? { tag: 'form', props: [], children: roots, loc: d.template.loc } : roots[0]
   const rootTag = root.tag
   const rootRoles = schema.roots[rootTag].roles
   const allowedProps = propsForRoot(rootTag)
@@ -223,8 +224,8 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     theme = p.value.content
   }
 
-  const scriptStartLine = d.scriptSetup.loc.start.line - 1
-  const program = babel.parse(d.scriptSetup.content, {
+  const scriptStartLine = (d.scriptSetup?.loc.start.line ?? 1) - 1
+  const program = babel.parse(d.scriptSetup?.content ?? '', {
     sourceType: 'module',
     plugins: ['typescript']
   }).program
@@ -751,7 +752,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     return k === 'int' || k === 'float' || k === 'double'
   }
 
-  function resolveNodeClassLayout(props) {
+  function resolveNodeClassLayout(props, surface = false) {
     let classLayout = {}
     for (const p of props) {
       const key = p.type === 6 ? p.name : p.rawName
@@ -760,7 +761,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       }
       if (key === 'class') {
         if (p.type !== 6) fail(p, 'class 仅支持静态类名', 'UNSUPPORTED_SYNTAX')
-        classLayout = mergeLayout(classLayout, resolveClassLayout(p.value?.content ?? '', cssMap, p, fail))
+        classLayout = mergeLayout(classLayout, resolveClassLayout(p.value?.content ?? '', cssMap, p, fail, surface))
       }
     }
     if (classLayout.paddingInsets || classLayout.marginInsets) usesInsets = true
@@ -787,8 +788,13 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     return dir === 'row' || dir === 'row-reverse'
   }
 
+  function metric(token) {
+    const accessor = token.startsWith('Space.') ? 'space' : 'size'
+    return 'ctx.theme().' + accessor + '(' + token + ')'
+  }
+
   function emitInsetsExpr(sides) {
-    return 'new Insets(' + sides.map(s => (s || 'Space.NONE') + '.value()').join(', ') + ')'
+    return 'new Insets(' + sides.map(s => metric(s || 'Space.NONE')).join(', ') + ')'
   }
 
   function emitLayoutStmts(linesOut, varName, layout, indent, supportsGroup) {
@@ -796,22 +802,19 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     if (layout.direction) {
       linesOut.push(indent + varName + '.style().direction(' + DIRECTION_MAP[layout.direction] + ');')
     }
-    if (layout.gap) {
-      if (supportsGroup) linesOut.push(indent + varName + '.gap(' + SPACE_MAP[layout.gap] + ');')
-      else linesOut.push(indent + varName + '.style().gap(' + SPACE_MAP[layout.gap] + '.value());')
-    } else if (layout.gapToken) {
-      if (supportsGroup) linesOut.push(indent + varName + '.gap(' + layout.gapToken + ');')
-      else linesOut.push(indent + varName + '.style().gap(' + layout.gapToken + '.value());')
+    const gap = layout.gap ? SPACE_MAP[layout.gap] : layout.gapToken
+    if (gap) {
+      if (supportsGroup) linesOut.push(indent + varName + '.gap(' + gap + ');')
+      else linesOut.push(indent + varName + '.style().gap(' + metric(gap) + ');')
     }
     if (layout.rowGapToken) {
-      linesOut.push(indent + varName + '.style().rowGap(' + layout.rowGapToken + '.value());')
+      linesOut.push(indent + varName + '.style().rowGap(' + metric(layout.rowGapToken) + ');')
     }
     if (layout.columnGapToken) {
-      linesOut.push(indent + varName + '.style().columnGap(' + layout.columnGapToken + '.value());')
+      linesOut.push(indent + varName + '.style().columnGap(' + metric(layout.columnGapToken) + ');')
     }
     if (layout.padding) {
-      const sp = SPACE_MAP[layout.padding] + '.value()'
-      linesOut.push(indent + varName + '.style().padding(new Insets(' + sp + ', ' + sp + ', ' + sp + ', ' + sp + '));')
+      linesOut.push(indent + varName + '.style().padding(Insets.uniform(' + metric(SPACE_MAP[layout.padding]) + '));')
     } else if (layout.paddingInsets) {
       linesOut.push(indent + varName + '.style().padding(' + emitInsetsExpr(layout.paddingInsets) + ');')
     }
@@ -833,25 +836,9 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     if (layout.shrink !== undefined) {
       linesOut.push(indent + varName + '.style().flexShrink(' + layout.shrink + ');')
     }
-    if (layout.width && WIDTH_MAP[layout.width]) {
-      linesOut.push(indent + varName + '.style().width(' + WIDTH_MAP[layout.width] + '.value());')
-    } else if (layout.widthToken) {
-      linesOut.push(indent + varName + '.style().width(' + layout.widthToken + '.value());')
-    }
-    if (layout.minWidthToken) {
-      linesOut.push(indent + varName + '.style().minWidth(' + layout.minWidthToken + '.value());')
-    }
-    if (layout.maxWidthToken) {
-      linesOut.push(indent + varName + '.style().maxWidth(' + layout.maxWidthToken + '.value());')
-    }
-    if (layout.heightToken) {
-      linesOut.push(indent + varName + '.style().height(' + layout.heightToken + '.value());')
-    }
-    if (layout.minHeightToken) {
-      linesOut.push(indent + varName + '.style().minHeight(' + layout.minHeightToken + '.value());')
-    }
-    if (layout.maxHeightToken) {
-      linesOut.push(indent + varName + '.style().maxHeight(' + layout.maxHeightToken + '.value());')
+    for (const prop of ['width', 'minWidth', 'maxWidth', 'height', 'minHeight', 'maxHeight']) {
+      const token = prop === 'width' && layout.width ? WIDTH_MAP[layout.width] : layout[prop + 'Token']
+      if (token) linesOut.push(indent + varName + '.style().' + prop + '(' + metric(token) + ');')
     }
   }
 
@@ -1123,7 +1110,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         let variant = 'card'
         let direction = null
         let vIfCode = null
-        const layout = resolveNodeClassLayout(node.props)
+        const layout = resolveNodeClassLayout(node.props, true)
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
           if (!sAllowed.includes(key)) fail(p, 'surface 可用属性 ' + sAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
@@ -1702,6 +1689,11 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   if (hasSurface) {
     imports.add('dev.hiore.components.OreSurface')
     imports.add('dev.hiore.components.SurfaceVariant')
+    if (surfaces.some(sf => hasPanelStyle(sf.layout))) {
+      for (const type of ['PanelStyle', 'MaterialKey', 'BorderKey', 'ShadowKey', 'Radius']) {
+        imports.add('dev.hiore.theme.' + type)
+      }
+    }
   }
   if (hasModal) {
     imports.add('dev.hiore.components.OreModal')
@@ -1911,6 +1903,10 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   }
 
   lines.push('    public SceneModel scene() {')
+  lines.push('        return scene(theme());')
+  lines.push('    }')
+  lines.push('')
+  lines.push('    public SceneModel scene(OreTheme activeTheme) {')
   if (hasRootCond) {
     lines.push('        List<IWidgetFactory<? extends OreWidget>> entries = new ArrayList<>(1);')
     lines.push('        entries.add(ctx -> {')
@@ -1935,10 +1931,12 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
   }
   if (isHub) {
     lines.push('        return new SceneModel(SizeToken.HUB_WIDTH, SizeToken.HUB_HEIGHT,')
-    lines.push('                theme(), Space.LG, Space.SM, entries).withFit(FitPolicy.CONTAIN, Space.SM);')
+    lines.push('                activeTheme, Space.LG, Space.SM, entries).withFit(FitPolicy.CONTAIN, Space.SM);')
   } else {
     lines.push('        return new SceneModel(SizeToken.TABVIEW_DEFAULT_WIDTH, SizeToken.PANEL_MIN_WIDTH,')
-    lines.push('                theme(), Space.MD, Space.SM, entries);')
+    lines.push(standalone
+      ? '                activeTheme, Space.NONE, Space.NONE, entries).withTransparentRoot();'
+      : '                activeTheme, Space.MD, Space.SM, entries);')
   }
   lines.push('    }')
   lines.push('')
@@ -2058,7 +2056,14 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     const dEnum = DIRECTION_MAP[sf.direction] || 'LayoutStyle.Direction.COLUMN'
     lines.push('    private OreWidget buildSurface' + sf.slot + '(ComponentContext ctx, boolean inRow) {')
     lines.push('        OreSurface surface = new OreSurface(ctx, ' + vEnum + ');')
-    lines.push('        surface.style().direction(' + dEnum + ').gap(Space.SM.value());')
+    lines.push('        surface.style().direction(' + dEnum + ').gap(ctx.theme().space(Space.SM));')
+    if (hasPanelStyle(sf.layout)) {
+      const { radius, material, border, shadow } = sf.layout
+      const ref = (type, name) => name ? 'new ' + type + '(' + javaString(name) + ')' : 'null'
+      const args = [radius ? 'Radius.' + radius.toUpperCase() : 'null', ref('MaterialKey', material),
+        ref('BorderKey', border), ref('ShadowKey', shadow)]
+      lines.push('        surface.setPanelStyle(new PanelStyle(' + args.join(', ') + '));')
+    }
     if (sf.layout && Object.keys(sf.layout).length > 0) {
       emitLayoutStmts(lines, 'surface', sf.layout, '        ', false)
     }
@@ -3322,7 +3327,7 @@ function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1
     assert.ok(allJava.includes('new OreModal(ctx,'))
     assert.ok(allJava.includes('new OreVirtualList<String>('))
     assert.ok(allJava.includes('public AllControlsAotScene slot(String name,'))
-    assert.ok(allJava.includes('SizeToken.SLIDER_WIDTH.value()'))
+    assert.ok(allJava.includes('ctx.theme().size(SizeToken.SLIDER_WIDTH)'))
     assert.ok(allJava.includes('OverlayManager.Layer.MODAL'))
     assert.ok(!allJava.includes('org.graalvm'))
     assert.ok(!/\b0x[0-9a-fA-F]+/.test(allJava))
@@ -3417,19 +3422,39 @@ const name = ref('HiOre')
     assert.ok(cssJava.includes('LayoutStyle.Align.CENTER'))
     assert.ok(cssJava.includes('LayoutStyle.Justify.SPACE_BETWEEN'))
     assert.ok(cssJava.includes('LayoutStyle.Wrap.WRAP'))
-    assert.ok(cssJava.includes('.style().rowGap(Space.XS.value())'))
-    assert.ok(cssJava.includes('.style().columnGap(Space.MD.value())'))
-    assert.ok(cssJava.includes('new Insets(Space.XS.value(), Space.LG.value(), Space.XXL.value(), Space.LG.value())'))
-    assert.ok(cssJava.includes('new Insets(Space.SM.value(), Space.NONE.value(), Space.NONE.value(), Space.NONE.value())'))
+    assert.ok(cssJava.includes('.style().rowGap(ctx.theme().space(Space.XS))'))
+    assert.ok(cssJava.includes('.style().columnGap(ctx.theme().space(Space.MD))'))
+    assert.ok(cssJava.includes('new Insets(ctx.theme().space(Space.XS), ctx.theme().space(Space.LG), ctx.theme().space(Space.XXL), ctx.theme().space(Space.LG))'))
+    assert.ok(cssJava.includes('new Insets(ctx.theme().space(Space.SM), ctx.theme().space(Space.NONE), ctx.theme().space(Space.NONE), ctx.theme().space(Space.NONE))'))
     assert.ok(cssJava.includes('.style().flexGrow(2)'))
     assert.ok(cssJava.includes('.style().flexShrink(0)'))
-    assert.ok(cssJava.includes('.style().width(SizeToken.TAB_WIDTH_LG.value())'))
-    assert.ok(cssJava.includes('.style().minWidth(SizeToken.TAB_WIDTH_SM.value())'))
-    assert.ok(cssJava.includes('.style().maxWidth(SizeToken.SCENE_WIDE.value())'))
-    assert.ok(cssJava.includes('.style().height(SizeToken.CONTROL_HEIGHT_MD.value())'))
-    assert.ok(cssJava.includes('.style().minHeight(Space.NONE.value())'))
-    assert.ok(cssJava.includes('.style().maxHeight(SizeToken.CONTROL_HEIGHT_LG.value())'))
+    assert.ok(cssJava.includes('.style().width(ctx.theme().size(SizeToken.TAB_WIDTH_LG))'))
+    assert.ok(cssJava.includes('.style().minWidth(ctx.theme().size(SizeToken.TAB_WIDTH_SM))'))
+    assert.ok(cssJava.includes('.style().maxWidth(ctx.theme().size(SizeToken.SCENE_WIDE))'))
+    assert.ok(cssJava.includes('.style().height(ctx.theme().size(SizeToken.CONTROL_HEIGHT_MD))'))
+    assert.ok(cssJava.includes('.style().minHeight(ctx.theme().space(Space.NONE))'))
+    assert.ok(cssJava.includes('.style().maxHeight(ctx.theme().size(SizeToken.CONTROL_HEIGHT_LG))'))
     assert.ok(!/\b0x[0-9a-fA-F]+/.test(cssJava))
+
+    const glass = `<template><surface class="base glass"><label role="title">载具展厅</label></surface></template>
+<style scoped>
+.base { background: var(--material-none); border: var(--border-glass); }
+.glass { border-radius: var(--radius-lg); background: var(--material-mod-lake); box-shadow: var(--shadow-floating); }
+</style>`
+    const glassJava = compileToJava(glass, 'Glass.vue', 'p', 'Glass')
+    assert.ok(glassJava.includes('.withTransparentRoot()'))
+    assert.ok(glassJava.includes('new PanelStyle(Radius.LG, new MaterialKey("mod-lake"), new BorderKey("glass"), new ShadowKey("floating"))'))
+    assert.ok(glassJava.includes('scene(OreTheme activeTheme)'))
+    for (const [from, to, code] of [
+      ['var(--material-mod-lake)', '#fff', 'CSS_FORBIDDEN_COLOR'],
+      ['var(--material-mod-lake)', 'linear-gradient(red, blue)', 'CSS_INVALID_VALUE'],
+      ['--border-glass', '--material-glass', 'CSS_INVALID_VALUE'],
+      ['--radius-lg', '--radius-unknown', 'CSS_INVALID_VALUE'],
+      ['--shadow-floating', '--shadow-bad--name', 'CSS_INVALID_VALUE'],
+      ['<label role=', '<label class="glass" role=', 'CSS_PANEL_TARGET']
+    ]) {
+      assert.throws(() => compileToJava(glass.replace(from, to), 'Glass.vue', 'p', 'Glass'), { code })
+    }
 
     // CSS error codes with exact line/column
     const cssErrCases = [

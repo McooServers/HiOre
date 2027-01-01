@@ -75,5 +75,9 @@ public enum ColorRole {
     DIVIDER_DARK,
     DIVIDER_LIGHT,
     ICON_PRIMARY,
-    ICON_MUTED
+    ICON_MUTED,
+    GLASS_BASE,
+    GLASS_LIGHT,
+    GLASS_TINT,
+    GLASS_SHADOW
 }

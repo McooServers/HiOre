@@ -5,7 +5,8 @@ public enum Radius {
     SM(2),
     MD(3),
     LG(4),
-    PILL(999);
+    PILL(999),
+    XL(16);
 
     private final int value;
 

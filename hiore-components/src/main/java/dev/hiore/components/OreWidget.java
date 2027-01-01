@@ -10,6 +10,9 @@ import dev.hiore.layout.LayoutNode;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.MaterialKey;
+import dev.hiore.theme.PanelStyle;
 import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
@@ -300,12 +303,26 @@ public abstract class OreWidget {
 
     protected final void fillForm(IRenderContext ctx, ColorRole role, float x, float y,
                                   float width, float height, Radius radius) {
-        float r = Math.min(context.theme().radius(radius), Math.min(width, height) * 0.5f);
+        float r = resolvedRadius(radius, width, height);
         if (r >= Radius.SM.value()) {
             fillRounded(ctx, role, x, y, width, height, r);
         } else {
             fill(ctx, role, x, y, width, height);
         }
+    }
+
+    protected final float resolvedRadius(Radius radius, float width, float height) {
+        return Math.max(0f, Math.min(context.theme().radius(radius), Math.min(width, height) * 0.5f));
+    }
+
+    protected final void panel(IRenderContext ctx, Rect2f rect, PanelStyle style, MaterialKey fallback) {
+        if (rect.isEmpty()) return;
+        Radius radius = style.radius();
+        if (radius == null) {
+            radius = context.theme().formAppearance() == FormAppearance.ROUNDED ? Radius.LG : Radius.NONE;
+        }
+        ctx.submitPanel(rect, resolvedRadius(radius, rect.width(), rect.height()),
+                style.background() == null ? fallback : style.background(), style.border(), style.shadow());
     }
 
     protected void fillRounded(IRenderContext ctx, ColorRole role, float x, float y,
@@ -319,10 +336,16 @@ public abstract class OreWidget {
 
     protected void outline(IRenderContext ctx, ColorRole role, float x, float y,
                            float width, float height, float thickness) {
+        if (thickness <= 0f || width <= 0f || height <= 0f) return;
+        float inset = thickness + thickness;
+        if (inset >= Math.min(width, height)) {
+            fill(ctx, role, x, y, width, height);
+            return;
+        }
         fill(ctx, role, x, y, width, thickness);
         fill(ctx, role, x, y + height - thickness, width, thickness);
-        fill(ctx, role, x, y + thickness, thickness, height - thickness * Border.THICK.value());
-        fill(ctx, role, x + width - thickness, y + thickness, thickness, height - thickness * Border.THICK.value());
+        fill(ctx, role, x, y + thickness, thickness, height - inset);
+        fill(ctx, role, x + width - thickness, y + thickness, thickness, height - inset);
     }
 
     protected void icon(IRenderContext ctx, IconKey key, float x, float y, int size, ColorRole role) {
@@ -420,27 +443,28 @@ public abstract class OreWidget {
         return Math.round(inkTop) - metrics.inkTop();
     }
 
-    /**
-     * Runs a business-side {@link OreCustomRender} through the restricted view; the render context
-     * itself is never handed to business code.
-     */
-    protected void customRender(IRenderContext ctx, OreCustomRender render) {
-        if (render == null) {
-            return;
+    protected final void configureCustomRender(OreCustomRender render) {
+        customView = render == null ? null : new RenderView(render);
+    }
+
+    protected final void customRender(IRenderContext ctx) {
+        RenderView view = customView;
+        if (view == null) return;
+        view.ctx = ctx;
+        try {
+            view.render.render(view);
+        } finally {
+            view.ctx = null;
         }
-        if (customView == null) {
-            customView = new RenderView();
-        }
-        customView.bind(ctx);
-        render.render(customView);
     }
 
     private final class RenderView implements CustomRenderContext {
 
+        private final OreCustomRender render;
         private IRenderContext ctx;
 
-        private void bind(IRenderContext context) {
-            this.ctx = context;
+        private RenderView(OreCustomRender render) {
+            this.render = render;
         }
 
         @Override
@@ -475,13 +499,25 @@ public abstract class OreWidget {
 
         @Override
         public void roundedRect(Rect2f rect, ColorRole role, Radius radius) {
-            fillRounded(ctx, role, rect.x(), rect.y(), rect.width(), rect.height(), radius.value());
+            fillForm(ctx, role, rect.x(), rect.y(), rect.width(), rect.height(), radius);
+        }
+
+        @Override
+        public void roundedOutline(Rect2f rect, ColorRole role, Radius radius, Border thickness) {
+            float width = context.theme().border(thickness);
+            if (width <= 0f || rect.isEmpty()) return;
+            ctx.submitSdfRect(rect, color(role), resolvedRadius(radius, rect.width(), rect.height()), width);
+        }
+
+        @Override
+        public void panel(Rect2f rect, PanelStyle style) {
+            OreWidget.this.panel(ctx, rect, style, MaterialKey.NONE);
         }
 
         @Override
         public void outline(Rect2f rect, ColorRole role, Border thickness) {
             OreWidget.this.outline(ctx, role, rect.x(), rect.y(), rect.width(), rect.height(),
-                    thickness.value());
+                    context.theme().border(thickness));
         }
 
         @Override

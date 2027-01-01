@@ -3,6 +3,9 @@ package dev.hiore.components.platform;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.components.SvgDocument;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.BorderKey;
+import dev.hiore.theme.MaterialKey;
+import dev.hiore.theme.ShadowKey;
 import dev.hiore.theme.TypeRole;
 
 public interface IRenderContext {
@@ -12,7 +15,12 @@ public interface IRenderContext {
 
     void submitPixelRect(Rect2f rect, int argb);
 
+    /** A positive border draws just the inner stroke. Zero draws the fill. */
     void submitSdfRect(Rect2f rect, int argb, float radius, float border);
+
+    /** One material stack, clipped to a common silhouette. Border and shadow may be absent. */
+    default void submitPanel(Rect2f rect, float radius, MaterialKey material, BorderKey border, ShadowKey shadow) {
+    }
 
     void submitText(IText text, float x, float y, TypeRole role, ColorRole color);
 

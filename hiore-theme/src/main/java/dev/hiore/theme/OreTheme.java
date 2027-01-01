@@ -1,9 +1,15 @@
 package dev.hiore.theme;
 
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public final class OreTheme {
+    private final Map<MaterialKey, PanelMaterial> materials;
+    private final Map<BorderKey, PanelBorder> panelBorders;
+    private final Map<ShadowKey, List<PanelShadow>> shadows;
     private final FormAppearance formAppearance;
     private final boolean reducedMotion;
     private final ToggleAppearance toggleAppearance;
@@ -20,6 +26,12 @@ public final class OreTheme {
     private final EnumMap<ButtonVariant, EnumMap<ControlState, StateStyle>> states;
 
     private OreTheme(Builder builder) {
+        materials = Map.copyOf(builder.materials);
+        panelBorders = Map.copyOf(builder.panelBorders);
+        shadows = Map.copyOf(builder.shadows);
+        if (materials.size() + panelBorders.size() + shadows.size() > 255) {
+            throw new IllegalArgumentException("At most 255 panel tokens per theme");
+        }
         formAppearance = builder.formAppearance;
         reducedMotion = builder.reducedMotion;
         toggleAppearance = builder.toggleAppearance;
@@ -41,6 +53,30 @@ public final class OreTheme {
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    public PanelMaterial material(MaterialKey key) {
+        return require(materials, key);
+    }
+
+    public PanelBorder panelBorder(BorderKey key) {
+        return require(panelBorders, key);
+    }
+
+    public List<PanelShadow> shadows(ShadowKey key) {
+        return require(shadows, key);
+    }
+
+    public Map<MaterialKey, PanelMaterial> materials() {
+        return materials;
+    }
+
+    public Map<BorderKey, PanelBorder> panelBorders() {
+        return panelBorders;
+    }
+
+    public Map<ShadowKey, List<PanelShadow>> shadowGroups() {
+        return shadows;
     }
 
     public int color(ColorRole role) {
@@ -121,6 +157,9 @@ public final class OreTheme {
     }
 
     public static final class Builder {
+        private final Map<MaterialKey, PanelMaterial> materials = new HashMap<>();
+        private final Map<BorderKey, PanelBorder> panelBorders = new HashMap<>();
+        private final Map<ShadowKey, List<PanelShadow>> shadows = new HashMap<>();
         private FormAppearance formAppearance = FormAppearance.ORE;
         private boolean reducedMotion;
         private ToggleAppearance toggleAppearance = ToggleAppearance.ORE;
@@ -142,6 +181,9 @@ public final class OreTheme {
         }
 
         private Builder(OreTheme source) {
+            materials.putAll(source.materials);
+            panelBorders.putAll(source.panelBorders);
+            shadows.putAll(source.shadows);
             formAppearance = source.formAppearance;
             reducedMotion = source.reducedMotion;
             toggleAppearance = source.toggleAppearance;
@@ -158,6 +200,25 @@ public final class OreTheme {
             for (ButtonVariant variant : ButtonVariant.values()) {
                 states.put(variant, new EnumMap<>(source.states.get(variant)));
             }
+        }
+
+        public Builder material(MaterialKey key, PanelMaterial value) {
+            materials.put(Objects.requireNonNull(key), Objects.requireNonNull(value));
+            return this;
+        }
+
+        public Builder panelBorder(BorderKey key, PanelBorder value) {
+            panelBorders.put(Objects.requireNonNull(key), Objects.requireNonNull(value));
+            return this;
+        }
+
+        /** Shadows are listed front to back, as for CSS box-shadow. */
+        public Builder shadows(ShadowKey key, PanelShadow... values) {
+            if (values.length > PanelShadow.MAX_SHADOWS) {
+                throw new IllegalArgumentException("At most four shadows per group");
+            }
+            shadows.put(Objects.requireNonNull(key), List.of(values));
+            return this;
         }
 
         public Builder override(ColorRole role, int argb) {

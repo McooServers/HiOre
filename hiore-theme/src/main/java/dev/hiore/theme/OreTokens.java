@@ -1,5 +1,13 @@
 package dev.hiore.theme;
 
+import dev.hiore.theme.PanelMaterial.Linear;
+import dev.hiore.theme.PanelMaterial.Radial;
+import dev.hiore.theme.PanelMaterial.Solid;
+import dev.hiore.theme.PanelMaterial.Stop;
+import dev.hiore.theme.PanelShadow.Offset;
+
+import java.util.List;
+
 public final class OreTokens {
     public static final OreTheme DARK = buildDark();
 
@@ -124,6 +132,28 @@ public final class OreTokens {
         builder.override(ColorRole.DIVIDER_LIGHT, 0xFF58585A);
         builder.override(ColorRole.ICON_PRIMARY, 0xFFFFFFFF);
         builder.override(ColorRole.ICON_MUTED, 0xFFA0A2A6);
+        builder.override(ColorRole.GLASS_BASE, 0xFF132840);
+        builder.override(ColorRole.GLASS_LIGHT, 0xFFF2FAFF);
+        builder.override(ColorRole.GLASS_TINT, 0xFF7DDCFF);
+        builder.override(ColorRole.GLASS_SHADOW, 0xFF071123);
+        builder.material(MaterialKey.NONE, PanelMaterial.of());
+        builder.material(MaterialKey.BASE, PanelMaterial.of(new Solid(ColorRole.SURFACE_BASE, 1f)));
+        builder.material(MaterialKey.CARD, PanelMaterial.of(new Solid(ColorRole.SURFACE_CARD, 1f)));
+        builder.material(MaterialKey.WELL, PanelMaterial.of(new Solid(ColorRole.SURFACE_SUNKEN, 1f)));
+        builder.material(MaterialKey.TOOLBAR, PanelMaterial.of(new Solid(ColorRole.SURFACE_RAISED_DEFAULT, 1f)));
+        builder.material(MaterialKey.GLASS, PanelMaterial.of(
+                new Solid(ColorRole.GLASS_BASE, 0.68f),
+                new Linear(155f, List.of(new Stop(0f, ColorRole.GLASS_LIGHT, 0.28f),
+                        new Stop(0.48f, ColorRole.GLASS_TINT, 0.10f),
+                        new Stop(1f, ColorRole.GLASS_BASE, 0.22f))),
+                new Radial(0.18f, 0f, 0.86f, 0.95f, 0.36f, 2f, List.of(
+                        new Stop(0f, ColorRole.GLASS_LIGHT, 1f), new Stop(1f, ColorRole.GLASS_LIGHT, 0f)))));
+        builder.panelBorder(BorderKey.GLASS, new PanelBorder(Border.HAIRLINE, ColorRole.GLASS_LIGHT, 0.62f));
+        builder.shadows(ShadowKey.FLOATING,
+                new PanelShadow(false, Offset.ZERO, Offset.of(Space.SM), Space.MD, Offset.of(Space.XXS),
+                        ColorRole.GLASS_SHADOW, 0.52f),
+                new PanelShadow(true, Offset.ZERO, Offset.of(Space.XXS), Space.XS, Offset.ZERO,
+                        ColorRole.GLASS_LIGHT, 0.32f));
 
         for (Space token : Space.values()) {
             builder.override(token, token.value());
@@ -147,6 +177,7 @@ public final class OreTokens {
         builder.override(AssetKey.PANEL_NINE_SLICE, "hiore:panel_nine_slice");
         builder.override(AssetKey.SHADER_SDF_UI, "hiore:sdf_ui");
         builder.override(AssetKey.ICON_BUTTON_TEXTURE, "hiore:missing");
+        builder.override(AssetKey.PANEL_TEXTURE, "hiore:missing");
         builder.override(SoundRole.CLICK, "click");
         builder.override(SoundRole.TOGGLE_ON, "toggle_on");
         builder.override(SoundRole.TOGGLE_OFF, "toggle_off");

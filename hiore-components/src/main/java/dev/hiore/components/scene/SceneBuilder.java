@@ -70,6 +70,7 @@ import dev.hiore.theme.AssetKey;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
+import dev.hiore.theme.PanelStyle;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
@@ -272,10 +273,15 @@ public final class SceneBuilder implements OreScene {
     }
 
     public SceneBuilder surface(SurfaceVariant variant, SizeToken w, SizeToken h, SceneBuilder content) {
+        return surface(variant, w, h, null, content);
+    }
+
+    public SceneBuilder surface(SurfaceVariant variant, SizeToken w, SizeToken h,
+                                PanelStyle style, SceneBuilder content) {
         SceneModel inner = content.build();
         return add(ctx -> {
-            OreSurface surface = new OreSurface(ctx, variant);
-            surface.style().width(w.value()).height(h.value());
+            OreSurface surface = new OreSurface(ctx, variant).setPanelStyle(style);
+            surface.style().width(ctx.theme().size(w)).height(ctx.theme().size(h));
             inner.addTo(surface, ctx);
             return surface;
         });

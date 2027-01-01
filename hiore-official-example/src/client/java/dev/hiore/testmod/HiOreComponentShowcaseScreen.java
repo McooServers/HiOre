@@ -94,6 +94,16 @@ import dev.hiore.core.geom.Insets;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
+import dev.hiore.theme.AssetKey;
+import dev.hiore.theme.BorderKey;
+import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.MaterialKey;
+import dev.hiore.theme.OreTheme;
+import dev.hiore.theme.PanelMaterial;
+import dev.hiore.theme.PanelMaterial.Stop;
+import dev.hiore.theme.PanelStyle;
+import dev.hiore.theme.Radius;
+import dev.hiore.theme.ShadowKey;
 import dev.hiore.theme.OreTokens;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
@@ -130,8 +140,20 @@ public final class HiOreComponentShowcaseScreen extends Screen {
             "标签页（水平）", "标签页（垂直）", "页面布局模板", "图标点阵", "3D 模型预览",
             "P47 交互回调", "中文标题字体", "长表单整页滚动", "无绘制分组",
             "E1 定位与容器", "E2 等比自适应", "E3 自定义弹窗", "E4 物品槽增强",
-            "E5 图标按钮", "E6 跨模组切换器"
+            "E5 图标按钮", "E6 跨模组切换器", "面板材质"
     };
+    private static final MaterialKey HORIZON = new MaterialKey("showcase-horizon");
+    private static final MaterialKey ICE = new MaterialKey("showcase-ice");
+    private static final OreTheme SHOWCASE_THEME = OreTokens.DARK.derive()
+            .override(AssetKey.PANEL_TEXTURE, "minecraft:textures/block/blue_ice.png")
+            .material(HORIZON, PanelMaterial.of(new PanelMaterial.Linear(115f, List.of(
+                    new Stop(0f, ColorRole.GLASS_BASE, 1f), new Stop(0.5f, ColorRole.TOAST_INFO_ACCENT, 1f),
+                    new Stop(1f, ColorRole.GLASS_TINT, 1f)))))
+            .material(ICE, PanelMaterial.of(new PanelMaterial.Solid(ColorRole.GLASS_BASE, 0.84f),
+                    new PanelMaterial.Texture(AssetKey.PANEL_TEXTURE, 0.34f),
+                    new PanelMaterial.Linear(180f, List.of(new Stop(0f, ColorRole.GLASS_BASE, 0f),
+                            new Stop(1f, ColorRole.GLASS_BASE, 0.62f)))))
+            .build();
     private static final int INITIAL_PAGE = Integer.getInteger("hiore.page", 0);
 
     private final Rect2f viewport = new Rect2f();
@@ -194,10 +216,10 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         }
         Minecraft client = Minecraft.getInstance();
         Fabric26TextSource textSource = new Fabric26TextSource();
-        Fabric26TextMeasurer measurer = new Fabric26TextMeasurer(textSource, OreTokens.DARK);
+        Fabric26TextMeasurer measurer = new Fabric26TextMeasurer(textSource, SHOWCASE_THEME);
         Fabric26GameObjectRenderer gameObjects = new Fabric26GameObjectRenderer();
         timeSource = new Fabric26TimeSource();
-        ComponentContext context = new ComponentContext(OreTokens.DARK, textSource, measurer,
+        ComponentContext context = new ComponentContext(SHOWCASE_THEME, textSource, measurer,
                 new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
                 timeSource, gameObjects);
 
@@ -236,6 +258,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
         pages.add(buildE4ItemSlot(context));
         pages.add(buildE5IconButton(context));
         pages.add(buildE6ModSwitcher(context));
+        pages.add(buildMaterials(context));
         stage.addChild(pages.get(0));
         updatePageLabel();
         if (INITIAL_PAGE > 0) {
@@ -244,7 +267,7 @@ public final class HiOreComponentShowcaseScreen extends Screen {
 
         tree = new ComponentTree(root);
         contextMenu.setOverlayManager(tree.overlayManager());
-        host = new OreFabricScreenHost(this, OreTokens.DARK, textSource,
+        host = new OreFabricScreenHost(this, SHOWCASE_THEME, textSource,
                 (ctx, layer, tickDelta) -> {
                     if (layer == OreFabricScreenHost.RenderLayer.FOREGROUND) {
 
@@ -1311,6 +1334,42 @@ public final class HiOreComponentShowcaseScreen extends Screen {
                 overflow, (int) width, maxLines, TextAlign.START);
         label.style().width(width);
         row.addChild(label);
+    }
+
+    private Box buildMaterials(ComponentContext context) {
+        Box page = newPage(context);
+        OreSurface horizon = new OreSurface(context, SurfaceVariant.PANEL)
+                .setPanelStyle(new PanelStyle(Radius.XL, HORIZON, null, null));
+        horizon.style().width(CONTENT_W).height(148f).direction(LayoutStyle.Direction.ROW)
+                .gap(context.theme().space(Space.XL)).alignItems(LayoutStyle.Align.CENTER)
+                .justifyContent(LayoutStyle.Justify.CENTER);
+        horizon.addChild(materialCard(context, MaterialKey.GLASS, "载具展厅", "玻璃 · 椭圆高光", "内外阴影"));
+        horizon.addChild(materialCard(context, ICE, "冰原基地", "纹理 · 透明渐变", "圆角裁剪"));
+        page.addChild(horizon);
+        page.addChild(fullWidthLabel(context, "PanelStyle    三色渐变底板  /  半透明描边  /  纯描边胶囊", TypeRole.BODY));
+        return page;
+    }
+
+    private static OreSurface materialCard(ComponentContext context, MaterialKey material, String title,
+                                           String detail, String tag) {
+        OreSurface card = new OreSurface(context, SurfaceVariant.CARD)
+                .setPanelStyle(new PanelStyle(Radius.XL, material, BorderKey.GLASS, ShadowKey.FLOATING));
+        int width = 170;
+        int padding = context.theme().space(Space.MD);
+        int inner = width - 2 * padding;
+        card.style().width(width).height(96f).padding(Insets.uniform(padding)).gap(context.theme().space(Space.SM))
+                .justifyContent(LayoutStyle.Justify.CENTER);
+        card.addChild(new OreLabel(context, new LiteralText(title), TypeRole.TITLE, LabelOverflow.ELLIPSIS, inner));
+        card.addChild(new OreLabel(context, new LiteralText(detail), TypeRole.BODY, LabelOverflow.ELLIPSIS, inner));
+        OreSurface pill = new OreSurface(context, SurfaceVariant.CARD)
+                .setPanelStyle(new PanelStyle(Radius.PILL, MaterialKey.NONE, BorderKey.GLASS, null));
+        pill.style().height(context.theme().size(SizeToken.CONTROL_HEIGHT_LG))
+                .padding(Insets.uniform(context.theme().space(Space.NONE)))
+                .alignItems(LayoutStyle.Align.CENTER).justifyContent(LayoutStyle.Justify.CENTER);
+        pill.addChild(new OreLabel(context, new LiteralText(tag), TypeRole.BODY,
+                LabelOverflow.ELLIPSIS, inner, 1, TextAlign.CENTER));
+        card.addChild(pill);
+        return card;
     }
 
     private Box newPage(ComponentContext context) {

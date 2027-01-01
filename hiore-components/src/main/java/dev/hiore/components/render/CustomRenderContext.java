@@ -5,6 +5,7 @@ import dev.hiore.components.platform.IText;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.PanelStyle;
 import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
@@ -28,6 +29,11 @@ public interface CustomRenderContext {
     void rect(Rect2f rect, ColorRole role);
 
     void roundedRect(Rect2f rect, ColorRole role, Radius radius);
+
+    void roundedOutline(Rect2f rect, ColorRole role, Radius radius, Border thickness);
+
+    /** Paint the same themed material stack as a surface. An omitted background is transparent. */
+    void panel(Rect2f rect, PanelStyle style);
 
     void outline(Rect2f rect, ColorRole role, Border thickness);
 

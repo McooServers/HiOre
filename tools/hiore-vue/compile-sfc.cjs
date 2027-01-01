@@ -74,7 +74,9 @@ function emitDts() {
     ' * - Filter: list.value.filter(item => { const k = ...; if (...) return false/true; return boolExpr }).',
     ' * - Handlers: function name(p: Type) { local const/let; if/else; ref.value = expr; props.host.method(...); return; }.',
     ' * - Unsupported in AOT: try/catch, Array.isArray, .find(), .map(), object spread, eval().',
-    ' * - Styles: optional <style scoped> or <style> restricted CSS subset (single class selectors .foo only; flexbox, gap, padding, margin, width/height via var(--space-*) and var(--size-*); zero px/hex colors).',
+    ' * - Styles use single class selectors, flexbox, gap, padding, margin and size tokens.',
+    ' * - Only surface accepts border-radius, background, border and box-shadow via --radius-*, --material-*, --border-* and --shadow-*.',
+    ' * - A standalone surface can omit script setup and uses a transparent scene root.',
     ' * - Game widgets: item-slot, item-grid, fluid-slot, entity-preview, model-preview accept opaque handles (ItemHandle, FluidHandle, EntityHandle, ModelHandle) via defineProps.',
     ' * - Template: pass entry.id (not whole record) if host/handler expects string; <label> inside <grid> requires v-if.',
     ' */',
@@ -173,12 +175,13 @@ function compile(text, controls, file = filename) {
     throw Object.assign(Error(file + ':' + line + ':' + column + ' ' + message), { code, loc: { line, column } })
   }
   const cssMap = parseStyles(d.styles, schema, file, fail)
-  if (!d.template || !d.scriptSetup || d.script || d.scriptSetup.lang !== 'ts') {
+  const roots = d.template?.ast.children.filter(node => node.type !== 3) || []
+  const standalone = roots.length === 1 && roots[0].tag === 'surface'
+  if (!d.template || d.script || (d.scriptSetup ? d.scriptSetup.lang !== 'ts' : !standalone)) {
     throw Error(file + ' 需要 template 和 script setup lang="ts"')
   }
-  const roots = d.template.ast.children.filter(node => node.type !== 3)
-  const root = roots[0]
-  if (roots.length !== 1 || !rootNames.includes(root.tag)) fail(d.template, '需要单个 form 或 hub 根节点')
+  const root = standalone ? { tag: 'form', props: [], children: roots, loc: d.template.loc } : roots[0]
+  if (roots.length !== 1 || !rootNames.includes(root.tag)) fail(d.template, '需要单个 form、hub 或 surface 根节点')
   const isHub = root.tag === 'hub'
   const props = isHub ? hubProps : formProps
   const allowedRoles = schema.roots[root.tag].roles
@@ -189,13 +192,13 @@ function compile(text, controls, file = filename) {
   }
   if (controls) {
     controls.theme = root.props[0]?.value.content ?? schema.defaultTheme
-    controls.root = root.tag
+    controls.root = standalone ? 'surface' : root.tag
   }
   const models = []
   const ids = new Set()
   const locs = []
   const allowedContainers = schema.roots[root.tag].containers
-  function validateLayoutAttr(p, key) {
+  function validateLayoutAttr(p, key, surface = false) {
     if (key === ':class') {
       fail(p, '暂不支持动态 :class 绑定，请使用静态 class="..."', 'UNSUPPORTED_SYNTAX')
     }
@@ -203,7 +206,7 @@ function compile(text, controls, file = filename) {
     if (!spec) return false
     if (key === 'class') {
       if (p.type !== 6) fail(p, 'class 仅支持静态类名', 'UNSUPPORTED_SYNTAX')
-      resolveClassLayout(p.value?.content ?? '', cssMap, p, fail)
+      resolveClassLayout(p.value?.content ?? '', cssMap, p, fail, surface)
       return true
     }
     const val = p.value?.content
@@ -252,7 +255,7 @@ function compile(text, controls, file = filename) {
         for (const p of node.props) {
           const key = p.type === 6 ? p.name : p.rawName
           if (!cAllowed.includes(key)) fail(p, node.tag + ' 可用属性 ' + cAllowed.join(', '), 'UNKNOWN_ATTRIBUTE')
-          if (validateLayoutAttr(p, key)) { seenC.add(key); continue }
+          if (validateLayoutAttr(p, key, node.tag === 'surface')) { seenC.add(key); continue }
           if (key === 'id') {
             const val = p.value?.content
             if (!val?.trim() || ids.has(val)) fail(p, 'id 不能为空或重复', 'INVALID_ID')
@@ -344,8 +347,13 @@ function compile(text, controls, file = filename) {
   visit(root, [])
   // Lower only validated attributes. Preserve the original AST locations for diagnostics.
   let target = d
+  if (!d.scriptSetup) {
+    // Vue's inline compiler needs a script block. Appending it preserves all source positions.
+    text += '\n<script setup lang="ts">/* static surface */</script>'
+    target = parse(text, parseOptions).descriptor
+  }
   if (models.length) {
-    const script = compileScript(d, { id: 'hiore' })
+    const script = compileScript(target, { id: 'hiore' })
     const refs = new Map()
     const imports = new Set(Object.entries(script.imports)
       .filter(([, entry]) => entry.source === 'vue' && entry.imported === 'ref')
@@ -733,6 +741,13 @@ const v = ref('')
 </script>
 <template><form><div direction="row" class="missing"><input v-model="v" /></div></form></template>`
       assert.throws(() => compile(unknownCls, null, 'unknown-cls.vue'), { code: 'UNKNOWN_CSS_CLASS' })
+
+      const panel = `<template><surface class="panel"><label role="title">载具展厅</label></surface></template>
+<style scoped>.panel { background: var(--material-glass); border-radius: var(--radius-lg);
+  border: var(--border-glass); box-shadow: var(--shadow-floating); }</style>`
+      compile(panel, null, 'Glass.vue')
+      assert.throws(() => compile(panel.replace('<label ', '<label class="panel" ')), { code: 'CSS_PANEL_TARGET' })
+      assert.throws(() => compile(panel.replace('--shadow-floating', '--border-glass')), { code: 'CSS_INVALID_VALUE' })
 
       // Verify game widgets compile and appear in emitted .d.ts
       assert.ok(dts.includes('export type ItemHandle ='))

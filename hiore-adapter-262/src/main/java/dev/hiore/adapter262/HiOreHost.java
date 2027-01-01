@@ -234,6 +234,7 @@ public final class HiOreHost {
         lifecycle.detach();
         scene.tree().clearFocus();
         if (screen == null) {
+            fabricHost.detach();
             hudHosts = java.util.Arrays.stream(hudHosts).filter(host -> host != this)
                     .toArray(HiOreHost[]::new);
             return;

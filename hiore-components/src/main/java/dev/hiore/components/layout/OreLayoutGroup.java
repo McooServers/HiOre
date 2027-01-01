@@ -20,12 +20,12 @@ public final class OreLayoutGroup extends OreWidget {
     }
 
     public OreLayoutGroup gap(Space gap) {
-        style().gap(gap.value());
+        style().gap(context.theme().space(gap));
         return this;
     }
 
     public OreLayoutGroup padding(Space padding) {
-        style().padding(new Insets(padding.value(), padding.value(), padding.value(), padding.value()));
+        style().padding(Insets.uniform(context.theme().space(padding)));
         return this;
     }
 }

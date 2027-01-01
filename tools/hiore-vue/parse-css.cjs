@@ -7,9 +7,9 @@ const RAW_UNIT_REGEX = /(?:^|\s|,|\()-?\d+(?:\.\d+)?(?:px|rem|em|pt|vh|vw|%)(?=$
 const COLOR_VALUE_REGEX = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\s*\(/i
 
 const FORBIDDEN_COLOR_PROPS = new Set([
-  'color', 'background', 'background-color', 'border', 'border-color',
+  'color', 'background-color', 'border-color',
   'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
-  'outline', 'outline-color', 'fill', 'stroke', 'box-shadow', 'text-shadow'
+  'outline', 'outline-color', 'fill', 'stroke', 'text-shadow'
 ])
 
 const SPACE_SUGGESTIONS = [
@@ -202,6 +202,15 @@ function parseStyles(styleBlocks, schema, file, fail) {
         if (FORBIDDEN_COLOR_PROPS.has(prop) || COLOR_VALUE_REGEX.test(rawVal)) {
           locFail(child, '禁止在 CSS 中硬编码颜色（' + prop + ': ' + rawVal + '），请通过主题或组件 variant/role 控制外观', 'CSS_FORBIDDEN_COLOR')
         }
+        if (Object.hasOwn(cssSpec.panelTokens, prop)) {
+          const family = cssSpec.panelTokens[prop]
+          const match = /^var\(\s*--(radius|material|border|shadow)-([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*\)$/.exec(rawVal)
+          if (!match || match[1] !== family || (family === 'radius' && !cssSpec.radiusTokens.includes(match[2]))) {
+            locFail(child, prop + ' 仅支持 var(--' + family + '-*) 主题 Token', 'CSS_INVALID_VALUE')
+          }
+          declStyle[family] = match[2]
+          continue
+        }
         if (!allowedProps.has(prop)) {
           locFail(child, 'CSS 属性 "' + prop + '" 不在支持子集内，可用: ' + [...allowedProps].join(', '), 'CSS_UNSUPPORTED_PROPERTY')
         }
@@ -338,7 +347,7 @@ function parseStyles(styleBlocks, schema, file, fail) {
   return cssMap
 }
 
-function resolveClassLayout(classAttrValue, cssMap, node, fail) {
+function resolveClassLayout(classAttrValue, cssMap, node, fail, surface = false) {
   const names = String(classAttrValue ?? '').trim().split(/\s+/).filter(Boolean)
   let merged = {}
   for (const name of names) {
@@ -347,7 +356,14 @@ function resolveClassLayout(classAttrValue, cssMap, node, fail) {
     }
     merged = mergeLayout(merged, cssMap.get(name))
   }
+  if (!surface && hasPanelStyle(merged)) {
+    fail(node, '面板外观属性仅支持 <surface>', 'CSS_PANEL_TARGET')
+  }
   return merged
 }
 
-module.exports = { parseStyles, resolveClassLayout, mergeLayout }
+function hasPanelStyle(layout) {
+  return !!(layout.radius || layout.material || layout.border || layout.shadow)
+}
+
+module.exports = { parseStyles, resolveClassLayout, mergeLayout, hasPanelStyle }

@@ -50,6 +50,7 @@ class HiOreVuePluginFunctionalTest {
         try (ZipFile zip = new ZipFile(consumerJar.toFile())) {
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/SamplePresetAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/StyledCardAotScene.class"));
+            assertNotNull(zip.getEntry("com/example/thirdparty/ui/GlassAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/GameWidgetsAotScene.class"));
             assertNotNull(zip.getEntry("com/example/thirdparty/ui/catalog/PackBrowserAotScene.class"));
             for (ZipEntry entry : zip.stream().filter(e -> e.getName().endsWith(".class")).toList()) {
@@ -261,6 +262,25 @@ class HiOreVuePluginFunctionalTest {
                 </template>
                 """);
 
+        writeFile(vueRoot.resolve("Glass.vue"), """
+                <template>
+                  <surface class="glass-panel">
+                    <label role="title">载具展厅</label>
+                  </surface>
+                </template>
+
+                <style scoped>
+                .glass-panel {
+                  padding: var(--space-md);
+                  gap: var(--space-sm);
+                  border-radius: var(--radius-lg);
+                  background: var(--material-my-lake);
+                  border: var(--border-glass);
+                  box-shadow: var(--shadow-floating);
+                }
+                </style>
+                """);
+
         writeFile(vueRoot.resolve("StyledCard.vue"), """
                 <script setup lang="ts">
                 import { ref } from 'vue'
@@ -282,6 +302,10 @@ class HiOreVuePluginFunctionalTest {
                 .card {
                   padding: var(--space-md);
                   gap: var(--space-sm);
+                  background: var(--material-glass);
+                  border-radius: var(--radius-xl);
+                  border: var(--border-glass);
+                  box-shadow: var(--shadow-floating);
                 }
                 .row {
                   display: flex;
@@ -408,12 +432,14 @@ class HiOreVuePluginFunctionalTest {
                 package com.example.thirdparty;
 
                 import com.example.thirdparty.ui.GameWidgetsAotScene;
+                import com.example.thirdparty.ui.GlassAotScene;
                 import com.example.thirdparty.ui.SamplePresetAotScene;
                 import com.example.thirdparty.ui.StyledCardAotScene;
                 import com.example.thirdparty.ui.catalog.PackBrowserAotScene;
                 import dev.hiore.components.ComponentContext;
                 import dev.hiore.components.ComponentTree;
                 import dev.hiore.components.OreTextField;
+                import dev.hiore.components.OreSurface;
                 import dev.hiore.components.platform.IClipboard;
                 import dev.hiore.components.platform.IGameObjectRenderer;
                 import dev.hiore.components.platform.IKeybindBridge;
@@ -425,6 +451,9 @@ class HiOreVuePluginFunctionalTest {
                 import dev.hiore.components.platform.TextMetrics;
                 import dev.hiore.core.geom.Rect2f;
                 import dev.hiore.theme.OreTheme;
+                import dev.hiore.theme.MaterialKey;
+                import dev.hiore.theme.Radius;
+                import dev.hiore.theme.Space;
                 import java.util.List;
 
                 public final class ConsumerRunner {
@@ -446,6 +475,23 @@ class HiOreVuePluginFunctionalTest {
                         styledTree.layout(new Rect2f(0f, 0f, 720f, 450f));
                         styledTree.update(0.016f);
                         styled.sync(styledTree);
+
+                        GlassAotScene glass = new GlassAotScene();
+                        MaterialKey key = new MaterialKey("my-lake");
+                        OreTheme theme = glass.theme().derive().override(Radius.LG, 16)
+                                .override(Space.MD, 17).override(Space.SM, 6)
+                                .material(key, glass.theme().material(MaterialKey.GLASS)).build();
+                        var glassScene = glass.scene(theme);
+                        var instance = glassScene.instantiate(offlineContext(glassScene.theme()));
+                        instance.tree().layout(new Rect2f(0f, 0f, 720f, 450f));
+                        var panel = (OreSurface) instance.root().children().getFirst();
+                        var style = panel.panelStyle();
+                        if (!glassScene.transparentRoot() || theme.radius(style.radius()) != 16
+                                || !style.background().equals(key) || !style.border().name().equals("glass")
+                                || !style.shadow().name().equals("floating") || panel.style().padding().top() != 17
+                                || panel.style().rowGap() != 6 || glass.labels().size() != 1) {
+                            throw new AssertionError("Panel theme tokens lost during AOT");
+                        }
 
                         IGameObjectRenderer.IItemHandle item = new IGameObjectRenderer.IItemHandle() {
                             @Override public boolean isEmpty() { return false; }

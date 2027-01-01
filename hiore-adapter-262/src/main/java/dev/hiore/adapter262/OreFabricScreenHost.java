@@ -64,6 +64,7 @@ public final class OreFabricScreenHost implements IScreenHost {
             return;
         }
         Fabric26Pipelines.initialize();
+        context.openPanels();
         bindScreenEvents();
         HOSTS.add(this);
         attached = true;
@@ -72,6 +73,7 @@ public final class OreFabricScreenHost implements IScreenHost {
 
     void managePointerInScene() {
         scenePointer = true;
+        if (screen == null) context.openPanels();
     }
 
     private void bindScreenEvents() {
@@ -110,6 +112,7 @@ public final class OreFabricScreenHost implements IScreenHost {
 
     @Override
     public void detach() {
+        context.closePanels();
         attached = false;
         pendingRebind = false;
         HOSTS.remove(this);

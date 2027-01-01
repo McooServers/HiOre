@@ -67,6 +67,14 @@ tasks.withType(JavaCompile).configureEach {
 write('src/main/resources/fabric.mod.json', JSON.stringify(meta, null, 2))
 write('src/client/java/com/example/mod/ExampleClient.java', client)
 write('src/client/vue/SampleSettings.vue', snippet('vue', 'function onSave'))
+write('src/client/vue/Glass.vue', snippet('vue', 'glass-panel'))
+write('src/client/java/com/example/mod/GlassDemo.java', `package com.example.mod;
+final class GlassDemo {
+    static void open() {
+        ${snippet('java', 'GlassAotScene')}
+    }
+}
+`)
 write('src/client/java/com/example/mod/ExampleScreen.java', `package com.example.mod;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.SceneSize;

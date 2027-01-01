@@ -15,7 +15,8 @@ public final class Fabric26Pipelines {
     private static final Logger LOG = LoggerFactory.getLogger("hiore-adapter");
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("hiore", "core/ore_sdf");
     private static final Identifier LOCATION = Identifier.fromNamespaceAndPath("hiore", "sdf_ui");
-    public static final RenderPipeline SDF = build();
+    public static final RenderPipeline SDF = build(false);
+    static final RenderPipeline PANEL = build(true);
 
     private Fabric26Pipelines() {
     }
@@ -24,7 +25,7 @@ public final class Fabric26Pipelines {
         LOG.info("[hiore] sdf pipeline sortKey={}", SDF.getSortKey());
     }
 
-    private static RenderPipeline build() {
+    private static RenderPipeline build(boolean panel) {
         VertexFormat format = VertexFormat.builder(0)
                 .addAttribute("Position", GpuFormat.RGB32_FLOAT)
                 .addAttribute("Color", GpuFormat.RGBA8_UNORM)
@@ -35,7 +36,7 @@ public final class Fabric26Pipelines {
 
         RenderPipeline base = RenderPipelines.GUI;
         RenderPipeline.Builder builder = RenderPipeline.builder()
-                .withLocation(LOCATION)
+                .withLocation(panel ? Identifier.fromNamespaceAndPath("hiore", "sdf_panel") : LOCATION)
                 .withVertexShader(SHADER)
                 .withFragmentShader(SHADER)
                 .withVertexBinding(0, format)
@@ -46,6 +47,11 @@ public final class Fabric26Pipelines {
                 .withPrimitiveTopology(base.getPrimitiveTopology());
         for (BindGroupLayout layout : base.getBindGroupLayouts()) {
             builder.withBindGroupLayout(layout);
+        }
+        if (panel) {
+            builder.withShaderDefine("PANEL_MATERIAL")
+                    .withBindGroupLayout(BindGroupLayout.builder()
+                            .withSampler("Sampler0").withSampler("Sampler1").build());
         }
         return builder.build();
     }

@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.74.106+26.2" src="https://img.shields.io/badge/Version-26.74.106%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.75.109+26.2" src="https://img.shields.io/badge/Version-26.75.109%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,25 +34,36 @@
 
 ---
 
-## 26.74.106+26.2 更新说明
+## 26.75.109+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本次维护版修复了模组中心不显示自定义模组图标以及折线/曲线与箭头顶点处接缝的问题。
+本版新增通用面板材质系统，并修复 3 项绘制与布局问题。默认主题仍为 Ore。
 
-- **模组中心显示自定义 Logo（`HiOreModHubScreen` / `HiOreModCatalog` / `OreToolCard`）**：打通卡片图标链路，按「已注册自定义 SVG `IconKey`（`HiOreScreenRegistry.Entry.icon()`）→ `fabric.mod.json` 或注册项提供的有效 PNG 图标（自动归一化 `assets/<ns>/<path>` 并核验资源存在性，避免缺失贴图格）→ 内置哈希 SVG 占位」三级优先渲染，卡片复用时同步刷新图标。
-- **消除曲线与箭头拐点接缝（`Fabric26RenderContext` / `SdfRectState` / `ore_sdf.vsh`）**：`submitLineSegment` 将圆角胶囊长度调整为 `length + thickness`，使两端半圆圆心精确落于真实端点 `(x0, y0)` 与 `(x1, y1)`；`SdfRectState` 改为保守外扩 `floor`/`ceil` 包围盒，在 `UV0` 保留浮点宽高并以 `1/8 px` 定点编码 `UV1`/`UV2` 供着色器解码，消除短线段与细线半径四舍五入截短造成的接缝。
+### 面板材质
 
-**玩家升级**　用 `hiore2.0-26.74.106+26.2.jar` 替换 `mods/` 里的旧前置包。已有按键绑定、收藏和主题设置继续沿用。可选的 `HiOreOfficialExample` 展示包需与同一版本的前置包一起安装。
+- 在 Java 主题中组合半透明底色、多色标线性渐变、椭圆高光和纹理，单独设置描边与内外阴影。所有材质层共用圆角轮廓。
+- 在 Vue 的 `<surface>` 上使用 `background`、`border`、`border-radius` 和 `box-shadow` 引用主题 Token。静态面板可以直接作为页面根节点，省略脚本。
+- 玻璃预设采用透明叠色。宿主可继续使用整屏模糊，暂不支持局部背景模糊。
 
-**开发者升级**　将 `dev.hiore.vue` 和 HiOre 运行库升级到 `26.74.106+26.2`。模组可通过 `HiOreScreenRegistry.Entry.icon()` 提供自定义 SVG `IconKey`，或在 `fabric.mod.json` 中提供 `assets/<modid>/icon.png` 展示专属卡片图标。
+### 修复
 
-[安装指南](https://github.com/McooServers/HiOre/wiki/Installation) · [接入模组中心和卡片简介](https://github.com/McooServers/HiOre/wiki/Mod-Hub) · [完整更新记录](https://github.com/McooServers/HiOre/wiki/Versioning)
+- 受控自绘的圆角与描边采用当前主题值。胶囊半径最多为短边的一半。
+- SDF 纯描边保持内部透明，已有填充不再被压暗。
+- Vue 间距与尺寸样式采用挂载时的主题覆盖值。
+
+### 升级
+
+**玩家**　请用 `hiore2.0-26.75.109+26.2.jar` 替换旧前置包。可选的展示包需要配套更新，第 25 页可查看玻璃、纹理和纯描边效果。
+
+**开发者**　请将 `dev.hiore.vue`、运行库及下游最低依赖同步到 `26.75.109+26.2`，重新编译 Vue 页面。
+
+[安装指南](https://github.com/McooServers/HiOre/wiki/Installation) · [Vue 面板示例](https://github.com/McooServers/HiOre/wiki/Vue-AOT#65-面板材质) · [主题注册](https://github.com/McooServers/HiOre/wiki/Theming-Fonts#面板材质) · [完整更新记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
 ## HiOre 2.0 核心亮点
 
 ### Vue 3 SFC + TS + 受限 CSS 构建期 AOT（零运行时 JS）
-- **熟悉的声明式语法**：使用 Vue 3 `<script setup lang="ts">`、模板与受限 `<style scoped>` CSS Token 子集（`--space-*`、`--size-*`、26 项 Flexbox 与间距/尺寸属性）编写原生界面，覆盖全部 5 大游戏对象控件（物品槽、物品网格、流体槽、实体预览、3D 模型预览）。
+- 使用 Vue 3 `<script setup lang="ts">`、模板与受限 `<style scoped>` 编写原生界面。布局引用 `--space-*` 和 `--size-*`，面板还可引用 `--radius-*`、`--material-*`、`--border-*` 和 `--shadow-*`。支持物品槽、物品网格、流体槽、实体预览和 3D 模型预览。
 - **独立 Gradle 插件 `dev.hiore.vue`** 提供 `hioreEmitDts` 生成类型声明、`hioreCompileVue` 生成 Java 并清理过期产物、`hioreValidateVue` 执行 SFC 静态诊断和 AOT 编译检查。校验任务默认挂载到 `check`。
 - **0 MiB 运行时 JS 依赖**：产物为纯 Java 字节码，**零 JS 冷启动、零原生库、全兼容 PCL / HMCL / Prism / Modrinth 等任意启动器**。
 
@@ -96,9 +107,9 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.74.106%2B26.2) 下载 **`hiore2.0-26.74.106+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.75.109%2B26.2) 下载 **`hiore2.0-26.75.109+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
-可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 演示全部 24 页、32+ 控件（依赖上面的独立前置包，按 `F8` 打开 Showcase）。
+可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 需要同版本的独立前置包。按 `F8` 打开 Showcase，在第 25 页查看面板材质示例。
 
 ### 2. 开发者：Maven / Gradle（Java API）
 
@@ -111,7 +122,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.74.106+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.75.109+26.2"
 }
 ```
 
@@ -139,7 +150,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.74.106+26.2'
+    id 'dev.hiore.vue' version '26.75.109+26.2'
 }
 
 loom {
@@ -184,6 +195,39 @@ function onSave() {
 
 首次在消费工程执行 `./gradlew hioreInstallVueTools` 安装构建工具，已有 Vue 3.5.22 编译环境可通过 `NODE_PATH` 指定。运行 `./gradlew hioreEmitDts hioreValidateVue compileClientJava` 生成类型声明、校验并编译 Java。宿主挂载后及后续更新时调用 `page.sync(host.scene().tree())`。完整示例见 [Vue 3 AOT 指南](https://github.com/McooServers/HiOre/wiki/Vue-AOT)。
 
+#### 玻璃面板
+
+将下面的页面保存为 `Glass.vue`。独立的 `surface` 使用透明布局根，静态内容可以省略脚本。在 `form` 或 `hub` 内也可以使用相同的样式。
+
+```vue
+<template>
+  <surface class="glass-panel">
+    <label role="title">载具展厅</label>
+  </surface>
+</template>
+
+<style scoped>
+.glass-panel {
+  padding: var(--space-md);
+  gap: var(--space-sm);
+  border-radius: var(--radius-lg);
+  background: var(--material-glass);
+  border: var(--border-glass);
+  box-shadow: var(--shadow-floating);
+}
+</style>
+```
+
+在客户端打开页面时传入派生主题。内置 `Radius.LG` 仍为 4，示例只把这个页面的 LG 改为 16。也可直接引用 `--radius-xl`。纯描边把背景换成 `var(--material-none)`，移除 `box-shadow` 即可。
+
+```java
+var page = new com.example.mod.ui.GlassAotScene();
+var theme = page.theme().derive().override(dev.hiore.theme.Radius.LG, 16).build();
+dev.hiore.adapter262.HiOreScreen.open(page.scene(theme));
+```
+
+通过 `OreTheme.Builder.material`、`panelBorder` 和 `shadows` 注册自定义名称，例如 `new MaterialKey("my-lake")` 对应 `var(--material-my-lake)`。参见[主题与字体](https://github.com/McooServers/HiOre/wiki/Theming-Fonts)。
+
 ### 4. 接入模组中心和卡片简介
 
 将以下字段合并进自己的 `fabric.mod.json`，保留原有依赖与客户端入口。顶层 `description` 是卡片简介，留空会显示模组 ID。玩家可以在模组中心按名称、ID 或简介搜索。
@@ -203,7 +247,7 @@ function onSave() {
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.74.106+26.2"
+    "hiore": ">=26.75.109+26.2"
   }
 }
 ```
@@ -243,7 +287,7 @@ public final class ExampleClient implements ClientModInitializer {
 | `hiore-components` | 全部控件、16 套 `PageLayout` 模板、`SceneBuilder` DSL、焦点/浮层栈与平台接口 |
 | `hiore-adapter-262` | 全仓唯一触碰 Minecraft 26.2 / Fabric API 的模块（Blaze3D 渲染、原生高清字体、SVG 缓存、IME 托管、`HiOreScreen`、模组中心） |
 | `dev.hiore.vue` | 独立 Gradle 插件复合构建（`tools/hiore-vue-plugin/`）：SFC 诊断、受限 CSS 解析、AOT 编译与 `.d.ts` 生成 |
-| `hiore-official-example` | 官方 24 页 Showcase 和模组中心示例。卡片数量取决于实际安装的模组，展示包不进入 Maven 发布 |
+| `hiore-official-example` | 官方 25 页 Showcase 和模组中心示例。卡片数量取决于实际安装的模组，展示包不进入 Maven 发布 |
 | `hiore-consumer-test` | 纯公开 API 独立编译与运行守卫（持续保障向后兼容） |
 
 ---

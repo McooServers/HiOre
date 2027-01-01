@@ -5,13 +5,48 @@ import dev.hiore.components.platform.IText;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.OreTokens;
 import dev.hiore.theme.Radius;
 import dev.hiore.theme.TypeRole;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OreCustomRenderTest {
+    @Test
+    void customGeometryUsesTheSameThemeAndRadiusLimitAsTheSurface() {
+        ComponentContext base = TestFixtures.context();
+        ComponentContext context = new ComponentContext(OreTokens.SOFT.derive()
+                .override(Radius.LG, 16).override(Border.HAIRLINE, 2).build(),
+                base.textSource(), base.textMeasurer(), base.clipboard(), base.sound(),
+                base.keybind(), base.time(), null);
+        Rect2f pill = new Rect2f(0, 0, 128, 20);
+        OreSurface surface = new OreSurface(context, SurfaceVariant.PANEL).setCustomRender(custom -> {
+            custom.roundedRect(custom.bounds(), ColorRole.SURFACE_CARD, Radius.LG);
+            custom.outline(custom.bounds(), ColorRole.BORDER_OUTER, Border.HAIRLINE);
+            custom.roundedRect(pill, ColorRole.ACCENT_DEFAULT, Radius.PILL);
+        });
+        TestFixtures.fillSurface(context, surface, 128, 72);
+        ComponentTree tree = new ComponentTree(surface);
+        tree.layout(new Rect2f(0, 0, 128, 72));
+        java.util.List<Float> submitted = new java.util.ArrayList<>();
+        TestRenderContext recording = new TestRenderContext() {
+            @Override
+            public void submitSdfRect(Rect2f rect, int argb, float radius, float border) {
+                submitted.add(radius);
+            }
+
+            @Override
+            public void submitPixelRect(Rect2f rect, int argb) {
+                if (rect.y() == 0) submitted.add(rect.height());
+            }
+        };
+        tree.renderBackground(recording);
+        tree.renderForeground(recording);
+        assertEquals(java.util.List.of(16f, 16f, 2f, 10f), submitted);
+    }
+
     @Test
     void escapeHatchDrawsThroughRestrictedView() {
         ComponentContext context = TestFixtures.context();

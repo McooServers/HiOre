@@ -7,6 +7,9 @@ import dev.hiore.core.color.ColorMath;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.core.text.TextGeometry;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.BorderKey;
+import dev.hiore.theme.MaterialKey;
+import dev.hiore.theme.ShadowKey;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.TypeRole;
 import net.minecraft.client.Minecraft;
@@ -19,6 +22,8 @@ import org.joml.Matrix3x2f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,6 +37,9 @@ public final class Fabric26RenderContext implements IRenderContext {
     private OreTheme theme;
     private final ITextSource textSource;
     private final RenderStack stack = new RenderStack();
+    private final List<SdfRectState> panelStates = new ArrayList<>();
+    private PanelAtlas panels;
+    private int panelIndex;
     private final Rect2f vectorScratch = new Rect2f();
     private final Fabric26GameObjectRenderer gameObjectRenderer;
     private boolean begun;
@@ -46,7 +54,24 @@ public final class Fabric26RenderContext implements IRenderContext {
     }
 
     void setTheme(OreTheme next) {
+        if (panels != null && next != theme) {
+            PanelAtlas replacement = PanelAtlas.acquire(next);
+            closePanels();
+            panels = replacement;
+        }
         theme = next;
+    }
+
+    void openPanels() {
+        if (panels == null) panels = PanelAtlas.acquire(theme);
+    }
+
+    void closePanels() {
+        if (panels != null) {
+            panels.release();
+            panels = null;
+            panelStates.clear();
+        }
     }
 
     void bind(GuiGraphicsExtractor extractor, float partialTick) {
@@ -64,6 +89,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         }
         extractor.pose().pushMatrix();
         begun = true;
+        panelIndex = 0;
         stack.begin();
         if (gameObjectRenderer != null) {
             gameObjectRenderer.bind(extractor, partialTick);
@@ -124,6 +150,32 @@ public final class Fabric26RenderContext implements IRenderContext {
         if (SDF_LOGGED.compareAndSet(false, true)) {
             LOG.info("[hiore] sdf submit accepted");
         }
+    }
+
+    @Override
+    public void submitPanel(Rect2f rect, float radius, MaterialKey material, BorderKey border, ShadowKey shadow) {
+        requireBegun();
+        ScreenRectangle clip = extractor.scissorStack.peek();
+        if (rect == null || rect.isEmpty() || stack.opacity() <= 0f || isEmptyScissor(clip)) return;
+        GuiRenderState state = OreGuiRenderState.state(extractor);
+        if (state == null || panels == null) throw new IllegalStateException("Panel renderer unavailable");
+        int rows = panels.table.indices(material, border, shadow);
+        int packed = ColorMath.withAlpha(rows, Math.round(stack.opacity() * 255f));
+        int row = ColorMath.red(rows);
+        var setup = panels.setup(row);
+        float textureFlag = panels.hasTexture(row) ? 1f : 0f;
+        var pose = extractor.pose();
+        // Cache immutable snapshots by submission order. Never overwrite a state still in the GUI queue.
+        SdfRectState cached = panelIndex < panelStates.size() ? panelStates.get(panelIndex) : null;
+        if (cached == null || !cached.matchesPanel(pose, rect, packed, radius, textureFlag, clip, setup)) {
+            cached = new SdfRectState(Fabric26Pipelines.PANEL, new Matrix3x2f(pose),
+                    rect.x(), rect.y(), rect.right(), rect.bottom(), packed, radius, textureFlag,
+                    clip, panels.table.outsets[ColorMath.blue(rows)], setup);
+            if (panelIndex == panelStates.size()) panelStates.add(cached);
+            else panelStates.set(panelIndex, cached);
+        }
+        panelIndex++;
+        if (cached.bounds() != null) state.addGuiElement(cached);
     }
 
     @Override
@@ -369,7 +421,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         return true;
     }
 
-    private static void warnTexture(String textureId) {
+    static void warnTexture(String textureId) {
         if (WARNED_TEXTURES.add(textureId)) {
             LOG.warn("[hiore] missing/invalid texture, skipping: {}", textureId);
         }

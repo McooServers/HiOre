@@ -11,6 +11,13 @@
     "width": { "kind": "static", "enum": ["auto", "sm", "md", "lg", "slider", "dropdown", "sidebar", "modal-sm", "modal-md"] }
   },
   "css": {
+    "panelTokens": {
+      "border-radius": "radius",
+      "background": "material",
+      "border": "border",
+      "box-shadow": "shadow"
+    },
+    "radiusTokens": ["none", "sm", "md", "lg", "xl", "pill"],
     "spaceTokens": {
       "--space-none": "Space.NONE",
       "--space-xxs": "Space.XXS",
@@ -49,7 +56,8 @@
       "flex-grow", "flex-shrink", "gap", "row-gap", "column-gap",
       "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
       "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
-      "width", "min-width", "max-width", "height", "min-height", "max-height"
+      "width", "min-width", "max-width", "height", "min-height", "max-height",
+      "border-radius", "background", "border", "box-shadow"
     ]
   },
   "roots": {
