@@ -29,12 +29,12 @@ public final class SceneCompositor {
         void draw(Supplier<String> name, RenderTarget target, GpuBufferSlice transforms, int start, int end);
     }
 
-    private enum Kind { BEGIN, BLEND, END, BLUR, BACKDROP }
+    private enum Kind { BEGIN, SCENE, WINDOW, WINDOW_END, BLEND, END, BLUR, BACKDROP }
 
     static final class Marker implements GuiElementRenderState {
         private static final ScreenRectangle UNIT = new ScreenRectangle(0, 0, 1, 1);
         private final Matrix4f inverse = new Matrix4f();
-        private Kind kind;
+        private Kind kind = Kind.BEGIN;
         private float opacity;
         private int index;
         private int left, top, right, bottom, color;
@@ -62,7 +62,7 @@ public final class SceneCompositor {
             emit(extractor, Kind.BACKDROP, 1f);
         }
 
-        void begin(GuiGraphicsExtractor extractor, SceneProjection p, float alpha) {
+        void begin(GuiGraphicsExtractor extractor, SceneProjection p, float alpha, boolean scene) {
             var pose = extractor.pose();
             float gui = OreGuiScale.minecraftScale();
             float scale = pose.m00() * gui;
@@ -70,6 +70,18 @@ public final class SceneCompositor {
                     .m20(p.depthX() / scale).m21(p.depthY() / scale)
                     .m02(p.centerX() * scale + pose.m20() * gui).m12(p.centerY() * scale + pose.m21() * gui)
                     .m30(p.targetX() * scale + pose.m20() * gui).m31(p.targetY() * scale + pose.m21() * gui);
+            beginLayer(extractor, scene && !p.identity() ? Kind.SCENE : Kind.BEGIN, alpha);
+        }
+
+        void window(GuiGraphicsExtractor extractor, SceneProjection p) {
+            // The fitted pose is already in the source texture.
+            snapshotWindow(inverse, p);
+            beginLayer(extractor, Kind.WINDOW, 1f);
+        }
+
+        void endWindow(GuiGraphicsExtractor extractor) { emit(extractor, Kind.WINDOW_END, 1f); }
+
+        private void beginLayer(GuiGraphicsExtractor extractor, Kind type, float alpha) {
             // The original scissor applies to the destination even after moving the layer.
             ScreenRectangle clip = extractor.scissorStack.peek();
             clipped = clip != null;
@@ -79,7 +91,7 @@ public final class SceneCompositor {
                 right = clip.right();
                 bottom = clip.bottom();
             }
-            emit(extractor, Kind.BEGIN, alpha);
+            emit(extractor, type, alpha);
         }
 
         void end(GuiGraphicsExtractor extractor) { emit(extractor, Kind.END, 1f); }
@@ -119,6 +131,7 @@ public final class SceneCompositor {
     private int nextUniform;
     private final DrawRange draw;
     private Marker blur;
+    private final Marker sceneFade = new Marker();
     private int cursor;
     private boolean executing;
 
@@ -160,15 +173,35 @@ public final class SceneCompositor {
                 if (marker.index > from) draw.draw(name, current(main), transforms, from, marker.index);
                 from = marker.index;
                 switch (marker.kind) {
-                    case BEGIN, BLEND -> {
-                        stack.add(marker);
-                        clear(current(main));
+                    case BEGIN, BLEND -> open(main, marker);
+                    case SCENE -> {
+                        // A window turn can split the host into siblings. Keep its fade on the group.
+                        if (marker.opacity < 1 && stack.isEmpty() && hasWindowPage()) {
+                            sceneFade.opacity = marker.opacity;
+                            marker.opacity = 1f;
+                            open(main, sceneFade);
+                        }
+                        open(main, marker);
+                    }
+                    case WINDOW -> {
+                        resolveWindow(marker.inverse, main.width, main.height);
+                        if (!stack.isEmpty() && stack.getLast().kind == Kind.SCENE) {
+                            // Project the fitted source first. Otherwise host parallax moves the window edge.
+                            Marker scene = closeLayer(main);
+                            open(main, marker);
+                            open(main, scene);
+                        } else open(main, marker);
+                    }
+                    case WINDOW_END -> {
+                        if (!stack.isEmpty() && stack.getLast().kind == Kind.SCENE) {
+                            Marker scene = closeLayer(main);
+                            closeLayer(main);
+                            open(main, scene);
+                        } else closeLayer(main);
                     }
                     case END -> {
-                        if (!stack.isEmpty()) {
-                            merge(main, stack.size());
-                            stack.removeLast();
-                        }
+                        if (!stack.isEmpty()) closeLayer(main);
+                        if (!stack.isEmpty() && stack.getLast() == sceneFade) closeLayer(main);
                     }
                     case BLUR -> blur(main, marker.opacity);
                     case BACKDROP -> backdrop(main, marker.color);
@@ -179,6 +212,48 @@ public final class SceneCompositor {
         } finally {
             executing = false;
         }
+    }
+
+    private boolean hasWindowPage() {
+        int depth = 0;
+        for (int i = cursor; i < markers.size(); ++i) {
+            switch (markers.get(i).kind) {
+                case BEGIN, BLEND, SCENE -> depth++;
+                case WINDOW -> {
+                    if (depth == 0) return true;
+                    depth++;
+                }
+                case END, WINDOW_END -> {
+                    if (depth == 0) return false;
+                    depth--;
+                }
+                default -> { }
+            }
+        }
+        return false;
+    }
+
+    static void snapshotWindow(Matrix4f m, SceneProjection p) {
+        m.identity().m00(p.inverseXX()).m10(p.inverseXY()).m11(p.inverseYY())
+                .m20(p.depthX()).m21(p.depthY()).m02(p.centerX()).m12(p.centerY())
+                .m30(p.targetX()).m31(p.targetY());
+    }
+
+    /** Convert exactly once, before any merges (including blur / backdrop flushes). */
+    static void resolveWindow(Matrix4f m, float width, float height) {
+        m.m10(m.m10() * width / height).m20(m.m20() / width).m21(m.m21() / height)
+                .m02(m.m02() * width).m12(m.m12() * height)
+                .m30(m.m30() * width).m31(m.m31() * height);
+    }
+
+    private void open(RenderTarget main, Marker marker) {
+        stack.add(marker);
+        clear(current(main));
+    }
+
+    private Marker closeLayer(RenderTarget main) {
+        merge(main, stack.size());
+        return stack.removeLast();
     }
 
     private RenderTarget current(RenderTarget main) {

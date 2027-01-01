@@ -79,6 +79,12 @@ write('src/client/java/com/example/mod/ExampleScreen.java', `package com.example
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.SceneSize;
 import dev.hiore.components.ControlSize;
+import dev.hiore.components.OrePageTurn;
+import dev.hiore.components.OreSurface;
+import dev.hiore.components.SurfaceVariant;
+import dev.hiore.core.anim.Easings;
+import dev.hiore.theme.Motion;
+import dev.hiore.theme.PageTransition;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.theme.ButtonVariant;
 import net.minecraft.client.gui.screens.Screen;
@@ -87,6 +93,10 @@ import net.minecraft.network.chat.Component;
 final class ExampleScreen extends Screen {
     ExampleScreen() { super(Component.empty()); }
     private void onPrimary() {}
+    private dev.hiore.components.OrePageTurn windowPages(dev.hiore.components.ComponentContext ctx) {
+        ${snippet('java', 'new OrePageTurn(ctx,')}
+        return pages;
+    }
     private void mountedScene() {
         ${snippet('java', '.widget(ctx ->')}
         ${snippet('java', 'HiOreHost.prepareResources(scene)')}

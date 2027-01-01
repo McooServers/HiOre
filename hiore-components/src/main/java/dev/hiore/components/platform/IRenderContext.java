@@ -84,6 +84,20 @@ public interface IRenderContext {
         popOpacity();
     }
 
+    /** Identify the host projection so a direct window turn can wrap it. */
+    default void pushSceneLayer(dev.hiore.core.geom.SceneProjection projection, float alpha) {
+        pushLayer(projection, alpha);
+    }
+
+    /** A unit-window projection. The page contents still use the current scene pose. */
+    default void pushWindowPage(dev.hiore.core.geom.SceneProjection projection) {
+        pushLayer(projection, 1f);
+    }
+
+    default void popWindowPage() {
+        popLayer();
+    }
+
     default void blurBackdrop(float progress) {
     }
 

@@ -192,7 +192,7 @@ final class SceneTickDriver {
         boolean layer = alpha < 1 || !projection.identity();
         if (fit()) ctx.pushTransform(offsetX, offsetY, scale);
         try {
-            if (layer) ctx.pushLayer(projection, alpha);
+            if (layer) ctx.pushSceneLayer(projection, alpha);
             try {
                 tree.renderBackground(ctx);
                 tree.renderForeground(ctx);

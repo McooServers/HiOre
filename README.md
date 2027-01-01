@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.95.119+26.2" src="https://img.shields.io/badge/Version-26.95.119%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.98.119+26.2" src="https://img.shields.io/badge/Version-26.98.119%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,30 +34,25 @@
 
 ---
 
-## 26.95.119+26.2 更新说明
+## 26.98.119+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本版新增 3 项能力，修复 2 个问题。默认主题仍为 Ore。
+本版新增 3 项交互能力。默认主题仍为 Ore。
 
 ### 新增
 
-- **通用布局预热**　在 `HiOreHost.prepareResources(scene)` 后调用 `.layout()`，分批准备布局引擎、基础控件和宿主布局。使用 HiOre 内置样例，不执行接入方的控件工厂，也不挂载 Screen 或 HUD。
-- **窗口指针查询**　在客户端线程调用 `HiOreHost.isPointerInWindow()`，可区分移入场景留白与离开游戏窗口。视差可在留白处继续跟随鼠标，窗口失焦时回正。
-- **精确尺寸 SVG 预热**　`svg(icon, 13f, tint)` 可按实际逻辑边长准备图标，保留原有 SizeToken 用法。大小和颜色与绘制一致时，首帧可以直接复用缓存。
-
-### 修复
-
-- 原版资源加载期间，预热计划会等待资源可用再推进，避免过早编译 GPU 管线失败。
-- 指针离窗或游戏失焦时，已挂载场景取消按压和拖动。指针回到同一位置能恢复悬停，延迟到达的松开事件不会触发点击。
+- **窗口边缘翻页**　通过 `OrePageTurn.ViewportMode.WINDOW` 按实际窗口宽高翻页，内容沿用原有 Fit。文字、物品和 PIP 预览一起进出窗口。默认仍在组件范围内翻页。
+- **翻页缓动**　可选对称三次或五次缓动，搭配 `Motion.PAGE_TURN` 默认 300 ms。两页共享一条曲线，`progress()` 返回视觉进度。反向切换从当前画面继续，减少动态时直切。
+- **分段器点击声**　鼠标或方向键实际改选时响一次。重复选择、禁用和程序同步保持静音。所有 `SoundRole.CLICK` 使用原版菜单按钮声。
 
 ### 升级
 
-**玩家**　将旧前置包换成 `hiore2.0-26.95.119+26.2.jar`，如已安装展示包请一并更新。
+**玩家**　将旧前置包换成 `hiore2.0-26.98.119+26.2.jar`，如已安装展示包请一并更新。
 
-**开发者**　需要新接口时，请同步升级编译依赖和最低运行版本。布局预热默认关闭。继续在客户端每帧调用一次 `advance`，时间预算在任务间检查，单次驱动编译或纹理上传仍可能超时。
+**开发者**　已自行播放分段器声音的页面请调用 `setClickSoundEnabled(false)`，Vue 可写 `:click-sound="false"`。使用新接口时请同步升级编译依赖、运行库和 Vue 插件，并更新最低依赖版本。
 
-[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [按需预热](https://github.com/McooServers/HiOre/wiki/Getting-Started#按需预热) · [窗口与场景边界](https://github.com/McooServers/HiOre/wiki/Getting-Started#窗口与场景边界) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
+[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [窗口翻页](https://github.com/McooServers/HiOre/wiki/Components-Navigation#窗口边缘翻页) · [分段器声音](https://github.com/McooServers/HiOre/wiki/Components-Basic#分段器点击声) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
 ## HiOre 2.0 核心亮点
 
@@ -106,7 +101,7 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.95.119%2B26.2) 下载 **`hiore2.0-26.95.119+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.98.119%2B26.2) 下载 **`hiore2.0-26.98.119+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
 可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 需要同版本的独立前置包。按 `F8` 打开 Showcase，在第 25–29 页查看面板、连续笔画、控件材质、滚动与翻页示例。
 
@@ -121,7 +116,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.95.119+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.98.119+26.2"
 }
 ```
 
@@ -149,7 +144,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.95.119+26.2'
+    id 'dev.hiore.vue' version '26.98.119+26.2'
 }
 
 loom {
@@ -227,6 +222,20 @@ var warmup = dev.hiore.adapter262.HiOreHost.prepareResources(scene)
 
 在客户端的 `beforeExtract` 里调用 `HiOreHost.isPointerInWindow()` 可以判断指针是否在获得焦点的游戏客户区内。场景使用 `CONTAIN` 时，留白也属于窗口。需要在离开投影后的场景边界时执行操作，可继续使用 `host.setOnPointerLeave(...)`。
 
+#### 窗口边缘翻页
+
+在挂载工厂中创建容器。以下示例使用 `dev.hiore.components.*`、`dev.hiore.theme.*` 和 `dev.hiore.core.anim.Easings`。
+
+```java
+var pages = new OrePageTurn(ctx,
+        new PageTransition(PageTransition.Axis.Y, 22f, 2f, Motion.PAGE_TURN))
+    .setViewportMode(OrePageTurn.ViewportMode.WINDOW)
+    .setEasing(Easings.EASE_IN_OUT_CUBIC);
+pages.show(new OreSurface(ctx, SurfaceVariant.WELL), OrePageTurn.Direction.FORWARD);
+```
+
+把导航栏放在容器外。页面可能经过导航区域时，先添加翻页容器，再添加导航栏，确保导航始终在上层。首个页面直接显示，后续用 `show` 切换，返回正在退出的页面可调 `reverse()`。若希望进出更缓，改用 `Easings.EASE_IN_OUT_QUINT`。固定在窗口内的祖先裁剪仍然有效。更多细节见[双页切换](https://github.com/McooServers/HiOre/wiki/Components-Navigation#双页切换)。
+
 #### 玻璃面板
 
 将下面的页面保存为 `Glass.vue`。独立的 `surface` 使用透明布局根，静态内容可以省略脚本。在 `form` 或 `hub` 内也可以使用相同的样式。
@@ -281,7 +290,7 @@ dev.hiore.adapter262.HiOreScreen.open(page.scene(theme));
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.95.119+26.2"
+    "hiore": ">=26.98.119+26.2"
   }
 }
 ```

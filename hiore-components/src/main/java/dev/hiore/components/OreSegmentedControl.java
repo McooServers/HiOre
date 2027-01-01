@@ -10,6 +10,7 @@ import dev.hiore.theme.PanelStyle;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.theme.SizeToken;
+import dev.hiore.theme.SoundRole;
 import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
@@ -39,16 +40,25 @@ public final class OreSegmentedControl extends OreInteractive {
     private boolean initialized;
     private Boolean animation;
     private int selected = -1;
+    private boolean clickSoundEnabled = true;
     private java.util.function.IntConsumer onSelect;
 
     public void setOnSelect(java.util.function.IntConsumer listener) { onSelect = listener; }
+
+    /** Disable when the consumer already plays its own selection feedback. */
+    public OreSegmentedControl setClickSoundEnabled(boolean enabled) {
+        clickSoundEnabled = enabled;
+        return this;
+    }
 
     private void choose(int index) {
         if (!isItemEnabled(index)) return;
         int before = selected;
         initialized = true;
         select(index);
-        if (selected != before && onSelect != null) onSelect.accept(selected);
+        if (selected == before) return;
+        if (clickSoundEnabled) context.sound().play(SoundRole.CLICK, 1f, 1f);
+        if (onSelect != null) onSelect.accept(selected);
     }
 
     @Override

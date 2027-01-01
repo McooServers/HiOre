@@ -1272,7 +1272,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
       let modelRef = null
       let valueExpr = null
       let changeHandler = null
-      let disabledExpr = null, animatedExpr = null, disabledItems = null, mutedItems = null
+      let disabledExpr = null, animatedExpr = null, clickSoundExpr = null, disabledItems = null, mutedItems = null
       let actionCall = null
       let itemsExpr = null
       let selectedExpr = null
@@ -1414,12 +1414,13 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
           if (!p.exp?.content.trim()) fail(p, ':value 需要表达式')
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
           valueExpr = transpileExpr(ast)
-        } else if (key === ':animated' || key === ':disabled-items' || key === ':muted-items') {
+        } else if (key === ':animated' || key === ':click-sound' || key === ':disabled-items' || key === ':muted-items') {
           const ast = parseExpr(p.exp.content.trim(), file, p.loc.start.line - 1, p.loc.start.column - 1)
           const value = transpileExpr(ast)
-          if (key === ':animated') {
-            if (value.type !== 'boolean') fail(p, 'animated 需要布尔值', 'INVALID_TOKEN')
-            animatedExpr = value
+          if (key === ':animated' || key === ':click-sound') {
+            if (value.type !== 'boolean') fail(p, key + ' 需要布尔值', 'INVALID_TOKEN')
+            if (key === ':animated') animatedExpr = value
+            else clickSoundExpr = value
           } else {
             if (value.type !== 'list:int' && value.code !== 'List.of()') fail(p, key + ' 需要整数索引列表', 'INVALID_TOKEN')
             if (key === ':disabled-items') disabledItems = value
@@ -1536,7 +1537,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
         modelRef,
         valueExpr,
         changeHandler,
-        disabledExpr, animatedExpr, disabledItems, mutedItems,
+        disabledExpr, animatedExpr, clickSoundExpr, disabledItems, mutedItems,
         actionCall,
         itemsExpr,
         selectedExpr,
@@ -2104,6 +2105,7 @@ function compileToJava(text, file, pkgName, className, sourceName = path.basenam
     const widget = indent + 'this.w' + c.slot
     if (c.disabledExpr) lines.push(widget + '.setEnabled(!(' + toBooleanExpr(c.disabledExpr) + '));')
     if (c.animatedExpr) lines.push(widget + '.setAnimated(' + c.animatedExpr.code + ');')
+    if (c.clickSoundExpr) lines.push(widget + '.setClickSoundEnabled(' + c.clickSoundExpr.code + ');')
     if (c.disabledItems) lines.push(widget + '.setDisabledItems(' + c.disabledItems.code + ');')
     if (c.mutedItems) lines.push(widget + '.setMutedItems(' + c.mutedItems.code + ');')
   }
@@ -3433,7 +3435,7 @@ function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1
     const styles = allControlsSfc.replace('<slider ', '<slider class="bar" ')
       .replace('<button variant="primary"', '<button class="primary" variant="primary"')
       .replace('<choice ', '<item-slot :chrome-visible="false" :show-single="true" /><toggle class="switch" v-model="agreed" /><choice ')
-      .replace('<dropdown id="qual" size="standard"', '<segmented class="picker"')
+      .replace('<dropdown id="qual" size="standard"', '<segmented class="picker" :click-sound="false"')
       .replace('<modal ', '<modal class="primary" transition="floating" :blur-progress="volume" ')
       + `<style scoped>
       .bar { background:var(--material-glass); --hiore-fill-background:var(--material-fill); --hiore-knob-border-radius:var(--radius-pill); }
@@ -3444,6 +3446,9 @@ function onReset() { volume.value = 0.5; agreed.value = false; quality.value = 1
       </style>`
     const styledSfc = styles.replace('<button class="primary"', '<button class="primary action"')
     const styledJava = compileToJava(styledSfc, 'Styled.vue', 'dev.hiore.testmod.generated', 'Styled')
+    assert.ok(styledJava.includes('.setClickSoundEnabled(false);'))
+    assert.throws(() => compileToJava(styledSfc.replace(':click-sound="false"', ':click-sound="42"'), 'Bad.vue', 'p', 'Bad'),
+      { code: 'INVALID_TOKEN' })
     for (const method of ['setPanelStates', 'setFillStyle', 'setKnobStyle', 'setThumbStyle', 'setBaseStyle',
       'setSelectionStyle', 'setTransition', 'setBlurProgress', 'setChromeVisible', 'setShowSingleCount']) {
       assert.ok(styledJava.includes('.' + method + '('), method)

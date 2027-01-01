@@ -8,6 +8,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EasingsTest {
     @Test
+    void symmetricPowerCurvesAreMonotonicAndMeetAtHalfTime() {
+        for (Easing curve : new Easing[] { Easings.EASE_IN_OUT_CUBIC, Easings.EASE_IN_OUT_QUINT }) {
+            assertEquals(0f, curve.apply(-1f));
+            assertEquals(0f, curve.apply(0f));
+            assertEquals(0.5f, curve.apply(0.5f));
+            assertEquals(1f, curve.apply(1f));
+            assertEquals(1f, curve.apply(2f));
+            float previous = 0;
+            for (int i = 0; i <= 1000; i++) {
+                float t = i / 1000f;
+                float current = curve.apply(t);
+                assertTrue(current >= previous);
+                assertEquals(1f - current, curve.apply(1f - t), 0.000001f);
+                previous = current;
+            }
+        }
+        assertEquals(0.0625f, Easings.EASE_IN_OUT_CUBIC.apply(0.25f));
+        assertEquals(0.015625f, Easings.EASE_IN_OUT_QUINT.apply(0.25f));
+    }
+
+    @Test
     void standardEasingHitsEndpoints() {
         assertEquals(0f, Easings.ORE_STANDARD.apply(0f), 0.0001f);
         assertEquals(1f, Easings.ORE_STANDARD.apply(1f), 0.0001f);

@@ -262,6 +262,7 @@
         "id": { "kind": "static", "type": "string", "unique": true },
         ":disabled": { "kind": "bind", "type": "boolean" },
         ":animated": { "kind": "bind", "type": "boolean" },
+        ":click-sound": { "kind": "bind", "type": "boolean" },
         ":disabled-items": { "kind": "bind", "type": "number[]" },
         ":muted-items": { "kind": "bind", "type": "number[]" },
         ":items": { "kind": "bind", "type": "string[]", "required": true },

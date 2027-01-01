@@ -12,7 +12,8 @@ public enum Motion {
     SPINNER_PERIOD(800),
     CARET_BLINK(500),
     MODEL_ORBIT_PERIOD(12000),
-    SCROLLBAR_IDLE(600);
+    SCROLLBAR_IDLE(600),
+    PAGE_TURN(300);
 
     private final int millis;
 

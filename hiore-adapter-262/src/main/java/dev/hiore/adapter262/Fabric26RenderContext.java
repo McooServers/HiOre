@@ -529,7 +529,22 @@ public final class Fabric26RenderContext implements IRenderContext {
 
     @Override
     public void pushLayer(dev.hiore.core.geom.SceneProjection projection, float alpha) {
-        marker().begin(extractor, projection, alpha);
+        marker().begin(extractor, projection, alpha, false);
+    }
+
+    @Override
+    public void pushSceneLayer(dev.hiore.core.geom.SceneProjection projection, float alpha) {
+        marker().begin(extractor, projection, alpha, true);
+    }
+
+    @Override
+    public void pushWindowPage(dev.hiore.core.geom.SceneProjection projection) {
+        marker().window(extractor, projection);
+    }
+
+    @Override
+    public void popWindowPage() {
+        marker().endWindow(extractor);
     }
 
     @Override
