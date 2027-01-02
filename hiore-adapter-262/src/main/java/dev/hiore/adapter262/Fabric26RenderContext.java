@@ -12,7 +12,7 @@ import dev.hiore.theme.MaterialKey;
 import dev.hiore.theme.ShadowKey;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.TypeRole;
-import net.minecraft.client.Minecraft;
+import dev.hiore.theme.TextEffects;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -44,6 +44,7 @@ public final class Fabric26RenderContext implements IRenderContext {
     private int markerIndex;
     private SceneCompositor.Marker blending;
     private final StrokeState.Pool strokes = new StrokeState.Pool();
+    private final TextEffectState.Pool textEffects = new TextEffectState.Pool();
     private final Rect2f vectorScratch = new Rect2f();
     private final Fabric26GameObjectRenderer gameObjectRenderer;
     private boolean begun;
@@ -72,6 +73,7 @@ public final class Fabric26RenderContext implements IRenderContext {
 
     void closePanels() {
         strokes.close();
+        textEffects.clear();
         if (panels != null) {
             panels.release();
             panels = null;
@@ -97,6 +99,7 @@ public final class Fabric26RenderContext implements IRenderContext {
         panelIndex = 0;
         if (markerIndex > 0 && markers.getFirst().consumed()) markerIndex = 0;
         strokes.begin();
+        textEffects.begin();
         stack.begin();
         if (gameObjectRenderer != null) {
             gameObjectRenderer.bind(extractor, partialTick);
@@ -219,41 +222,56 @@ public final class Fabric26RenderContext implements IRenderContext {
     @Override
     public void submitText(IText text, float x, float y, TypeRole role, ColorRole color, boolean shadow) {
         requireBegun();
-        String resolved = textSource.resolve(text);
-        int argb = applyOpacity(theme.color(color));
-        if (FontRole.useHd(role, resolved)) {
-            GuiRenderState state = OreGuiRenderState.state(extractor);
-            if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
-                    role, argb, shadow, extractor.scissorStack.peek(), null)) {
-                return;
-            }
-        }
-        try {
-            var font = FontRole.useDisplay(role, resolved) ? MinecraftFonts.display() : MinecraftFonts.body();
-            extractor.text(font, resolved, Math.round(x), Math.round(y), argb, shadow);
-        } catch (IllegalStateException exception) {
-            // Font providers are being reloaded; skip this frame instead of crashing.
-        }
+        drawText(text, x, y, role, theme.color(color), shadow, TextEffects.NONE);
     }
 
     @Override
     public void submitTextArgb(IText text, float x, float y, TypeRole role, int argb) {
+        submitTextArgb(text, x, y, role, argb, TextEffects.NONE);
+    }
+
+    @Override
+    public void submitText(IText text, float x, float y, TypeRole role, ColorRole color, TextEffects effects) {
         requireBegun();
-        String resolved = textSource.resolve(text);
+        drawText(text, x, y, role, theme.color(color), false, effects);
+    }
+
+    @Override
+    public void submitTextArgb(IText text, float x, float y, TypeRole role, int argb, TextEffects effects) {
+        requireBegun();
+        drawText(text, x, y, role, argb, false, effects);
+    }
+
+    private void drawText(IText text, float x, float y, TypeRole role, int argb, boolean shadow, TextEffects effects) {
+        ScreenRectangle clip = extractor.scissorStack.peek();
+        if (stack.opacity() <= 0 || isEmptyScissor(clip)) return;
         int finalArgb = applyOpacity(argb);
-        if (FontRole.useHd(role, resolved)) {
-            GuiRenderState state = OreGuiRenderState.state(extractor);
-            if (state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
-                    role, finalArgb, false, extractor.scissorStack.peek(), null)) {
-                return;
-            }
+        int edge = effects.hasOutline() ? applyOpacity(effects.outlineArgb()) : 0;
+        int shade = effects.hasShadow() ? applyOpacity(effects.shadowArgb()) : 0;
+        boolean decorated = ColorMath.alpha(edge) != 0 || ColorMath.alpha(shade) != 0;
+        if (!decorated && ColorMath.alpha(finalArgb) == 0) return;
+        String resolved = textSource.resolve(text);
+        boolean hd = FontRole.useHd(role, resolved);
+        GuiRenderState state = hd || decorated ? OreGuiRenderState.state(extractor) : null;
+        TextEffectState run = decorated && state != null
+                ? textEffects.take(effects, edge, shade, OreGuiScale.minecraftScale(), clip) : null;
+        if (hd && state != null && HiOreHdFont.submitText(state, extractor.pose(), resolved, x, y,
+                role, finalArgb, shadow, clip, null, run)) {
+            if (run != null) run.submit(state);
+            return;
         }
         try {
             var font = FontRole.useDisplay(role, resolved) ? MinecraftFonts.display() : MinecraftFonts.body();
-            extractor.text(font, resolved, Math.round(x), Math.round(y), finalArgb, false);
+            if (run != null) {
+                run.vanilla(font, resolved, Math.round(x), Math.round(y), finalArgb, extractor.pose());
+            } else {
+                extractor.text(font, resolved, Math.round(x), Math.round(y), finalArgb, shadow);
+            }
         } catch (IllegalStateException exception) {
             // Font providers are being reloaded; skip this frame instead of crashing.
+            return;
         }
+        if (run != null) run.submit(state);
     }
 
     @Override
@@ -463,7 +481,7 @@ public final class Fabric26RenderContext implements IRenderContext {
                         return;
                     }
                     if (HiOreHdFont.submitText(state, extractor.pose(), clipped, Math.max(x, clip.x()), y,
-                            role, argb, false, extractor.scissorStack.peek(), clip)) {
+                            role, argb, false, extractor.scissorStack.peek(), clip, null)) {
                         return;
                     }
                 }
@@ -576,8 +594,7 @@ public final class Fabric26RenderContext implements IRenderContext {
     }
 
     private int applyOpacity(int argb) {
-        int sourceAlpha = (argb >>> 24) & 0xFF;
-        int alpha = Math.round(sourceAlpha * stack.opacity());
+        int alpha = Math.round(ColorMath.alpha(argb) * stack.opacity());
         return ColorMath.withAlpha(argb, alpha);
     }
 

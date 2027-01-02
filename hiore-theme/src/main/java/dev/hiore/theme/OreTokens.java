@@ -9,6 +9,8 @@ import dev.hiore.theme.PanelShadow.Offset;
 import java.util.List;
 
 public final class OreTokens {
+    /** Optional dark edge and drop shadow for light text over a moving scene. */
+    public static final TextEffects HUD_TEXT = new TextEffects(0xC007121E, 1.25f, 0x7807121E, 0, 1.5f);
     public static final OreTheme DARK = buildDark();
 
     public static final OreTheme MODERN = DARK.derive()

@@ -6,6 +6,7 @@ import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.BorderKey;
 import dev.hiore.theme.MaterialKey;
 import dev.hiore.theme.ShadowKey;
+import dev.hiore.theme.TextEffects;
 import dev.hiore.theme.TypeRole;
 
 public interface IRenderContext {
@@ -44,6 +45,15 @@ public interface IRenderContext {
     }
 
     default void submitText(IText text, float x, float y, TypeRole role, ColorRole color, boolean shadow) {
+        submitText(text, x, y, role, color);
+    }
+
+    /** Decorations are optional on older backends. Preserve their explicit colour path. */
+    default void submitTextArgb(IText text, float x, float y, TypeRole role, int argb, TextEffects effects) {
+        submitTextArgb(text, x, y, role, argb);
+    }
+
+    default void submitText(IText text, float x, float y, TypeRole role, ColorRole color, TextEffects effects) {
         submitText(text, x, y, role, color);
     }
 

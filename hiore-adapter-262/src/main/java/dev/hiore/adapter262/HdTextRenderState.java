@@ -37,22 +37,30 @@ final class HdTextRenderState implements GuiElementRenderState {
 
     static ScreenRectangle computeBounds(float minX, float minY, float maxX, float maxY,
                                          ScreenRectangle scissor) {
+        return computeBounds(minX, minY, maxX, maxY, scissor, null);
+    }
+
+    static ScreenRectangle computeBounds(float minX, float minY, float maxX, float maxY,
+                                         ScreenRectangle scissor, ScreenRectangle previous) {
         if (!(maxX > minX) || !(maxY > minY)) {
             return null;
         }
         int ix0 = (int) Math.floor(minX);
         int iy0 = (int) Math.floor(minY);
-        int iw = Math.max(1, (int) Math.ceil(maxX) - ix0);
-        int ih = Math.max(1, (int) Math.ceil(maxY) - iy0);
-        ScreenRectangle raw = new ScreenRectangle(ix0, iy0, iw, ih);
-        if (scissor == null) {
-            return raw;
+        int ix1 = (int) Math.ceil(maxX);
+        int iy1 = (int) Math.ceil(maxY);
+        if (scissor != null) {
+            ix0 = Math.max(ix0, scissor.left());
+            iy0 = Math.max(iy0, scissor.top());
+            ix1 = Math.min(ix1, scissor.right());
+            iy1 = Math.min(iy1, scissor.bottom());
         }
-        if (scissor.width() <= 0 || scissor.height() <= 0) {
-            return null;
+        if (ix1 <= ix0 || iy1 <= iy0) return null;
+        if (previous != null && previous.left() == ix0 && previous.top() == iy0
+                && previous.right() == ix1 && previous.bottom() == iy1) {
+            return previous;
         }
-        ScreenRectangle clipped = raw.intersection(scissor);
-        return (clipped != null && clipped.width() > 0 && clipped.height() > 0) ? clipped : null;
+        return new ScreenRectangle(ix0, iy0, ix1 - ix0, iy1 - iy0);
     }
 
     @Override

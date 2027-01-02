@@ -310,11 +310,13 @@ def archives = tasks.register('verifyReleaseArchives') {
                     if (mixins.client != ['GuiRendererMixin', 'GuiRenderStateMixin', 'PictureInPictureRendererMixin']) {
                         throw new GradleException("Missing scene or PIP placement Mixin in " + artifact.name)
                     }
-                    ['ore_stroke.vsh', 'ore_stroke.fsh', 'ore_composite.fsh', 'ore_backdrop.fsh', 'ore_sdf.vsh', 'ore_sdf.fsh'].each {
+                    ['ore_text_effect.vsh', 'ore_text_effect.fsh', 'ore_stroke.vsh', 'ore_stroke.fsh',
+                     'ore_composite.fsh', 'ore_backdrop.fsh', 'ore_sdf.vsh', 'ore_sdf.fsh'].each {
                         read("assets/hiore/shaders/core/${it}")
                     }
                     ['adapter262/Fabric26Pipelines', 'adapter262/HiOreClientInit', 'core/geom/Rect2f',
                      'adapter262/SceneCompositor', 'adapter262/mixin/GuiRendererMixin', 'adapter262/StrokeState',
+                     'adapter262/TextEffectState', 'theme/TextEffects', 'theme/TextPaint',
                      'adapter262/mixin/GuiRenderStateMixin', 'adapter262/mixin/PictureInPictureRendererMixin',
                      'adapter262/ResourcePreparation', 'adapter262/PipPlacement', 'components/OrePageTurn',
                      'core/geom/SceneTransform', 'theme/PanelStates', 'theme/StrokeStyle', 'theme/LayerTransition', 'theme/PageTransition',

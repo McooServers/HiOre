@@ -23,6 +23,7 @@ public final class Fabric26Pipelines {
     static final RenderPipeline PANEL_BLEND = build(id("sdf_panel_blend"), SHADER, "PANEL_MATERIAL");
     static final RenderPipeline STROKE = build(id("stroke"), id("core/ore_stroke"), "STROKE_PATH");
     static final RenderPipeline ARC = build(id("arc"), id("core/ore_stroke"), null);
+    static final RenderPipeline TEXT_EFFECT = build(id("text_effect"), id("core/ore_text_effect"), "TEXT_EFFECT");
 
     static final RenderPipeline BACKDROP = RenderPipeline.builder()
             .withLocation(id("window_backdrop"))
@@ -61,20 +62,20 @@ public final class Fabric26Pipelines {
     }
 
     private static RenderPipeline build(Identifier location, Identifier shader, String variant) {
-        VertexFormat format = VertexFormat.builder(0)
+        var format = VertexFormat.builder(0)
                 .addAttribute("Position", GpuFormat.RGB32_FLOAT)
                 .addAttribute("Color", GpuFormat.RGBA8_UNORM)
                 .addAttribute("UV0", GpuFormat.RG32_FLOAT)
                 .addAttribute("UV1", GpuFormat.RG16_SINT)
-                .addAttribute("UV2", GpuFormat.RG16_SINT)
-                .build();
+                .addAttribute("UV2", GpuFormat.RG16_SINT);
+        if ("TEXT_EFFECT".equals(variant)) format.addAttribute("LineWidth", GpuFormat.R32_FLOAT);
 
         RenderPipeline base = RenderPipelines.GUI;
         RenderPipeline.Builder builder = RenderPipeline.builder()
                 .withLocation(location)
                 .withVertexShader(shader)
                 .withFragmentShader(shader)
-                .withVertexBinding(0, format)
+                .withVertexBinding(0, format.build())
                 .withColorTargetState(base.getColorTargetState())
                 .withDepthStencilState(Optional.ofNullable(base.getDepthStencilState()))
                 .withCull(base.isCull())

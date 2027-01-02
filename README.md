@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.100.119+26.2" src="https://img.shields.io/badge/Version-26.100.119%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.101.119+26.2" src="https://img.shields.io/badge/Version-26.101.119%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,24 +34,24 @@
 
 ---
 
-## 26.100.119+26.2 更新说明
+## 26.101.119+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本版新增两项可独立启用的 HUD 能力。默认主题仍为 Ore。
+透明 HUD 可以给读数加上细描边和投影。数字经过云层、沙地或白色车道线时，字间空隙仍能透出场景。默认主题仍为 Ore。
 
 ### 新增
 
-- **跟随窗口的 HUD**　`HiOreHost.mountHud(HudRoot.VIEWPORT, scene)` 配合 `HudLayout.fillParent()` 让锚点贴合当前逻辑窗口。调整窗口、原版 GUI 或 `host.setHudGuiScale(2)` 后无需重挂。已有挂载继续按设计画布居中，保留 Fit。
-- **布局前的占位快照**　回调可读取通知、状态效果、聊天、字幕、快捷栏、骑乘生命条与其他 HUD 主动登记的矩形。每个宿主收到自己的逻辑坐标。无法确认的来源单独标记，接入方决定是否移动自己的内容。
+- **文字描边与投影**　自定义绘制中，主题色文字用 `view.text(box, value, role, color, effects)`，显式色用 `view.textArgb(box, value, role, paint)`。每段只需调用一次。浅色字可直接选用 `OreTokens.HUD_TEXT`，或用 `TextEffects` 分别指定两层颜色、描边宽度和投影偏移。
+- 宽度和偏移使用物理像素，支持小数。放大读数时，字边保持原来的粗细。效果沿用原版和高清字体的排版、裁剪与透明度，不改变文字测量和对齐。
 
 ### 升级
 
-**玩家**　升级时使用 `hiore2.0-26.100.119+26.2.jar`，如已安装展示包请一并更新。
+**玩家**　升级时使用 `hiore2.0-26.101.119+26.2.jar`，如已安装展示包请一并更新。
 
-**开发者**　使用新接口时请同步升级编译依赖、运行库和 Vue 插件，并更新最低依赖版本。HUD 仍只展示，不接管键鼠和输入法。退出世界时释放宿主。
+**开发者**　使用新接口时请同步升级编译依赖、运行库和最低依赖版本。Vue 项目一并升级插件。已有文字和阴影开关保持原样。使用新效果时可删除原来为字影重复绘制同一段文字的循环。
 
-[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [HUD 布局与占位](https://github.com/McooServers/HiOre/wiki/Getting-Started#hud-视口布局与占位) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
+[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [文字描边与投影](https://github.com/McooServers/HiOre/wiki/Theming-Fonts#文字描边与投影) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
 ## HiOre 2.0 核心亮点
 
@@ -100,7 +100,7 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.100.119%2B26.2) 下载 **`hiore2.0-26.100.119+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.101.119%2B26.2) 下载 **`hiore2.0-26.101.119+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
 可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 需要同版本的独立前置包。按 `F8` 打开 Showcase，在第 25–29 页查看面板、连续笔画、控件材质、滚动与翻页示例。
 
@@ -115,7 +115,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.100.119+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.101.119+26.2"
 }
 ```
 
@@ -155,7 +155,7 @@ HiOreHost hud = HiOreHost.mountHud(HudRoot.VIEWPORT, overlay);
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.100.119+26.2'
+    id 'dev.hiore.vue' version '26.101.119+26.2'
 }
 
 loom {
@@ -301,7 +301,7 @@ dev.hiore.adapter262.HiOreScreen.open(page.scene(theme));
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.100.119+26.2"
+    "hiore": ">=26.101.119+26.2"
   }
 }
 ```

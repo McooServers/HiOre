@@ -16,6 +16,8 @@ import dev.hiore.theme.PanelStyle;
 import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
+import dev.hiore.theme.TextEffects;
+import dev.hiore.theme.TextPaint;
 import dev.hiore.theme.TypeRole;
 import dev.hiore.theme.StrokeStyle;
 
@@ -580,9 +582,22 @@ public abstract class OreWidget {
 
         @Override
         public void text(Rect2f box, IText text, TypeRole role, ColorRole color) {
+            OreWidget.this.text(ctx, text, box.x(), textY(box, text, role), role, color);
+        }
+
+        @Override
+        public void text(Rect2f box, IText text, TypeRole role, ColorRole color, TextEffects effects) {
+            ctx.submitText(text, box.x(), textY(box, text, role), role, color, effects);
+        }
+
+        @Override
+        public void textArgb(Rect2f box, IText text, TypeRole role, TextPaint paint) {
+            ctx.submitTextArgb(text, box.x(), textY(box, text, role), role, paint.argb(), paint.effects());
+        }
+
+        private float textY(Rect2f box, IText text, TypeRole role) {
             TextMetrics metrics = context.textMeasurer().measure(text, role, box.width());
-            float y = textCenterY(box.y(), box.height(), metrics);
-            OreWidget.this.text(ctx, text, box.x(), y, role, color);
+            return textCenterY(box.y(), box.height(), metrics);
         }
 
         @Override

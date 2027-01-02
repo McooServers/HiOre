@@ -9,6 +9,8 @@ import dev.hiore.theme.PanelStyle;
 import dev.hiore.theme.Radius;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
+import dev.hiore.theme.TextEffects;
+import dev.hiore.theme.TextPaint;
 import dev.hiore.theme.TypeRole;
 import dev.hiore.theme.StrokeStyle;
 
@@ -48,6 +50,16 @@ public interface CustomRenderContext {
     void areaGradient(float[] xs, float[] ys, int count, float baseline, ColorRole top, ColorRole bottom);
 
     void text(Rect2f box, IText text, TypeRole role, ColorRole color);
+
+    /** Same text box and baseline as text(). Decorations extend to the enclosing clip. */
+    default void text(Rect2f box, IText text, TypeRole role, ColorRole color, TextEffects effects) {
+        text(box, text, role, color);
+    }
+
+    /** A reusable explicit-colour readout. A legacy view falls back to its primary text. */
+    default void textArgb(Rect2f box, IText text, TypeRole role, TextPaint paint) {
+        text(box, text, role, ColorRole.TEXT_PRIMARY);
+    }
 
     void icon(Rect2f box, IconKey key, ColorRole role);
 }

@@ -7,6 +7,7 @@ import dev.hiore.core.color.ColorMath;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.TypeRole;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.font.CodepointMap;
 import net.minecraft.client.gui.font.providers.FreeTypeUtil;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
@@ -219,10 +220,6 @@ final class HiOreHdFont {
         }
     }
 
-    private static long glyphKey(int codePoint, int physPx) {
-        return ((long) physPx << 32) | Integer.toUnsignedLong(codePoint);
-    }
-
     static RunMetrics measure(String text, TypeRole role, float physScale) {
         FontFace activeFace = face();
         if (activeFace == null) {
@@ -262,12 +259,12 @@ final class HiOreHdFont {
 
     static boolean submitText(GuiRenderState state, Matrix3x2fc pose, String text,
                               float x, float y, TypeRole role, int argb, boolean shadow,
-                              ScreenRectangle scissor, Rect2f logicalClip) {
+                              ScreenRectangle scissor, Rect2f logicalClip, TextEffectState effects) {
         FontFace activeFace = face();
         if (activeFace == null || state == null || text == null || text.isEmpty()) {
             return false;
         }
-        return activeFace.submitText(state, pose, text, x, y, role, argb, shadow, scissor, logicalClip);
+        return activeFace.submitText(state, pose, text, x, y, role, argb, shadow, scissor, logicalClip, effects);
     }
 
     private static void appendQuad(int pageIdx, float x0, float y0, float x1, float y1,
@@ -356,7 +353,8 @@ final class HiOreHdFont {
 
         private final AtlasPage[] pages = new AtlasPage[MAX_PAGES];
         private int pageCount;
-        private final Map<Long, Glyph> glyphs = new HashMap<>(1024);
+        // Sizes are cached Integers (8..96). CodepointMap avoids boxing a long for every character.
+        private final Map<Integer, CodepointMap<Glyph>> glyphs = new HashMap<>();
         private final Map<Integer, FontMetrics> metricsMap = new HashMap<>(16);
         private final int[] pendingCp = new int[PENDING_CAP];
         private final int[] pendingPx = new int[PENDING_CAP];
@@ -456,13 +454,15 @@ final class HiOreHdFont {
         }
 
         private Glyph getOrRasterize(int codePoint, int physPx) {
-            long key = glyphKey(codePoint, physPx);
-            Glyph cached = glyphs.get(key);
+            CodepointMap<Glyph> byCodepoint = glyphs.get(physPx);
+            Glyph cached = byCodepoint == null ? null : byCodepoint.get(codePoint);
             if (cached != null) {
                 return cached;
             }
             Glyph rasterized = rasterizeGlyph(codePoint, physPx);
-            glyphs.put(key, rasterized);
+            // Rasterization can roll over the atlas, invalidating every previous size map.
+            glyphs.computeIfAbsent(physPx, size -> new CodepointMap<>(Glyph[]::new, Glyph[][]::new))
+                    .put(codePoint, rasterized);
             return rasterized;
         }
 
@@ -578,7 +578,7 @@ final class HiOreHdFont {
 
         boolean submitText(GuiRenderState state, Matrix3x2fc pose, String text,
                            float x, float y, TypeRole role, int argb, boolean shadow,
-                           ScreenRectangle scissor, Rect2f logicalClip) {
+                           ScreenRectangle scissor, Rect2f logicalClip, TextEffectState effects) {
             int guiScale = OreGuiScale.minecraftScale();
             float poseScale = (float) Math.hypot(pose.m00(), pose.m01());
             if (!(poseScale > 0f)) {
@@ -587,7 +587,8 @@ final class HiOreHdFont {
             float physScale = Math.max(1f, guiScale * poseScale);
             int physPx = physicalPixels(role, physScale);
             FontMetrics fm = metricsMap.get(physPx);
-            if (fm == null) {
+            CodepointMap<Glyph> ready = glyphs.get(physPx);
+            if (fm == null || ready == null) {
                 for (int i = 0; i < text.length(); ) {
                     int cp = text.codePointAt(i);
                     i += Character.charCount(cp);
@@ -600,7 +601,7 @@ final class HiOreHdFont {
             for (int i = 0; i < text.length(); ) {
                 int cp = text.codePointAt(i);
                 i += Character.charCount(cp);
-                Glyph g = glyphs.get(glyphKey(cp, physPx));
+                Glyph g = ready.get(cp);
                 if (g == null) {
                     enqueuePending(cp, physPx);
                     allReady = false;
@@ -624,11 +625,11 @@ final class HiOreHdFont {
 
             float logicalAdvanceScale = logicalSize(role) * physScale;
             if (shadow) {
-                emitRun(state, pose, text, x + 1f, y + 1f, guiScale, physPx, fm.ascenderPx,
-                        logicalAdvanceScale, darkenRgb(argb, SHADOW_DARKEN), effectiveScissor);
+                emitRun(state, pose, text, x + 1f, y + 1f, guiScale, ready, fm.ascenderPx,
+                        logicalAdvanceScale, darkenRgb(argb, SHADOW_DARKEN), effectiveScissor, null);
             }
-            emitRun(state, pose, text, x, y, guiScale, physPx, fm.ascenderPx,
-                    logicalAdvanceScale, argb, effectiveScissor);
+            emitRun(state, pose, text, x, y, guiScale, ready, fm.ascenderPx,
+                    logicalAdvanceScale, argb, effectiveScissor, effects);
             if (!firstSubmitLogged) {
                 firstSubmitLogged = true;
                 LOG.info("[hiore] HD font first submit accepted (id={}, physPx={}, physScale={})",
@@ -638,9 +639,9 @@ final class HiOreHdFont {
         }
 
         private void emitRun(GuiRenderState state, Matrix3x2fc pose, String text,
-                             float x, float y, int guiScale, int physPx, int ascenderPx,
-                             float logicalAdvanceScale, int argb, ScreenRectangle scissor) {
-            Arrays.fill(SCRATCH_COUNTS, 0);
+                             float x, float y, int guiScale, CodepointMap<Glyph> ready, int ascenderPx,
+                             float logicalAdvanceScale, int argb, ScreenRectangle scissor, TextEffectState effects) {
+            if (effects == null) Arrays.fill(SCRATCH_COUNTS, 0);
             float invGui = 1.0f / guiScale;
             float physPenX = snapPhysical((pose.m00() * x + pose.m01() * y + pose.m20()) * guiScale);
             float physOriginY = snapPhysical((pose.m10() * x + pose.m11() * y + pose.m21()) * guiScale);
@@ -649,20 +650,23 @@ final class HiOreHdFont {
             for (int i = 0; i < text.length(); ) {
                 int cp = text.codePointAt(i);
                 i += Character.charCount(cp);
-                Glyph g = glyphs.get(glyphKey(cp, physPx));
-                if (g == null || !g.valid) {
-                    continue;
-                }
+                Glyph g = ready.get(cp);
                 if (g.pageIdx >= 0 && g.width > 0 && g.height > 0) {
                     float gx0 = (snapPhysical(physPenX) + g.bearingX) * invGui;
                     float gy0 = (physBaselineY - g.bearingY) * invGui;
                     float gx1 = gx0 + g.width * invGui;
                     float gy1 = gy0 + g.height * invGui;
-                    appendQuad(g.pageIdx, gx0, gy0, gx1, gy1, g.u0, g.v0, g.u1, g.v1);
+                    if (effects == null) {
+                        appendQuad(g.pageIdx, gx0, gy0, gx1, gy1, g.u0, g.v0, g.u1, g.v1);
+                    } else {
+                        effects.hd(pages[g.pageIdx].texture.getTextureView(), argb,
+                                gx0, gy0, gx1, gy1, g.u0, g.v0, g.u1, g.v1);
+                    }
                 }
                 physPenX += g.emAdvance * logicalAdvanceScale;
             }
 
+            if (effects != null) return;
             for (int p = 0; p < pageCount; p++) {
                 int count = SCRATCH_COUNTS[p];
                 if (count == 0) {
