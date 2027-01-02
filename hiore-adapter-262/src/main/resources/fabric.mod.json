@@ -3,6 +3,7 @@
   "id": "hiore",
   "version": "${version}",
   "name": "HiOre 2.0",
+  "icon": "assets/hiore/icon.png",
   "description": "HiOre 2.0 — Native UI framework for Minecraft 26.2 (Fabric): Ore/Modern/Soft themes, Vue 3 AOT, HD fonts & smooth scrolling.",
   "authors": [
     "HiOre"

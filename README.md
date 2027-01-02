@@ -1,4 +1,10 @@
-# HiOre 2.0
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/hiore-banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset=".github/hiore-banner.png">
+    <img src=".github/hiore-banner.png" alt="HiOre 2.0" width="100%">
+  </picture>
+</p>
 
 <p align="center">
   <strong>面向 Minecraft Java Edition 26.2（Fabric）的原生 UI 前端框架</strong><br/>
