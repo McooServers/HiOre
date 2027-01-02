@@ -5,7 +5,9 @@ import com.mojang.blaze3d.platform.Window;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.KeyMapping;
@@ -20,9 +22,25 @@ import net.minecraft.resources.Identifier;
  */
 public final class HiOreClientInit implements ClientModInitializer {
     private static final String OPEN_MENU_KEY = "key.hiore.open_menu";
+    private boolean inLevel;
 
     @Override
     public void onInitializeClient() {
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            inLevel = false;
+            HiOreHost.clearHudReservations();
+        });
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> {
+            // Keep registrations established before the first join. Replacing a level ends their lifetime.
+            if (inLevel) HiOreHost.clearHudReservations();
+            inLevel = true;
+        });
+        // In Fabric 0.161 addFirst belongs to MISC_OVERLAYS, which is skipped under F1.
+        HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP,
+                Identifier.fromNamespaceAndPath("hiore", "hud_visibility"),
+                (graphics, delta) -> {
+                    if (Minecraft.getInstance().gui.hud.isHidden()) HiOreHost.hideHuds();
+                });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath("hiore", "scenes"),
                 (graphics, delta) -> HiOreHost.renderHud(graphics, delta.getGameTimeDeltaPartialTick(false)));

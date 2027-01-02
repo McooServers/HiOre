@@ -5,6 +5,8 @@ import dev.hiore.components.ComponentTree;
 import dev.hiore.components.OreModSwitcherDrawer;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
+import dev.hiore.components.layout.HudRoot;
+import dev.hiore.components.layout.HudSnapshot;
 import dev.hiore.core.geom.SceneTransform;
 import dev.hiore.theme.LayerTransition;
 import dev.hiore.components.platform.IInputSink;
@@ -20,6 +22,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 
 /**
  * One-call host for a {@link SceneModel} (P26-2 / ADR-26). It wires the platform implementations,
@@ -31,6 +36,9 @@ import java.util.List;
 public final class HiOreHost {
     private static final Logger LOG = LoggerFactory.getLogger("hiore-adapter");
     private static HiOreHost[] hudHosts = new HiOreHost[0];
+    static final HudRegistry HUD = new HudRegistry(net.minecraft.util.Util::getMillis);
+    private static boolean sharingHudFrame;
+    private static boolean capturedHudFrame;
     private static final HostTable<Screen, HiOreHost> MOUNTED = new HostTable<>();
 
     static {
@@ -59,7 +67,11 @@ public final class HiOreHost {
     private final float sceneHeight;
     private final SceneTickDriver driver;
     private final boolean contain;
-    private final int preferredGuiScale;
+    private int preferredGuiScale;
+    private final IntSupplier hudScale;
+    private final boolean viewportRoot;
+    private final HudRegistry.View hudView;
+    private Consumer<HudSnapshot> beforeHudLayout;
     private final ComponentContext context;
     private final HostLifecycle lifecycle = new HostLifecycle();
     private final ScreenHookBinding hooks = new ScreenHookBinding();
@@ -67,7 +79,7 @@ public final class HiOreHost {
     private HiOreHost(Screen screen, SceneInstance scene, OreFabricScreenHost fabricHost,
                       Fabric26GameObjectRenderer gameObjects, float sceneWidth, float sceneHeight,
                       SceneTickDriver driver, boolean contain, int preferredGuiScale,
-                      ComponentContext context) {
+                      ComponentContext context, boolean viewportRoot, Consumer<HudSnapshot> beforeHudLayout) {
         this.screen = screen;
         this.scene = scene;
         this.fabricHost = fabricHost;
@@ -77,7 +89,11 @@ public final class HiOreHost {
         this.driver = driver;
         this.contain = contain;
         this.preferredGuiScale = preferredGuiScale;
+        this.hudScale = screen == null ? () -> OreGuiScale.resolve(this.preferredGuiScale) : null;
         this.context = context;
+        this.viewportRoot = viewportRoot;
+        this.beforeHudLayout = beforeHudLayout;
+        this.hudView = beforeHudLayout == null ? null : HUD.new View();
     }
 
     /** Plan client-side warmup without instantiating the scene or attaching an input/render host. */
@@ -120,22 +136,60 @@ public final class HiOreHost {
                     screen.getClass().getSimpleName());
             return existing;
         }
-        return create(screen, scene, theme, modelPreviewRenderer);
+        return create(screen, scene, theme, modelPreviewRenderer, HudRoot.FIXED, null, null);
     }
 
     /** Mount a display-only HUD scene. The caller owns its lifetime. */
     public static HiOreHost mountHud(SceneModel scene) {
-        return create(null, scene, scene.theme(), null);
+        return mountHud(HudRoot.FIXED, scene);
     }
 
     /** Mount using a host-local font during creation, layout and extraction. */
     public static HiOreHost mountHud(SceneModel scene, OreFonts.Family family) {
+        return mountHud(HudRoot.FIXED, scene, family, null);
+    }
+
+    public static HiOreHost mountHud(HudRoot root, SceneModel scene) {
+        return mountHud(root, scene, null, null);
+    }
+
+    public static HiOreHost mountHud(HudRoot root, SceneModel scene, Consumer<HudSnapshot> beforeLayout) {
+        return mountHud(root, scene, null, beforeLayout);
+    }
+
+    /**
+     * Optional host-local font and pre-layout callback. The callback runs in host units before
+     * measurement, including initial layout. A null callback opts out of occupancy collection.
+     */
+    public static HiOreHost mountHud(HudRoot root, SceneModel scene, OreFonts.Family family,
+                                    Consumer<HudSnapshot> beforeLayout) {
         OreFonts.Family previous = OreFonts.pushScope(family);
         try {
-            return mountHud(scene).setFontFamily(family);
+            return create(null, scene, scene.theme(), null, Objects.requireNonNull(root), family, beforeLayout);
         } finally {
             OreFonts.popScope(previous);
         }
+    }
+
+    /** Pin this live HUD to a scale, or pass OreGuiScale.SYNC to follow the global choice. */
+    public HiOreHost setHudGuiScale(int scale) {
+        requireHud();
+        if (scale < OreGuiScale.SYNC) throw new IllegalArgumentException("preferredGuiScale must be >= 0");
+        if (scale != preferredGuiScale) {
+            preferredGuiScale = scale;
+            scene.tree().invalidate();
+        }
+        return this;
+    }
+
+    /** Register in this host's logical window coordinates. Released automatically on unmount. */
+    public HudReservation reserveHud(String id, int priority) {
+        requireHud();
+        return HUD.register(hudScale, id, priority);
+    }
+
+    private void requireHud() {
+        if (screen != null || !isMounted()) throw new IllegalStateException("Expected a mounted HUD");
     }
 
     public HiOreHost setFontFamily(OreFonts.Family family) {
@@ -145,16 +199,56 @@ public final class HiOreHost {
     }
 
     static void renderHud(net.minecraft.client.gui.GuiGraphicsExtractor extractor, float delta) {
-        for (HiOreHost host : hudHosts) {
-            if (host.isMounted()) {
-                host.prepare(true);
-                host.fabricHost.renderHud(extractor, delta);
+        if (hudHosts.length == 0) return;
+        prepareHuds(extractor, delta, true);
+    }
+
+    // Fabric skips the CHAT layer under F1. Notify subscribers without drawing or ticking the trees.
+    static void hideHuds() {
+        if (HUD.visible()) prepareHuds(null, 0, false);
+    }
+
+    static void clearHudReservations() {
+        HUD.clear();
+        if (hudHosts.length != 0) prepareHuds(null, 0, false);
+    }
+
+    private static void prepareHuds(net.minecraft.client.gui.GuiGraphicsExtractor extractor, float delta,
+                                    boolean visible) {
+        if (sharingHudFrame) return;
+        sharingHudFrame = true;
+        try {
+            for (HiOreHost host : hudHosts) {
+                if (host.beforeHudLayout != null) {
+                    captureHud(visible);
+                    break;
+                }
             }
+            for (HiOreHost host : hudHosts) {
+                if (!host.isMounted()) continue;
+                if (visible || host.beforeHudLayout != null) host.prepare(visible);
+                if (visible && host.isMounted()) host.fabricHost.renderHud(extractor, delta);
+            }
+        } finally {
+            sharingHudFrame = false;
+            capturedHudFrame = false;
         }
     }
 
+    private static void captureHud(boolean visible) {
+        Minecraft client = Minecraft.getInstance();
+        var window = client.getWindow();
+        int width = window.getGuiScaledWidth(), height = window.getGuiScaledHeight();
+        boolean show = visible && client.level != null && client.player != null && !client.gui.hud.isHidden();
+        HUD.begin(width, height, OreGuiScale.minecraftScale(), show);
+        if (show) VanillaHud.capture(client, HUD, width, height);
+        HUD.freeze();
+        capturedHudFrame = sharingHudFrame;
+    }
+
     private static HiOreHost create(Screen screen, SceneModel scene, OreTheme theme,
-                                    IModelPreviewRenderer modelPreviewRenderer) {
+                                    IModelPreviewRenderer modelPreviewRenderer, HudRoot root,
+                                    OreFonts.Family family, Consumer<HudSnapshot> beforeLayout) {
         Fabric26GameObjectRenderer gameObjects = new Fabric26GameObjectRenderer();
         gameObjects.setModelPreviewRenderer(modelPreviewRenderer);
         ComponentContext context = createContext(theme, gameObjects);
@@ -171,8 +265,12 @@ public final class HiOreHost {
         }
         ComponentTree tree = instance.tree();
         tree.clearFocus();
-        boolean contain = scene.fitPolicy() == dev.hiore.api.FitPolicy.CONTAIN;
-        SceneTickDriver driver = createDriver(scene, instance, context);
+        boolean viewport = root == HudRoot.VIEWPORT;
+        boolean contain = !viewport && scene.fitPolicy() == dev.hiore.api.FitPolicy.CONTAIN;
+        SceneTickDriver driver = viewport
+                ? new SceneTickDriver(context.time(), instance::layout, instance::update)
+                : createDriver(scene, instance, context);
+        driver.fontFamily = family;
         OreFabricScreenHost fabricHost = new OreFabricScreenHost(screen, theme, context.textSource(),
                 (ctx, layer, tickDelta) -> {
                     if (layer != OreFabricScreenHost.RenderLayer.FOREGROUND) {
@@ -183,9 +281,10 @@ public final class HiOreHost {
         fabricHost.managePointerInScene(() -> driver.cancelPointer(tree));
         fabricHost.setPreferredGuiScale(preferredGuiScale);
         HiOreHost host = new HiOreHost(screen, instance, fabricHost, gameObjects,
-                scene.width(), scene.height(), driver, contain, preferredGuiScale, context);
+                scene.width(), scene.height(), driver, contain, preferredGuiScale, context, viewport, beforeLayout);
         host.lifecycle.mount();
         if (screen == null) {
+            if (beforeLayout != null && !capturedHudFrame) captureHud(true);
             HiOreHost[] next = java.util.Arrays.copyOf(hudHosts, hudHosts.length + 1);
             next[next.length - 1] = host;
             hudHosts = next;
@@ -259,6 +358,8 @@ public final class HiOreHost {
         scene.tree().overlayManager().clear();
         scene.tree().clearFocus();
         if (screen == null) {
+            HUD.release(hudScale);
+            beforeHudLayout = null;
             fabricHost.detach();
             hudHosts = java.util.Arrays.stream(hudHosts).filter(host -> host != this)
                     .toArray(HiOreHost[]::new);
@@ -304,14 +405,29 @@ public final class HiOreHost {
         if (!lifecycle.isMounted()) {
             return;
         }
+        // A scale requested by the layout callback takes effect on the next pass, including rendering.
+        if (screen == null) fabricHost.setPreferredGuiScale(preferredGuiScale);
         int previousScale = OreGuiScale.pushScope(preferredGuiScale);
         OreFonts.Family previousFont = OreFonts.pushScope(driver.fontFamily);
         try {
             HiOreHdFont.flushUploads();
+            int width = OreGuiScale.width(), height = OreGuiScale.height();
+            if (viewportRoot) SceneTickDriver.sizeRoot(scene.root(), width, height);
+            if (beforeHudLayout != null) {
+                try {
+                    beforeHudLayout.accept(hudView.read(width, height, OreGuiScale.scale()));
+                } catch (RuntimeException failure) {
+                    beforeHudLayout = null;
+                    LOG.error("[hiore] disabled failing HUD layout callback", failure);
+                }
+                if (!isMounted()) return;
+            }
+            float canvasWidth = viewportRoot ? width : sceneWidth;
+            float canvasHeight = viewportRoot ? height : sceneHeight;
             if (advance) {
-                driver.tick(OreGuiScale.width(), OreGuiScale.height(), sceneWidth, sceneHeight);
+                driver.tick(width, height, canvasWidth, canvasHeight);
             } else {
-                driver.layout(OreGuiScale.width(), OreGuiScale.height(), sceneWidth, sceneHeight);
+                driver.layout(width, height, canvasWidth, canvasHeight);
             }
             driver.refresh(context.theme(), advance);
             float gui = OreGuiScale.renderScale();

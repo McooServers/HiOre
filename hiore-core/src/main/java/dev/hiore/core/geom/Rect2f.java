@@ -1,6 +1,17 @@
 package dev.hiore.core.geom;
 
 public final class Rect2f {
+    /** Immutable geometry for data that outlives the layout pass. */
+    public record Snapshot(float x, float y, float width, float height) {
+        public float right() { return x + width; }
+        public float bottom() { return y + height; }
+        public Rect2f copyTo(Rect2f target) { return target.set(x, y, width, height); }
+    }
+
+    public Snapshot snapshot() {
+        return new Snapshot(x, y, width, height);
+    }
+
     private float x;
     private float y;
     private float width;

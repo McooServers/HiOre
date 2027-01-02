@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.98.119+26.2" src="https://img.shields.io/badge/Version-26.98.119%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.100.119+26.2" src="https://img.shields.io/badge/Version-26.100.119%2B26.2-2F80ED?style=flat-square"/>
   <img alt="Client-Only" src="https://img.shields.io/badge/Environment-Client--Only-6E56CF?style=flat-square"/>
   <img alt="License LGPL-3.0-only" src="https://img.shields.io/badge/License-LGPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -34,25 +34,24 @@
 
 ---
 
-## 26.98.119+26.2 更新说明
+## 26.100.119+26.2 更新说明
 
 **Minecraft Java 26.2 · Fabric Loader 0.19.3+ · Fabric API · Java 25 · 仅客户端**
 
-本版新增 3 项交互能力。默认主题仍为 Ore。
+本版新增两项可独立启用的 HUD 能力。默认主题仍为 Ore。
 
 ### 新增
 
-- **窗口边缘翻页**　通过 `OrePageTurn.ViewportMode.WINDOW` 按实际窗口宽高翻页，内容沿用原有 Fit。文字、物品和 PIP 预览一起进出窗口。默认仍在组件范围内翻页。
-- **翻页缓动**　可选对称三次或五次缓动，搭配 `Motion.PAGE_TURN` 默认 300 ms。两页共享一条曲线，`progress()` 返回视觉进度。反向切换从当前画面继续，减少动态时直切。
-- **分段器点击声**　鼠标或方向键实际改选时响一次。重复选择、禁用和程序同步保持静音。所有 `SoundRole.CLICK` 使用原版菜单按钮声。
+- **跟随窗口的 HUD**　`HiOreHost.mountHud(HudRoot.VIEWPORT, scene)` 配合 `HudLayout.fillParent()` 让锚点贴合当前逻辑窗口。调整窗口、原版 GUI 或 `host.setHudGuiScale(2)` 后无需重挂。已有挂载继续按设计画布居中，保留 Fit。
+- **布局前的占位快照**　回调可读取通知、状态效果、聊天、字幕、快捷栏、骑乘生命条与其他 HUD 主动登记的矩形。每个宿主收到自己的逻辑坐标。无法确认的来源单独标记，接入方决定是否移动自己的内容。
 
 ### 升级
 
-**玩家**　将旧前置包换成 `hiore2.0-26.98.119+26.2.jar`，如已安装展示包请一并更新。
+**玩家**　升级时使用 `hiore2.0-26.100.119+26.2.jar`，如已安装展示包请一并更新。
 
-**开发者**　已自行播放分段器声音的页面请调用 `setClickSoundEnabled(false)`，Vue 可写 `:click-sound="false"`。使用新接口时请同步升级编译依赖、运行库和 Vue 插件，并更新最低依赖版本。
+**开发者**　使用新接口时请同步升级编译依赖、运行库和 Vue 插件，并更新最低依赖版本。HUD 仍只展示，不接管键鼠和输入法。退出世界时释放宿主。
 
-[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [窗口翻页](https://github.com/McooServers/HiOre/wiki/Components-Navigation#窗口边缘翻页) · [分段器声音](https://github.com/McooServers/HiOre/wiki/Components-Basic#分段器点击声) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
+[安装与升级](https://github.com/McooServers/HiOre/wiki/Installation) · [HUD 布局与占位](https://github.com/McooServers/HiOre/wiki/Getting-Started#hud-视口布局与占位) · [版本记录](https://github.com/McooServers/HiOre/wiki/Versioning)
 
 ## HiOre 2.0 核心亮点
 
@@ -101,7 +100,7 @@
 ## 快速安装与接入
 
 ### 1. 玩家 / 整合包（独立前置 Mod）
-前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.98.119%2B26.2) 下载 **`hiore2.0-26.98.119+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
+前往 [GitHub Releases](https://github.com/McooServers/HiOre/releases/tag/v26.100.119%2B26.2) 下载 **`hiore2.0-26.100.119+26.2.jar`** 放入 `mods/` 目录（已内嵌 `hiore-adapter-262` 与全部四个纯 Java 模块，切勿重复安装子模块）。
 
 可选展示包 **`HiOreOfficialExample+<short-commit>-26.2.jar`** 需要同版本的独立前置包。按 `F8` 打开 Showcase，在第 25–29 页查看面板、连续笔画、控件材质、滚动与翻页示例。
 
@@ -116,7 +115,7 @@ repositories {
 }
 
 dependencies {
-    implementation "dev.hiore:hiore-adapter-262:26.98.119+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.100.119+26.2"
 }
 ```
 
@@ -137,6 +136,18 @@ protected void init() {
 }
 ```
 
+世界内显示右下角徽标时，使用透明根并将场景内边距归零。六锚点模板默认保留 `Space.SM` 边距。导入 `dev.hiore.components.layout.*`、`dev.hiore.components.*` 与 `dev.hiore.theme.Space`，保存返回的宿主，关闭功能时调用 `hud.unmount()`。
+
+```java
+var overlay = SceneBuilder.create(SceneSize.MEDIUM).padding(Space.NONE)
+        .widget(context -> {
+            var badge = new OreBadge(context, new LiteralText("OK"), BadgeSeverity.SUCCESS);
+            var entry = HudEntry.of(HudAnchor.BOTTOM_RIGHT, badge);
+            return HudLayout.create(context, HudSpec.of(java.util.List.of(entry))).fillParent().root();
+        }).build().withTransparentRoot();
+HiOreHost hud = HiOreHost.mountHud(HudRoot.VIEWPORT, overlay);
+```
+
 ### 3. 开发者：Vue 3 AOT Gradle 插件（`dev.hiore.vue`）
 
 先按第 2 节引入运行库。在 HiOre 根目录执行 `./gradlew publishVuePluginToMavenLocal`，在消费方 `settings.gradle` 的 `pluginManagement.repositories` 中加入 `mavenLocal()`。下面是启用了 Fabric 客户端分离源码集的消费方配置。插件和运行库请使用同一版本、同一构建来源。
@@ -144,7 +155,7 @@ protected void init() {
 ```groovy
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.4'
-    id 'dev.hiore.vue' version '26.98.119+26.2'
+    id 'dev.hiore.vue' version '26.100.119+26.2'
 }
 
 loom {
@@ -290,7 +301,7 @@ dev.hiore.adapter262.HiOreScreen.open(page.scene(theme));
     "minecraft": "~26.2",
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",
-    "hiore": ">=26.98.119+26.2"
+    "hiore": ">=26.100.119+26.2"
   }
 }
 ```

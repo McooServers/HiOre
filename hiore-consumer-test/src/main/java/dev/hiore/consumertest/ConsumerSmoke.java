@@ -119,7 +119,7 @@ public final class ConsumerSmoke {
     }
 
     public static HudLayout hudTemplate(ComponentContext context) {
-        return PageLayout.hud(context, HudSpec.of(java.util.List.of()));
+        return PageLayout.hud(context, HudSpec.of(java.util.List.of())).fillParent();
     }
 
     public static DocumentPage documentTemplate(ComponentContext context) {

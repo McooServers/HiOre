@@ -18,6 +18,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Catch changes that would otherwise silently disable GUI drawing, custom fonts or scaling. */
 class MinecraftReflectionTest {
     @Test
+    void hudReadersResolveEachVanillaBinding() {
+        // Exercise the same lazy lookups used in game without launching a world or touching private data.
+        for (String group : new String[]{"ToastFields", "ChatFields", "SubtitleFields"}) {
+            org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                    () -> Class.forName(VanillaHud.class.getName() + "$" + group), group);
+        }
+    }
+
+    @Test
     void guiRenderingCanAccessTheCurrentRenderState() throws ReflectiveOperationException {
         checkField(GuiGraphicsExtractor.class, "guiRenderState", GuiRenderState.class, false);
     }

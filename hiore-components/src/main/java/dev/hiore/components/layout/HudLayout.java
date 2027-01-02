@@ -66,6 +66,15 @@ public final class HudLayout {
         return anchors.get(anchor);
     }
 
+    /** Stretch across a scene column and give the spacer all remaining vertical space. */
+    public HudLayout fillParent() {
+        if (root.style().flexGrow() != 1f) {
+            root.style().flexGrow(1f);
+            root.markDirty();
+        }
+        return this;
+    }
+
     public OreWidget root() {
         return root;
     }

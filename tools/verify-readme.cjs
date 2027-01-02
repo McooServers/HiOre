@@ -79,6 +79,11 @@ write('src/client/java/com/example/mod/ExampleScreen.java', `package com.example
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.SceneSize;
 import dev.hiore.components.ControlSize;
+import dev.hiore.components.BadgeSeverity;
+import dev.hiore.components.LiteralText;
+import dev.hiore.components.OreBadge;
+import dev.hiore.components.layout.*;
+import dev.hiore.theme.Space;
 import dev.hiore.components.OrePageTurn;
 import dev.hiore.components.OreSurface;
 import dev.hiore.components.SurfaceVariant;
@@ -93,6 +98,10 @@ import net.minecraft.network.chat.Component;
 final class ExampleScreen extends Screen {
     ExampleScreen() { super(Component.empty()); }
     private void onPrimary() {}
+    private HiOreHost mountOverlay() {
+        ${snippet('java', 'HiOreHost.mountHud(HudRoot.VIEWPORT')}
+        return hud;
+    }
     private dev.hiore.components.OrePageTurn windowPages(dev.hiore.components.ComponentContext ctx) {
         ${snippet('java', 'new OrePageTurn(ctx,')}
         return pages;

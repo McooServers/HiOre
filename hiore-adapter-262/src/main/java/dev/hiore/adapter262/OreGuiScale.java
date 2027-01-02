@@ -68,7 +68,10 @@ public final class OreGuiScale {
     }
 
     public static int scale() {
-        int scoped = scope();
+        return resolve(scope());
+    }
+
+    static int resolve(int scoped) {
         if (scoped > SYNC) {
             return scoped;
         }

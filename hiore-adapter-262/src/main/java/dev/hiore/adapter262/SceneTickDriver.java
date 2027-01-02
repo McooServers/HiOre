@@ -7,6 +7,7 @@ import dev.hiore.core.geom.SceneProjection;
 import dev.hiore.core.geom.SceneTransform;
 import dev.hiore.components.LayerProgress;
 import dev.hiore.components.ComponentTree;
+import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IInputEvent;
 import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.platform.IRenderContext;
@@ -59,6 +60,13 @@ final class SceneTickDriver {
         this.minFitScale = minFitScale;
         this.maxFitScale = maxFitScale;
         this.fitMargin = fitMargin;
+    }
+
+    static void sizeRoot(OreWidget root, int width, int height) {
+        var style = root.style();
+        if (style.width() == width && style.height() == height) return;
+        style.width(width).height(height);
+        root.markDirty();
     }
 
     void tick(float viewportWidth, float viewportHeight, float sceneWidth, float sceneHeight) {

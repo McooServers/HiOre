@@ -11,13 +11,36 @@ import dev.hiore.theme.TypeRole;
 import dev.hiore.theme.TypeStyle;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.network.chat.Component;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
 public final class Fabric26TextMeasurer implements ITextMeasurer {
     private static final int INK_CACHE_LIMIT = 256;
+
+    /** Match vanilla's subtitle font, including the two spaces and direction markers. */
+    static final class SubtitleWidths {
+        private final Map<Component, Integer> widths = new IdentityHashMap<>();
+        private int generation = -1;
+        private int extra;
+
+        int measure(Font font, Component text) {
+            int current = ResourcePreparation.generation();
+            if (generation != current || widths.size() >= INK_CACHE_LIMIT) {
+                widths.clear();
+                generation = current;
+                extra = font.width("<") + font.width(">") + 2 * font.width(" ");
+            }
+            Integer width = widths.get(text);
+            if (width != null) return width;
+            int measured = font.width(text) + extra;
+            widths.put(text, measured);
+            return measured;
+        }
+    }
 
     private final ITextSource textSource;
     private final OreTheme theme;
